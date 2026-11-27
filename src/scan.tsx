@@ -4,7 +4,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { report, warn } from "./errors";
 import ErrorBar from "./ErrorBar";
 import { focusNextField } from "./focus";
-import { panStep, pdfPage, sheetLabel, viaRust } from "./page";
+import { pageForSheet, panStep, pdfPage, sheetLabel, viaRust } from "./page";
 import { listen, send, type ScanAct, type ScanSync, type ScanView } from "./scanlink";
 
 /**
@@ -98,7 +98,7 @@ type Scan = {
    *  14.10.2026). Номер, набранный в поле кадра, — столько шагов, на
    *  сколько кадров переход (п. 29); ссылка «скан» и показ записи на правке
    *  не считаются. Возвращает отписку. */
-  onTurn: (fn: (by: 1 | -1) => void) => () => void;
+  onTurn: (fn: (by: 1 | -1, info: TurnInfo) => void) => () => void;
   /** При перелистывании — то же место листа (true) или верх листа (false). */
   keepPlace: boolean;
   setKeepPlace: (on: boolean) => void;
@@ -127,7 +127,7 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
   const [index, setIndex] = useState(0);
   const [formWidth, setFormWidthState] = useState(FORM_WIDTH);
   const [keepPlace, setKeepPlaceState] = useState(false);
-  const turnListeners = useRef(new Set<(by: 1 | -1) => void>());
+  const turnListeners = useRef(new Set<(by: 1 | -1, info: TurnInfo) => void>());
   /** Разворот, на котором шёл набор, пока показан другой: запись на правке
    *  или ссылка «скан». */
   const held = useRef<number | null>(null);
@@ -585,7 +585,9 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
         go(to);
         // Страница формы идёт за сканом, только если скан и правда сменился
         // и показан разворот набора, а не чужой записи.
-        if (to !== at && !wasAway && !loading.current) turnListeners.current.forEach((fn) => fn(by));
+        if (to !== at && !wasAway && !loading.current) {
+          turnListeners.current.forEach((fn) => fn(by, { from: at, to, files: state.files, typed: false }));
+        }
       },
       onTurn: (fn) => {
         turnListeners.current.add(fn);
@@ -608,7 +610,7 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
         // кадра долистали стрелками (п. 29): по шагу на кадр.
         if (typed && to !== at && !wasAway && !loading.current) {
           const by: 1 | -1 = to > at ? 1 : -1;
-          for (let k = Math.abs(to - at); k > 0; k--) turnListeners.current.forEach((fn) => fn(by));
+          turnListeners.current.forEach((fn) => fn(by, { from: at, to, files: state.files, typed: true }));
         }
       },
       show: (name, entryYear) => {
@@ -843,8 +845,15 @@ async function typeOne(item: Typed) {
  * разворот; молчаливая привязка тысяч прежних записей к чужим листам хуже
  * записи без скана (ревьюер и проверяющий 10.10.2026).
  */
+/** Куда перешёл скан (задача 20): с какого кадра на какой, список файлов,
+ *  номер набран руками или листали. */
+export type TurnInfo = { from: number; to: number; files: string[]; typed: boolean };
+
+/** Связь «файл → страница» по набранным записям формы (задача 20). */
+export type PagePlace = { known: Map<string, string>; set: (page: string) => void };
+
 export function useEntryScan(editing: boolean, year: number | null,
-                             turn?: (by: 1 | -1) => void, root?: React.RefObject<HTMLElement>) {
+                             turn?: (by: 1 | -1) => void, root?: React.RefObject<HTMLElement>, place?: PagePlace) {
   const scan = useScan();
   const [own, setOwn] = useState<string | null>(null);
   const [rebind, setRebind] = useState(false);
@@ -852,11 +861,11 @@ export function useEntryScan(editing: boolean, year: number | null,
   // Страница сама при перелистывании (Роман 14.10.2026): только новая
   // запись, только видимая форма (три формы живут в окне одновременно),
   // только когда открыта папка дела года этой формы.
-  const now = useRef({ editing, open, turn, visitLink: false, back: scan.back });
+  const now = useRef({ editing, open, turn, place, visitLink: false, back: scan.back });
   // Показан скан другого года по ссылке, а в новой записи начали набор —
   // работа вернулась к набору: скан тоже (иначе запись легла бы без скана —
   // проверяющий и ревьюер 24.11.2026).
-  now.current = { editing, open, turn, visitLink: scan.visiting !== null && scan.away === "link", back: scan.back };
+  now.current = { editing, open, turn, place, visitLink: scan.visiting !== null && scan.away === "link", back: scan.back };
   const subscribe = scan.onTurn;
   // Перешли на эту вкладку — страница не идёт за сканом, пока в форме не
   // начат набор (Роман 19.10.2026: «понадобилось пролистать несколько листов
@@ -895,17 +904,65 @@ export function useEntryScan(editing: boolean, year: number | null,
     el.addEventListener("input", input, true);
     return () => { el.removeEventListener("keydown", typed, true); el.removeEventListener("input", input, true); el.removeEventListener("mousedown", picked, true); };
   }, [root]);
-  useEffect(() => subscribe((by) => {
-    const { editing: busy, open: file, turn: fn } = now.current;
+  useEffect(() => subscribe((by, info) => {
+    const { editing: busy, open: file, turn: fn, place: known } = now.current;
     if (busy || !file || !fn || frozen.current) return;
     if (root?.current && root.current.offsetParent === null) return;
-    fn(by);
+    // Задача 20 (Олег 27.11.2026): страница — по набранным файлам (свой или
+    // ближайший перед ним), а не сдвигом от того, что стоит в «Стр.»; до
+    // набранных (титул) — не трогать; ничего не набрано — шаг на шаг.
+    want.current = null; // листают сами — скан больше не выравниваем
+    const page = known ? pageForSheet(info.files, info.to, known.known) : "step";
+    if (page === "keep") return;
+    if (page !== "step") { known!.set(page); return; }
+    for (let k = info.typed ? Math.abs(info.to - info.from) : 1; k > 0; k--) fn(by);
   }), [subscribe]);
+  // Форма продолжила с последней записи — скан на её файл (задача 20: после
+  // перезапуска страница была от записи, а скан — с последнего просмотра).
+  const want = useRef<string | null>(null);
+  const wantAt = useRef(0);
+  const [wantTick, setWantTick] = useState(0);
+  useEffect(() => {
+    const name = want.current;
+    if (!name) return;
+    // Правка, показ по ссылке — уже не «продолжить с места».
+    if (editing || scan.away !== null) { want.current = null; return; }
+    if (scan.year !== year || !scan.files.length) return;
+    // Скан общий у трёх форм — двигает его только видимая (скрытая форма
+    // «Смертей» при запуске увела бы скан «Рождений» — стенд s90).
+    if (root?.current && root.current.offsetParent === null) return;
+    // Держим несколько секунд: запоздавшее чтение места вкладки (смена
+    // вкладки, загрузка папки) ложится после перехода и вернуло бы скан на
+    // последний просмотренный (стенд s112).
+    if (Date.now() - wantAt.current > 4000) { want.current = null; return; }
+    const i = scan.files.indexOf(name);
+    if (i < 0) { want.current = null; return; }
+    if (scan.files[scan.index] !== name) scan.goTo(i, false);
+  }, [wantTick, scan.files, scan.year, year, editing, scan.index, scan.goTo, scan.away]);
   const bind = (
     <button type="button" className="linkish" data-scan-rebind onMouseDown={(e) => e.preventDefault()}
             onClick={() => setRebind(true)}>привязать к открытому</button>
   );
+  const expected = !editing && open && place ? place.known.get(open) ?? null : null;
   return {
+    /** Скан — на файл последней записи, с которой форма продолжила (задача 20). */
+    align(file: string | null | undefined) {
+      if (!file) return;
+      want.current = file;
+      wantAt.current = Date.now();
+      setWantTick((t) => t + 1);
+    },
+    /** Под «Стр.»: на открытом файле записи с другой страницей (задача 20). */
+    pageHint(page: string | null): React.ReactNode {
+      if (!expected || (page ?? "").trim() === expected) return null;
+      return (
+        <div className="scanpagehint" data-scan-page-hint={expected}>
+          на этом листе в записях — стр. {expected}{" "}
+          <button type="button" className="linkish" onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => place?.set(expected)}>поставить {expected}</button>
+        </div>
+      );
+    },
     /** Запись поднята в форму; `entryYear` — год её книги. */
     opened(file: string | null, entryYear: number | null) {
       setOwn(file);

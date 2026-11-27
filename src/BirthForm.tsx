@@ -3,7 +3,7 @@ import { FormNew, FormYear } from "./formyear";
 import EntryReqs, { reqsText } from "./EntryReqs";
 import type { Case } from "./CaseHeader";
 import { SAVE_KEY } from "./keys";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ScanLink, useEntryScan, useScan } from "./scan";
 import { invoke } from "@tauri-apps/api/core";
 import IofField, { type Parsed, type PersonHint, type Wife } from "./IofField";
@@ -15,7 +15,7 @@ import ClergyBlock from "./ClergyBlock";
 import NextYear from "./NextYear";
 import { useFormClergy } from "./clergy";
 import { eventYearOf, nextCount, riteBeforeEvent, rowSexClass, splitCount, type Sex } from "./count";
-import { pageOverflow, turnPage } from "./page";
+import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
 import { AUTO_RANK_GODPARENT, useParishFlag } from "./flags";
 import { dismissWarn, report, warn } from "./errors";
@@ -319,6 +319,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const beforeEdit = useRef<{ page: string | null; count: number | null; year: number | null;
                                birthMonth: number | null; riteMonth: number | null } | null>(null);
   const [saved, setSaved] = useState<Brief[]>([]);
+  const knownSheets = useMemo(() => knownPages(saved), [saved]);
   // «Набрано» по вводу или по книге (задача 19): saved — всегда по вводу.
   const [byBook, setByBook] = useEntryOrder();
   const shown = shownOrder(saved, byBook);
@@ -356,7 +357,9 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // Скан записи: новая получает открытый разворот, запись на правке — свой (scan.tsx).
   const root = useRef<HTMLDivElement>(null);
   // Страница идёт за сканом при перелистывании на один файл (Роман 14.10.2026).
-  const entryScan = useEntryScan(editingId !== null, year, (by) => setPage((p) => turnPage(p, by) ?? p), root);
+  const entryScan = useEntryScan(editingId !== null, year, (by) => setPage((p) => turnPage(p, by) ?? p), root,
+    // Задача 20: «файл → страница» по набранным записям (список — новые сначала).
+    { known: knownSheets, set: (p) => setPage(p) });
   const countField = useRef<HTMLInputElement>(null);
   const dayField = useRef<HTMLInputElement>(null);
   // Поиск внутри своей формы: рядом в DOM скрытые браки и смерти со своими
@@ -385,7 +388,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
         setSaved(rows);
         if (pageFromList.current) {
           pageFromList.current = false;
-          if (rows[0]?.page) setPage(rows[0].page);
+          if (rows[0]?.page) { setPage(rows[0].page); entryScan.align(rows[0].scan_file); }
         }
       })
       .catch((e) => report("Не удалось прочитать список набранных записей", e));
@@ -411,7 +414,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     // Через функциональный setState: resume вызывается из ответа на запрос
     // первого рендера, и замкнутые page/count там всегда пусты — проверка
     // «форма пуста» через них была бы мёртвой (проверяющий 18.09.2026).
-    setPage((v) => v ?? last.page);
+    // Скан — на файл этой записи, раз страница от неё (задача 20).
+    setPage((v) => { if (v === null) entryScan.align(last.scan_file); return v ?? last.page; });
     if ((last.rite_year ?? last.event_year) !== null) setYear(last.rite_year ?? last.event_year);
     // Причт восстанавливает общий ClergyProvider (27.09.2026). Счёт ставит
     // себе сам — по списку записей года (эффект ниже).
@@ -1231,6 +1235,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
             noTab
           />
         </div>
+        {entryScan.pageHint(page)}
         {/* Даты рождения и крещения — одной строкой, если ширины хватает
             (27.09.2026: минус строка высоты); узко — переносятся. */}
         <div className="row wrap">

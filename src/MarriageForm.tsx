@@ -3,7 +3,7 @@ import { FormNew, FormYear } from "./formyear";
 import EntryReqs, { reqsText } from "./EntryReqs";
 import type { Case } from "./CaseHeader";
 import { SAVE_KEY } from "./keys";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ScanLink, useEntryScan, useScan } from "./scan";
 import { invoke } from "@tauri-apps/api/core";
 import { type Parsed, type PersonHint } from "./IofField";
@@ -17,7 +17,7 @@ import { useFormClergy } from "./clergy";
 import Suggest from "./Suggest";
 import { EntryOrderToggle, shownOrder, useEntryOrder } from "./entryorder";
 import { dismissWarn, report, warn } from "./errors";
-import { pageOverflow, turnPage } from "./page";
+import { knownPages, pageOverflow, turnPage } from "./page";
 import { AUTO_RANK_WITNESS, useParishFlag } from "./flags";
 import { setClearer, setDirty } from "./dirty";
 import { maskFragment, nameLost, rankForRole, titleCase, dayMonth } from "./names";
@@ -186,6 +186,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
   const beforeEdit = useRef<{ page: string | null; count: number | null; year: number | null;
                                month: number | null } | null>(null);
   const [saved, setSaved] = useState<Brief[]>([]);
+  const knownSheets = useMemo(() => knownPages(saved), [saved]);
   // «Набрано» по вводу или по книге (задача 19): saved — всегда по вводу.
   const [byBook, setByBook] = useEntryOrder();
   const shown = shownOrder(saved, byBook);
@@ -195,7 +196,9 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
   // Скан записи: новая получает открытый разворот, запись на правке — свой (scan.tsx).
   const root = useRef<HTMLDivElement>(null);
   // Страница идёт за сканом при перелистывании на один файл (Роман 14.10.2026).
-  const entryScan = useEntryScan(editingId !== null, year, (by) => setPage((p) => turnPage(p, by) ?? p), root);
+  const entryScan = useEntryScan(editingId !== null, year, (by) => setPage((p) => turnPage(p, by) ?? p), root,
+    // Задача 20: «файл → страница» по набранным записям (список — новые сначала).
+    { known: knownSheets, set: (p) => setPage(p) });
   const countField = useRef<HTMLInputElement>(null);
   const dayField = useRef<HTMLInputElement>(null);
   const placeDefaults = { guberniya: mkCase.guberniya ?? "", uyezd: mkCase.uyezd ?? "" };
@@ -225,7 +228,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
         setSaved(rows);
         if (pageFromList.current) {
           pageFromList.current = false;
-          if (rows[0]?.page) setPage(rows[0].page);
+          if (rows[0]?.page) { setPage(rows[0].page); entryScan.align(rows[0].scan_file); }
         }
       })
       .catch((e) => report("Не удалось прочитать список набранных браков", e));
@@ -242,7 +245,8 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
   const pageFromList = useRef(false);
   function resume(last: Brief) {
     if (placedFresh.current) return;
-    setPage((v) => v ?? last.page);
+    // Скан — на файл этой записи, раз страница от неё (задача 20).
+    setPage((v) => { if (v === null) entryScan.align(last.scan_file); return v ?? last.page; });
     if (last.event_year !== null) setYear(last.event_year);
     setCount((v) => v ?? (last.no_male !== null ? last.no_male + 1 : null));
     setMonth((v) => v ?? last.event_month);
@@ -695,6 +699,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
           <NumberField label="Венч., день" value={day} onChange={setDay} min={1} max={31} inputRef={dayField} />
           <NumberField label="мес." value={month} onChange={setMonth} min={1} max={12} />
         </div>
+        {entryScan.pageHint(page)}
       </section>
 
       {/* Родственник — сразу под своим женихом или невестой (Роман 27.09.2026:

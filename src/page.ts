@@ -47,6 +47,40 @@ export function turnPage(value: string | null, delta: 1 | -1): string | null {
   return stepPage(text, delta) || null;
 }
 
+/**
+ * Страница файла скана по набранным записям (задача 20, Олег 27.11.2026:
+ * «Программа должна помнить файл проиндексированной страницы»). `known` —
+ * файл → страница его записей. Ответ:
+ * - строка — страница этого файла: своя или от ближайшего набранного файла
+ *   перед ним, сдвинутая на столько листов, сколько файлов между ними;
+ * - "keep" — перед файлом набранных нет, а после есть (титул, начало книги):
+ *   страницу не трогать;
+ * - "step" — набранных файлов нет вовсе: шаг на шаг, как раньше.
+ */
+export function pageForSheet(files: string[], target: number, known: Map<string, string>): string | "keep" | "step" {
+  const own = known.get(files[target] ?? "");
+  if (own) return own;
+  for (let j = target - 1; j >= 0; j--) {
+    const anchor = known.get(files[j]);
+    if (!anchor) continue;
+    let page: string | null = anchor;
+    for (let k = j; k < target && page; k++) page = turnPage(page, 1);
+    return page ?? "keep";
+  }
+  return files.some((f) => known.has(f)) ? "keep" : "step";
+}
+
+/** Файл → страница по набранным записям; список — новые сначала, у файла
+ *  берётся страница последней набранной записи. */
+export function knownPages(saved: { page?: string | null; scan_file?: string | null }[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const e of saved) {
+    const file = e.scan_file?.trim(), page = e.page?.trim();
+    if (file && page && !map.has(file)) map.set(file, page);
+  }
+  return map;
+}
+
 /** Строка пуста — страницы нет. Пробелы по краям не хранятся. */
 export function normalizePage(value: string): string | null {
   const text = value.trim();

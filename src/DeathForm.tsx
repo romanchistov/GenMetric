@@ -3,7 +3,7 @@ import { FormNew, FormYear } from "./formyear";
 import EntryReqs, { reqsText } from "./EntryReqs";
 import type { Case } from "./CaseHeader";
 import { SAVE_KEY } from "./keys";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ScanLink, useEntryScan, useScan } from "./scan";
 import { invoke } from "@tauri-apps/api/core";
 import { type Parsed, type PersonHint } from "./IofField";
@@ -16,7 +16,7 @@ import { EntryOrderToggle, shownOrder, useEntryOrder } from "./entryorder";
 import { useFormClergy } from "./clergy";
 import { useFullIof } from "./FullIof";
 import { eventYearOf, nextCount, riteBeforeEvent, rowSexClass, splitCount, type Sex } from "./count";
-import { pageOverflow, turnPage } from "./page";
+import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
 import { parseAge } from "./age";
 import { focusNextField } from "./focus";
@@ -238,6 +238,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const beforeEdit = useRef<{ page: string | null; count: number | null; year: number | null;
                                deathMonth: number | null; burialMonth: number | null } | null>(null);
   const [saved, setSaved] = useState<Brief[]>([]);
+  const knownSheets = useMemo(() => knownPages(saved), [saved]);
   // «Набрано» по вводу или по книге (задача 19): saved — всегда по вводу.
   const [byBook, setByBook] = useEntryOrder();
   const shown = shownOrder(saved, byBook);
@@ -273,7 +274,9 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // Скан записи: новая получает открытый разворот, запись на правке — свой (scan.tsx).
   const root = useRef<HTMLDivElement>(null);
   // Страница идёт за сканом при перелистывании на один файл (Роман 14.10.2026).
-  const entryScan = useEntryScan(editingId !== null, year, (by) => setPage((p) => turnPage(p, by) ?? p), root);
+  const entryScan = useEntryScan(editingId !== null, year, (by) => setPage((p) => turnPage(p, by) ?? p), root,
+    // Задача 20: «файл → страница» по набранным записям (список — новые сначала).
+    { known: knownSheets, set: (p) => setPage(p) });
   const countField = useRef<HTMLInputElement>(null);
   const dayField = useRef<HTMLInputElement>(null);
   const placeDefaults = { guberniya: mkCase.guberniya ?? "", uyezd: mkCase.uyezd ?? "" };
@@ -301,7 +304,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
         setSaved(rows);
         if (pageFromList.current) {
           pageFromList.current = false;
-          if (rows[0]?.page) setPage(rows[0].page);
+          if (rows[0]?.page) { setPage(rows[0].page); entryScan.align(rows[0].scan_file); }
         }
       })
       .catch((e) => report("Не удалось прочитать список набранных смертей", e));
@@ -318,7 +321,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const pageFromList = useRef(false);
   function resume(last: Brief) {
     if (placedFresh.current) return;
-    setPage((v) => v ?? last.page);
+    // Скан — на файл этой записи, раз страница от неё (задача 20).
+    setPage((v) => { if (v === null) entryScan.align(last.scan_file); return v ?? last.page; });
     if ((last.rite_year ?? last.event_year) !== null) setYear(last.rite_year ?? last.event_year);
     // Счёт ставит себе сам — по списку записей года (эффект ниже).
     setDeathMonth((v) => v ?? last.event_month);
@@ -1051,6 +1055,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
               08.10.2026). Мышью и кнопками «+/−» поправить можно. */}
           <NumberField label="Счёт" value={count} onChange={typeCount} min={1} inputRef={countField} noTab />
         </div>
+        {entryScan.pageHint(page)}
         <div className="row wrap">
           <NumberField label="Смерть, день" value={deathDay} onChange={typeDeathDay} min={1} max={31} inputRef={dayField} />
           {/* Месяцы ставятся сами и стоят вне обхода клавишами, как «Счёт» (Роман

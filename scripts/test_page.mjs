@@ -1,6 +1,6 @@
 // Проверка шага по номеру страницы (src/page.ts). Запуск:
 //     node --experimental-strip-types scripts/test_page.mjs
-import { stepPage, normalizePage, pageOverflow, turnPage, panStep, PAN_TAP, PAN_CRAWL, pdfPage, sheetLabel, viaRust } from "../src/page.ts";
+import { knownPages, pageForSheet, stepPage, normalizePage, pageOverflow, turnPage, panStep, PAN_TAP, PAN_CRAWL, pdfPage, sheetLabel, viaRust } from "../src/page.ts";
 
 let ok = 0, fail = 0;
 function check(title, got, want) {
@@ -77,6 +77,17 @@ check("страница 0 — не лист", pdfPage("дело.pdf#0"), null);
 check("PDF без номера — не лист", pdfPage("дело.pdf"), null);
 check("TIFF отдаёт Rust", viaRust("Лист.TIFF") && viaRust("лист.tif"), true);
 check("лист PDF отдаёт Rust, JPG — нет", viaRust("дело.pdf#1") && !viaRust("лист.jpg") && !viaRust("лист.png"), true);
+
+// Задача 20 (Олег 27.11.2026): страница — по набранному файлу, а не сдвигом.
+const files = ["титул.jpg", "1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg"];
+const known = knownPages([{ page: "75", scan_file: "4.jpg" }, { page: "74", scan_file: "2.jpg" }, { page: "73", scan_file: "2.jpg" }]);
+check("у файла с записями — страница последней записи на нём", pageForSheet(files, 2, known), "74");
+check("файл без записей после набранного — сдвиг от него", pageForSheet(files, 3, known), "74об");
+check("через лист — два шага", pageForSheet(files, 5, known), "75об");
+check("свой набранный файл важнее сдвига", pageForSheet(files, 4, known), "75");
+check("титул до набранных — страницу не трогать", pageForSheet(files, 0, known), "keep");
+check("ничего не набрано — шаг на шаг", pageForSheet(files, 3, new Map()), "step");
+check("разворот — шагом разворота", pageForSheet(["a", "b"], 1, new Map([["a", "96об-97"]])), "97об-98");
 
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);
 process.exit(fail ? 1 : 0);

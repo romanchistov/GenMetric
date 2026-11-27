@@ -928,6 +928,9 @@ export function useEntryScan(editing: boolean, year: number | null,
     // Правка, показ по ссылке — уже не «продолжить с места».
     if (editing || scan.away !== null) { want.current = null; return; }
     if (scan.year !== year || !scan.files.length) return;
+    // Срок — с загрузки папки, а не с вызова: большой PDF читается дольше
+    // (ревьюер 27.11.2026).
+    if (wantAt.current === 0) wantAt.current = Date.now();
     // Скан общий у трёх форм — двигает его только видимая (скрытая форма
     // «Смертей» при запуске увела бы скан «Рождений» — стенд s90).
     if (root?.current && root.current.offsetParent === null) return;
@@ -949,7 +952,7 @@ export function useEntryScan(editing: boolean, year: number | null,
     align(file: string | null | undefined) {
       if (!file) return;
       want.current = file;
-      wantAt.current = Date.now();
+      wantAt.current = 0;
       setWantTick((t) => t + 1);
     },
     /** Под «Стр.»: на открытом файле записи с другой страницей (задача 20). */

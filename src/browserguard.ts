@@ -13,13 +13,17 @@
  */
 const editable = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
-  return !!el && (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA");
+  if (!el) return false;
+  // Флажки и кнопки — не поле ввода: меню браузера на них не нужно (ревьюер 27.11.2026).
+  if (el.tagName === "INPUT") return !["checkbox", "radio", "button", "submit", "range", "file"].includes((el as HTMLInputElement).type);
+  return el.isContentEditable || el.tagName === "TEXTAREA";
 };
 
 export function guardBrowser(): () => void {
   const menu = (e: MouseEvent) => { if (!editable(e.target)) e.preventDefault(); };
   const keys = (e: KeyboardEvent) => {
-    const mod = e.ctrlKey || e.metaKey;
+    // AltGr на Windows приходит как Ctrl+Alt — это ввод символа, не клавиша браузера.
+    const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
     if (e.key === "F5" || e.key === "BrowserRefresh" || e.key === "BrowserBack" || e.key === "BrowserForward"
         || (mod && ["KeyR", "KeyP", "KeyS"].includes(e.code))) {
       e.preventDefault();

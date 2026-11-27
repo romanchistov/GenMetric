@@ -1374,7 +1374,7 @@ def incident_20261010_skany_ryadom_s_formoj():
     check("три формы пишут файл скана, показывают разворот при «Открыть» и возвращают место набора после правки",
           all("scan_file: entryScan.forSave()," in f and "entryScan.opened(e.scan_file ?? null, " in f
               and "entryScan.closed();" in f and "<ScanLink file={e.scan_file} year={" in f
-              and "useEntryScan(editingId !== null, year, (by) => setPage((p) => turnPage(p, by) ?? p), root)" in f for f in forms))
+              and "useEntryScan(editingId !== null, year, (by) => setPage((p) => turnPage(p, by) ?? p), root," in f for f in forms))
     records = read("src-tauri/core/src/records.rs")
     check("в базу идёт только имя файла, без пути",
           "f.rsplit(['/', '\\\\']).next()" in records and '":scan_file": scan_file' in records)
@@ -1534,13 +1534,14 @@ def incident_20261014_stranica_i_dovodka():
     go_to = scan.split("goTo: (i, typed) => {", 1)[1].split("\n      },", 1)[0]
     check("страница за сканом: листание на один файл и номер, набранный руками, с разворота набора",
           # С 24.11.2026 (задача 3) — и не пока место вкладки читается.
-          "if (to !== at && !wasAway && !loading.current) turnListeners.current.forEach((fn) => fn(by));" in scan
+          "if (to !== at && !wasAway && !loading.current) {" in scan
+          and "turnListeners.current.forEach((fn) => fn(by, { from: at, to, files: state.files, typed: false }));" in scan
           and "if (typed && to !== at && !wasAway && !loading.current) {" in go_to
           and "if (busy || !file || !fn || frozen.current) return;" in scan
           and "root.current.offsetParent === null" in scan)
     forms = [read(f"src/{f}.tsx") for f in ("BirthForm", "MarriageForm", "DeathForm")]
     check("три формы сдвигают страницу правилом turnPage",
-          all("(by) => setPage((p) => turnPage(p, by) ?? p), root)" in f for f in forms)
+          all("(by) => setPage((p) => turnPage(p, by) ?? p), root," in f for f in forms)
           and "export function turnPage(" in read("src/page.ts") and "turnPage(" in read("scripts/test_page.mjs"))
     check("режим «то же место» — общая настройка окна, и toTop его слушается",
           '"ui_scan_keep_place"' in read("src-tauri/core/src/parish.rs").split("pub const COMMON_SETTINGS", 1)[-1].split(";", 1)[0]
@@ -1728,7 +1729,7 @@ def incident_20261020_otvet_na_sborku_19_10():
     check("«продолжить с места» не возвращает форму с начатого нового года",
           all("if (placedFresh.current) return;" in read(f"src/{f}.tsx") for f in ("BirthForm", "MarriageForm", "DeathForm")))
     check("долг п. 77: вернулись на год с записями — страница из его последней записи",
-          all("if (rows[0]?.page) setPage(rows[0].page);" in read(f"src/{f}.tsx") for f in ("BirthForm", "MarriageForm", "DeathForm")))
+          all("if (rows[0]?.page) { setPage(rows[0].page); entryScan.align(rows[0].scan_file); }" in read(f"src/{f}.tsx") for f in ("BirthForm", "MarriageForm", "DeathForm")))
     sql = read("db/statements.sql")
     check("сборка Familio без двойной приставки: краткое и полное место пересобираются из чистого названия",
           "AS short_loc," in sql and "AS full_loc" in sql
@@ -2883,8 +2884,11 @@ def incident_20261126_str_za_nomerom_kadra():
     scan = strip_comments(read("src/scan.tsx"))
     check("набранный номер кадра — goTo с отметкой «набран руками»",
           "scan.goTo(Math.min(count, n) - 1, true);" in scan)
-    check("goTo с отметкой зовёт подписчиков листания по шагу на кадр",
-          "for (let k = Math.abs(to - at); k > 0; k--) turnListeners.current.forEach((fn) => fn(by));" in scan)
+    # С 27.11.2026 (задача 20) подписчик получает кадр «откуда — куда» и сам
+    # считает страницу; без набранных файлов — по шагу на кадр, как прежде.
+    check("goTo с отметкой зовёт подписчиков листания (откуда, куда, набрано руками)",
+          "turnListeners.current.forEach((fn) => fn(by, { from: at, to, files: state.files, typed: true }));" in scan
+          and "for (let k = info.typed ? Math.abs(info.to - info.from) : 1; k > 0; k--) fn(by);" in scan)
     check("отдельное окно скана передаёт отметку в главное",
           'goTo: (i, typed) => act({ kind: "goto", index: i, typed })' in scan
           and 'case "goto": s.goTo(a.index, a.typed); break;' in scan)
@@ -2941,6 +2945,28 @@ def incident_20261126_kolesom_sdvigaet_stranicu():
           and "getBoundingClientRect().top - 12" not in fill)
     check("верх списка — от начала страницы (прокрутка не меняет расчёт)",
           "const room = window.innerHeight - (box.top + window.scrollY) - below;" in fill)
+
+
+def incident_20261127_skan_i_stranica():
+    """Олег 27.11.2026 (Бэклог р. 1 задача 20): после перезагрузки скан на
+    кадре 4, а «Стр.» — от последней записи; переход по номеру кадра сдвигал
+    «Стр.» на число кадров («ввёл 1 и он мне показал титул»); пропущенный в
+    папке лист сбивал счёт.
+
+    Защита: страница — по набранным файлам (`pageForSheet`, `knownPages` в
+    `src/page.ts`; проверки в test_page.mjs); при «продолжить с места» скан
+    встаёт на файл последней записи (`align`), и двигает его только видимая
+    форма; расхождение — жёлтая строка у «Стр.». Стенд s112.
+    """
+    scan = strip_comments(read("src/scan.tsx"))
+    check("листание и номер кадра считают страницу по набранным файлам",
+          "pageForSheet(info.files, info.to, known.known)" in scan and 'if (page === "keep") return;' in scan)
+    check("скан — на файл последней записи, только у видимой формы",
+          "scan.goTo(i, false);" in scan and "root.current.offsetParent === null) return;" in scan)
+    for form in ("BirthForm", "MarriageForm", "DeathForm"):
+        src = strip_comments(read(f"src/{form}.tsx"))
+        check(f"{form}: связь «файл → страница», выравнивание скана и жёлтая строка",
+              "knownPages(saved)" in src and "entryScan.align(" in src and "entryScan.pageHint(page)" in src)
 
 
 def incident_20261127_menyu_brauzera():
@@ -3071,6 +3097,7 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261127_skan_i_stranica,
     incident_20261127_menyu_brauzera,
     incident_20261127_sinonimy_imen,
     incident_20261127_zhena_ne_menyaet_mat,

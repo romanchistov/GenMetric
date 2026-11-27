@@ -2943,6 +2943,22 @@ def incident_20261126_kolesom_sdvigaet_stranicu():
           "const room = window.innerHeight - (box.top + window.scrollY) - below;" in fill)
 
 
+def incident_20261127_menyu_brauzera():
+    """Олег 27.11.2026 (Бэклог р. 3 п. 42): правая кнопка в любом поле — меню
+    WebView «Назад», «Обновить», «Сохранить как», «Печать»; «Обновить»
+    перезагрузило окно — скан остался на кадре 4, «Стр.» — от последней
+    записи.
+
+    Защита: `src/browserguard.ts` — меню вне полей ввода и клавиши браузера
+    (F5, Ctrl+R, Ctrl+P, Ctrl+S, «Назад») отняты; включается в `Root.tsx` —
+    общем для окна программы, окна скана и стенда. Стенд s111.
+    """
+    guard = strip_comments(read("src/browserguard.ts"))
+    check("меню правой кнопки вне полей и клавиши браузера отняты у WebView",
+          'addEventListener("contextmenu", menu, true)' in guard and '"KeyR", "KeyP", "KeyS"' in guard
+          and 'e.key === "F5"' in guard and "guardBrowser();" in strip_comments(read("src/Root.tsx")))
+
+
 def incident_20261127_sinonimy_imen():
     """Роман 12.11.2026 (замечание 8) и 26.11.2026 (Бэклог р. 3 п. 36):
     «Сильвестр Георгиевич» и «Сильвестр Егорович» — две строки «Поиска»;
@@ -3055,6 +3071,7 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261127_menyu_brauzera,
     incident_20261127_sinonimy_imen,
     incident_20261127_zhena_ne_menyaet_mat,
     incident_20261127_chej_rodstv_nomera,

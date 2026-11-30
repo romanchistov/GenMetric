@@ -13,6 +13,7 @@ import PlaceCard, { type PlaceInfo, type Similar } from "./PlaceCard";
 import { PLACE_RENAMED, usePlaceRenamed } from "./PersonBlock";
 import { placeCase } from "./names";
 import { placeTypes } from "./placetypes";
+import { groupCases } from "./casegroups";
 
 /**
  * Шапка дела: архив, фонд, опись, дело, приход, год, кто индексирует.
@@ -71,6 +72,14 @@ export function caseLabel(c: Case): string {
     .filter(([, v]) => (v ?? "").trim()).map(([k, v]) => `${k}${(v ?? "").trim()}`).join("").trim();
   const where = [c.church, c.village].map((v) => (v ?? "").trim()).filter(Boolean).join(", ");
   return [c.year ?? "без года", fod || "ФОД не заполнен", where].filter((v) => v !== "").join(" · ");
+}
+
+/** Число записей и «Исправить» в «Делах прихода» — в строку, с отступом. */
+const NUM_CELL = { whiteSpace: "nowrap", paddingLeft: "calc(0.8em * var(--ui-scale, 1))" } as const;
+
+/** То же без года — подпись группы «Дел прихода» (п. 53). */
+function caseReqsLabel(c: Case): string {
+  return caseLabel({ ...c, year: null }).replace(/^без года · /, "");
 }
 
 export default function CaseHeader({ onSaved, reload, parishName, onOpenEntry, viewBlock }: {
@@ -443,17 +452,29 @@ export default function CaseHeader({ onSaved, reload, parishName, onOpenEntry, v
           опечатки сразу у всех записей дела. */}
       {cases.length > 0 && (
         <details className="caselist" data-case-list>
-          <summary>Дела прихода: {cases.length}</summary>
+          <summary>Дела прихода: {groupCases(cases).length}</summary>
+          {/* Одно архивное дело — одна строка с годами (Олег 30.11.2026, п. 53);
+              «Исправить» — у каждого года: опечатка обычно в одном году. */}
           <table className="facts">
             <tbody>
-              {cases.map((row) => (
-                <tr key={row.case.id} data-case-row={row.case.id}>
-                  <td>{caseLabel(row.case)}</td>
-                  <td>записей: {row.entries}</td>
-                  <td><button type="button" className="linkish" data-case-fix={row.case.id}
-                              onClick={() => setFixing({ ...row, case: { ...row.case } })}>Исправить</button></td>
-                </tr>
-              ))}
+              {groupCases(cases).flatMap((g) => [
+                <tr key={g.key} data-case-group={g.key}>
+                  <td><b>{caseReqsLabel(g.first.case)}</b> — {g.years}</td>
+                  <td style={NUM_CELL}>записей: {g.entries}</td>
+                  <td style={NUM_CELL}>{g.rows.length === 1 && (
+                    <button type="button" className="linkish" data-case-fix={g.first.case.id}
+                            onClick={() => setFixing({ ...g.first, case: { ...g.first.case } })}>Исправить</button>
+                  )}</td>
+                </tr>,
+                ...(g.rows.length > 1 ? g.rows.map((row) => (
+                  <tr key={row.case.id} data-case-row={row.case.id}>
+                    <td style={{ paddingLeft: "calc(1.5em * var(--ui-scale, 1))" }}>{row.case.year ?? "без года"}</td>
+                    <td style={NUM_CELL}>записей: {row.entries}</td>
+                    <td style={NUM_CELL}><button type="button" className="linkish" data-case-fix={row.case.id}
+                                onClick={() => setFixing({ ...row, case: { ...row.case } })}>Исправить</button></td>
+                  </tr>
+                )) : []),
+              ])}
             </tbody>
           </table>
         </details>

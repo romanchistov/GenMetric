@@ -74,5 +74,17 @@ check("пол умершего важнее колонки номера", rowSex
 check("пол умершего не указан → по колонке номера", rowSexClass({ no_male: 3, no_female: null }, null) === "sex-m");
 check("непонятный пол → по колонке номера", rowSex({ no_male: null, no_female: 2 }, "?") === "Ж");
 
+// «Дела прихода» по архивным делам (Олег 30.11.2026, Бэклог р. 3 п. 53).
+const { groupCases, yearsText } = await import("../src/casegroups.ts");
+const row = (year, delo, entries, extra = {}) => ({ case: { year, fond: "1049", opis: "5", delo, church: "Троицкая", ...extra }, entries });
+const groups = groupCases([row(1800, "2369", 52), row(1799, "2369", 40), row(1800, "1", 12), row(1801, "1", 3), row(1805, "2369", 7)]);
+check("одно архивное дело — одна группа", groups.length === 2, JSON.stringify(groups.map((g) => g.key)));
+check("годы группы — промежутком и списком", groups[0].years === "1799–1800, 1805" && groups[1].years === "1800–1801", groups.map((g) => g.years).join(" / "));
+check("записи группы — сумма", groups[0].entries === 99 && groups[1].entries === 15);
+check("внутри группы — по годам", groups[0].rows.map((r) => r.case.year).join(",") === "1799,1800,1805");
+check("пробелы в реквизитах не разводят группу", groupCases([row(1800, "2369", 1), row(1801, " 2369 ", 1)]).length === 1);
+check("другое село — другая группа", groupCases([row(1800, "2369", 1), row(1801, "2369", 1, { village: "Тестово" })]).length === 2);
+check("без года — «без года»", yearsText([null, 1800]) === "1800, без года" && yearsText([]) === "");
+
 console.log(`\nИтог: успешно ${ok}, ошибок ${bad}`);
 process.exit(bad ? 1 : 0);

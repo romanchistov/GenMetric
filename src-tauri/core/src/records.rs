@@ -1095,6 +1095,8 @@ pub fn merge_twin_cases(conn: &Connection) -> Result<usize, String> {
     let run = || -> Result<(), String> {
         for (id, keep) in &pairs {
             conn.execute(&statement("case_twin_move")?, rusqlite::named_params! { ":id": id, ":keep": keep }).map_err(e)?;
+            conn.execute(&statement("case_twin_clergy")?, rusqlite::named_params! { ":id": id, ":keep": keep }).map_err(e)?;
+            conn.execute(&statement("case_twin_fill")?, rusqlite::named_params! { ":id": id, ":keep": keep }).map_err(e)?;
             conn.execute(&statement("case_twin_drop")?, rusqlite::named_params! { ":id": id }).map_err(e)?;
         }
         Ok(())
@@ -2001,8 +2003,15 @@ mod tests {
                             SELECT 900 + id, year, archive, fond, opis, delo, church, village FROM mk_case WHERE year = 1800;
                             UPDATE entry SET case_id = 900 + case_id WHERE id = (SELECT max(id) FROM entry);").unwrap();
         assert_eq!(cases(), 2);
+        // Причт и примечание — только у дубля (ревьюер 30.11.2026): не теряются.
+        conn.execute_batch("PRAGMA foreign_keys = ON;
+                            INSERT INTO clergy (case_id, slot, fio) SELECT id, 1, 'Петр Тестов' FROM mk_case WHERE id > 900 AND year = 1800;
+                            UPDATE mk_case SET note = 'пометка' WHERE id > 900 AND year = 1800;").unwrap();
         assert_eq!(merge_twin_cases(&conn).unwrap(), 1);
         assert_eq!(cases(), 1, "одинаковые дела слиты");
+        let (fio, note): (String, String) = conn.query_row(
+            "SELECT c.fio, k.note FROM clergy c JOIN mk_case k ON k.id = c.case_id WHERE k.year = 1800", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((fio.as_str(), note.as_str()), ("Петр Тестов", "пометка"), "причт и примечание дубля — у оставшегося дела");
         let in_case: i64 = conn.query_row("SELECT count(*) FROM entry WHERE section = 3", [], |r| r.get(0)).unwrap();
         assert_eq!(in_case, 4, "записи на месте");
         assert_eq!(merge_twin_cases(&conn).unwrap(), 0, "повторно — нечего");

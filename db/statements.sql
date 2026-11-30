@@ -197,6 +197,19 @@ SELECT c.id,
 -- @case_twin_move
 UPDATE entry SET case_id = :keep WHERE case_id = :id;
 
+-- @case_twin_clergy
+-- Причт дубля — оставляемому делу, если у того своего нет (ревьюер
+-- 30.11.2026: причт уходил вместе с делом по ON DELETE CASCADE).
+UPDATE clergy SET case_id = :keep
+ WHERE case_id = :id AND NOT EXISTS (SELECT 1 FROM clergy WHERE case_id = :keep);
+
+-- @case_twin_fill
+-- Индексатор и примечание дубля — туда же, если у оставляемого пусто.
+UPDATE mk_case SET
+  indexer = coalesce(nullif(trim(indexer), ''), (SELECT d.indexer FROM mk_case d WHERE d.id = :id)),
+  note    = coalesce(nullif(trim(note), ''), (SELECT d.note FROM mk_case d WHERE d.id = :id))
+ WHERE id = :keep;
+
 -- @case_twin_drop
 DELETE FROM mk_case WHERE id = :id;
 

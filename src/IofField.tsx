@@ -371,8 +371,13 @@ export default function IofField({
             // видна — фамилию без пары лучше показать, чем промолчать.
             // С 30.11.2026 (п. 47) — и в мужской форме: известна только
             // «…ова» — мужчине предлагается «…ов», как женщине — «…ова».
+            // Женская строка остаётся второй (ревьюер: «Калина», «Дубина» —
+            // и мужские фамилии), а набранная целиком — не трогается.
             ? foundWords.filter((w) => !onlyFeminineOf(w.value, currentWord))
-                .map((w) => ({ ...w, value: masculineSurname(w.value) }))
+                .flatMap((w) => {
+                  const m = masculineSurname(w.value);
+                  return m === w.value || currentWord.trim().length >= w.value.length ? [w] : [{ ...w, value: m }, w];
+                })
                 .filter((w, i, all) => all.findIndex((x) => x.value === w.value) === i)
             : foundWords;
         // Набранное слово само есть в списке — оно первым: «Александр» в

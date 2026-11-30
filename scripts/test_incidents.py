@@ -2974,8 +2974,8 @@ def incident_20261130_familiya_poruchitelyu_zhenskaya():
     как женщине — женскую (`feminineSurname`).
     """
     iof = strip_comments(read("src/IofField.tsx"))
-    check("мужчине фамилия подсказки — в мужской форме",
-          "masculineSurname(w.value)" in iof)
+    check("мужчине фамилия подсказки — в мужской форме, женская строка — ниже",
+          "masculineSurname(w.value)" in iof and "[{ ...w, value: m }, w]" in iof)
     check("правило закреплено проверкой имён",
           'masculineSurname("Пробова"), "Пробов"' in read("scripts/test_names.mjs"))
 

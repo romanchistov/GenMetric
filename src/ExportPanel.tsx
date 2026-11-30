@@ -340,7 +340,7 @@ function FamilioDialog({ mkCase, years, busy, byBook, onOrder, onClose, onExport
                    })} />
             {/* Ссылка открывается в браузере, флажок не трогает (п. 56). Адрес
                 берёт Rust по номеру — произвольную ссылку окно не откроет. */}
-            <span>{c.text}. <a href={`https://${c.url}`} className="mono" data-consent-link={i}
+            <span>{c.text}. <a href={`https://${c.url}`} className="mono" data-consent-link={i} tabIndex={-1}
                                onClick={(e) => {
                                  e.preventDefault();
                                  e.stopPropagation();

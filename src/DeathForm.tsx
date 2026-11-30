@@ -711,9 +711,15 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       const surname = husbandsSurnameFor(d, r, d.parsed ?? null, r.parsed ?? null);
       if (surname) {
         const full = `${d.iof.trim()} ${surname}`, sole = !d.parsed?.patronymic || !!d.nameSurname;
+        let parsed: Parsed;
+        try {
+          parsed = await invoke<Parsed>("parse_iof", { text: full, nameSurname: sole });
+        } catch (e) {
+          report("Не удалось разобрать имена перед сохранением", e);
+          return;
+        }
         wifeSurnameDone.current = d.iof.trim();
-        d = { ...d, iof: full, nameSurname: sole,
-              parsed: await invoke<Parsed>("parse_iof", { text: full, nameSurname: sole }) };
+        d = { ...d, iof: full, nameSurname: sole, parsed };
         setDead((s) => ({ ...s, iof: full, nameSurname: sole, parsed: d.parsed }));
       }
     }
@@ -950,6 +956,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
     autoRel.current = null;
     autoPlace.current = null;
     autoRank.current = null;
+    wifeSurnameDone.current = null; // следующая «Мария Иванова» — с фамилией своего мужа (проверяющий 30.11.2026)
     relPlaceManual.current = false;
     rankManual.current = false;
     countManual.current = false;

@@ -152,15 +152,33 @@ pub fn with_mother_surname(entry: &EntryInput) -> Option<EntryInput> {
     if first.is_empty() || is_no_name(&first) || first.contains('*') || !text(&dead.surname).is_empty() || !text(&dead.patronymic).is_empty() {
         return None;
     }
-    let surname = if female { surname } else {
-        let m = surname_pair(&surname).0;
-        let mut c = m.chars();
-        c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
-    };
+    let surname = if female { surname } else { masculine_surname(&surname) };
     let mut out = entry.clone();
-    out.persons[i].surname = Some(surname.clone());
-    out.persons[i].surname_modern = Some(surname);
+    // Только книжная фамилия: «современную» форма не шлёт, и слияние с файлом
+    // помощника видело бы лишнее отличие (проверяющий 30.11.2026).
+    out.persons[i].surname = Some(surname);
     Some(out)
+}
+
+/// Мужская форма фамилии матери — копия `masculineSurname` (`src/names.ts`):
+/// только явные «-ова/-ева/-ёва/-ина/-ына» с основой от трёх букв и
+/// «-ская/-цкая»; прочее («Белая», «Сова», «Шевченко») — как есть. Регистр и
+/// «ё» сохраняются, двойная фамилия — по частям (проверяющий 30.11.2026:
+/// «Королёва» давала «Королев», «Иванова-Петрова» — «Иванова-петров»).
+pub fn masculine_surname(surname: &str) -> String {
+    surname.split('-').map(|part| {
+        let chars: Vec<char> = part.chars().collect();
+        let n = chars.len();
+        let tail = |k: usize| chars[n.saturating_sub(k)..].iter().collect::<String>().to_lowercase();
+        let cut = |k: usize| chars[..n - k].iter().collect::<String>();
+        if n >= 6 && ["ова", "ева", "ёва", "ина", "ына"].contains(&tail(3).as_str()) {
+            cut(1)
+        } else if n >= 5 && ["ская", "цкая"].contains(&tail(4).as_str()) {
+            format!("{}ий", cut(2))
+        } else {
+            part.to_string()
+        }
+    }).collect::<Vec<_>>().join("-")
 }
 
 /// Набранные записи о смерти, которым нужна фамилия матери (п. 58): номера.
@@ -2082,6 +2100,13 @@ mod tests {
         let girl = save_entry(&conn, &death(2, vec![p("deceased", "Мария", "", "", "Ж", None),
                                                     p("deceased_relative", "Анна", "Петрова", "Пробова", "Ж", Some("мать"))])).unwrap().id;
         assert_eq!(dead_surname(girl).as_deref(), Some("Пробова"));
+        for (mother, son) in [("Королёва", "Королёв"), ("Иванова-Петрова", "Иванов-Петров"), ("Белая", "Белая"),
+                              ("Сова", "Сова"), ("Тестовская", "Тестовский"), ("Ильина", "Ильин"), ("Шевченко", "Шевченко")] {
+            assert_eq!(masculine_surname(mother), son, "{mother}");
+        }
+        let modern: Option<String> = conn.query_row("SELECT surname_modern FROM person_mention WHERE entry_id = ?1 AND role_code = 'deceased'",
+                                                    [son], |r| r.get(0)).unwrap();
+        assert_eq!(modern, None, "современную фамилию не пишем");
         let adult = save_entry(&conn, &death(3, vec![p("deceased", "Мария", "Ивановна", "", "Ж", None),
                                                      p("deceased_relative", "Анна", "Петрова", "Пробова", "Ж", Some("мать"))])).unwrap().id;
         assert_eq!(dead_surname(adult), None, "с отчеством — не трогаем");

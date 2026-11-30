@@ -109,6 +109,8 @@ export function marriageOrderWord(value: string): string {
 export function masculineSurname(surname: string): string {
   const s = surname.trim();
   // Короткие («Сова», «Зина») — как есть: основа меньше трёх букв.
+  // Двойная — по частям, как `records::masculine_surname` (правишь одно — правь другое).
+  if (s.includes("-")) return s.split("-").map(masculineSurname).join("-");
   if (/[а-яё]{3}(ов|ев|ёв|ин|ын)а$/i.test(s)) return s.slice(0, -1);
   if (/(ск|цк)ая$/i.test(s)) return s.slice(0, -2) + "ий";
   return s;

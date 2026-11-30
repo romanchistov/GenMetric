@@ -511,7 +511,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // показ (Олег 30.11.2026, п. 48; решение Романа 16.10.2026: в базе — как в книге).
   const motherSurname = rel.kinship.trim().toLowerCase().startsWith("мать") ? rel.parsed?.surname?.trim() : null;
   const deadWord = dead.iof.trim();
-  const fullByMother = motherSurname && deadSex && deadWord && !/\s/.test(deadWord)
+  const fullByMother = motherSurname && deadSex && deadWord && !/\s/.test(deadWord) && !deadWord.includes("*")
     ? `${dead.parsed?.first_name_modern ?? deadWord} ${deadSex === "Ж" ? feminineSurname(motherSurname) : masculineSurname(motherSurname)}`
     : null;
   useEffect(() => {

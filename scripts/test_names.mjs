@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { feminineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost } from "../src/names.ts";
+import { feminineSurname, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost } from "../src/names.ts";
 
 let ok = 0, fail = 0;
 function check(input, expected) {
@@ -165,6 +165,12 @@ same("не потеря: одна фамилия (п. 164)", nameLost("Лебе�
 same("не потеря: «***» — имени в книге нет", nameLost("*** Лебедев", P(null, null, "Лебедев", true)), false);
 same("не потеря: «имени нет»", nameLost("нет", P(null, null, null, true)), false);
 same("не потеря: пустое поле", nameLost("  ", P(null, null, null)), false);
+// Бэклог р. 3 п. 47 (Олег 30.11.2026): мужчине — мужская форма.
+same("…ова → …ов", masculineSurname("Пробова"), "Пробов");
+same("…ина → …ин", masculineSurname("Ильина"), "Ильин");
+same("…ская → …ский", masculineSurname("Тестовская"), "Тестовский");
+same("мужская — как есть", masculineSurname("Пробов"), "Пробов");
+same("иное — как есть", masculineSurname("Сова"), "Сова");
 // Бэклог р. 3 п. 46 (Олег 30.11.2026): жена из брака — с фамилией мужа.
 same("невеста из брака — фамилия мужа", wifeWithHusbandSurname("Анна Петрова Тестова", "Иван Иванов Пробов"), "Анна Петрова Пробова");
 same("уже с фамилией мужа — как есть", wifeWithHusbandSurname("Анна Петрова Пробова", "Иван Иванов Пробов"), "Анна Петрова Пробова");

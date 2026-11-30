@@ -98,6 +98,20 @@ export function rankForRole(rank: string | null | undefined, role: "father" | "g
  * следующему полю программа снова возвращает „а“»). Регистр и конечный «ъ»
  * не различаются.
  */
+/**
+ * Мужская форма фамилии, известной только в женской (Олег 30.11.2026, Бэклог
+ * р. 3 п. 47: «ранее была персона женского пола …а, сейчас поручитель …
+ * Ему предлагает фамилию на женский лад»). Обратное `feminineSurname` для
+ * явных окончаний; прочее — как есть (лучше показать, чем исказить).
+ */
+export function masculineSurname(surname: string): string {
+  const s = surname.trim();
+  // Короткие («Сова», «Зина») — как есть: основа меньше трёх букв.
+  if (/[а-яё]{3}(ов|ев|ёв|ин|ын)а$/i.test(s)) return s.slice(0, -1);
+  if (/(ск|цк)ая$/i.test(s)) return s.slice(0, -2) + "ий";
+  return s;
+}
+
 export function onlyFeminineOf(value: string, typed: string): boolean {
   const bare = (t: string) => t.trim().toLowerCase().replace(/ъ$/, "");
   return typed.trim() !== "" && bare(value) !== bare(typed) && bare(value) === bare(feminineSurname(typed));

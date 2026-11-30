@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { feminineSurname, maskFragment, noNameWord, onlyFeminineOf, showNoName, titleCase, typedCase } from "./names";
+import { feminineSurname, masculineSurname, maskFragment, noNameWord, onlyFeminineOf, showNoName, titleCase, typedCase } from "./names";
 import { focusNextField, focusNextEmptyField, scrollInList, toScanNo } from "./focus";
 import type { Item } from "./Suggest";
 import { report } from "./errors";
@@ -369,7 +369,11 @@ export default function IofField({
             // Строка, которая отличается от набранного лишь женским
             // окончанием, убирается; пока слово не дописано («Курын»), она
             // видна — фамилию без пары лучше показать, чем промолчать.
+            // С 30.11.2026 (п. 47) — и в мужской форме: известна только
+            // «…ова» — мужчине предлагается «…ов», как женщине — «…ова».
             ? foundWords.filter((w) => !onlyFeminineOf(w.value, currentWord))
+                .map((w) => ({ ...w, value: masculineSurname(w.value) }))
+                .filter((w, i, all) => all.findIndex((x) => x.value === w.value) === i)
             : foundWords;
         // Набранное слово само есть в списке — оно первым: «Александр» в
         // записи о смерти уступал первую строку частой «Александре», и выбрать

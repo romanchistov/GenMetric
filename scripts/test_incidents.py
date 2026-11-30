@@ -2964,6 +2964,22 @@ def incident_20261130_nikita_aniita():
     check("поведение закреплено тестом", 'assert!(!has("Ан", "Никита")' in read("src-tauri/core/src/records.rs"))
 
 
+def incident_20261130_familiya_poruchitelyu_zhenskaya():
+    """Олег 30.11.2026 (Бэклог р. 3 п. 47): в памяти была женщина «…ова»,
+    новому поручителю-мужчине подсказка предлагала ту же «…ова». Мужчине
+    скрывалась только женская форма набранного им слова (`onlyFeminineOf`),
+    а известная лишь в женской форме фамилия шла как есть.
+
+    Защита: мужчине подсказка ставит мужскую форму (`masculineSurname`),
+    как женщине — женскую (`feminineSurname`).
+    """
+    iof = strip_comments(read("src/IofField.tsx"))
+    check("мужчине фамилия подсказки — в мужской форме",
+          "masculineSurname(w.value)" in iof)
+    check("правило закреплено проверкой имён",
+          'masculineSurname("Пробова"), "Пробов"' in read("scripts/test_names.mjs"))
+
+
 def incident_20261130_novoe_delo_na_kazhduyu_zapis():
     """Олег 30.11.2026 (Бэклог р. 3 п. 44): «он мне для каждой записи новое
     дело создает». Объединение пунктов («с.Большая …» → «Большая …»)
@@ -3137,6 +3153,7 @@ def incident_20261126_polosa_uezzhaet():
 
 ИНЦИДЕНТЫ = [
     incident_20261130_nikita_aniita,
+    incident_20261130_familiya_poruchitelyu_zhenskaya,
     incident_20261130_novoe_delo_na_kazhduyu_zapis,
     incident_20261127_skan_i_stranica,
     incident_20261127_menyu_brauzera,

@@ -34,6 +34,7 @@ pub const KEEP_COPIES: usize = 5;
 pub fn is_backup(name: &str) -> bool {
     name.contains(BACKUP_MARK) || name.contains(MERGE_MARK) || name.contains(CLEANUP_MARK) || name.contains(WIVES_MARK)
         || name.contains(JOIN_MARK) || name.contains(REPLACE_MARK) || name.contains(TAKE_MARK)
+        || name.contains(MOTHER_SURNAME_MARK)
 }
 
 /// Оставить `keep` последних копий файла `db_path` с меткой `mark` (по
@@ -296,6 +297,7 @@ mod prune_tests {
         }
         assert!(is_backup("2-Жары-до-очистки-справочников-1.sqlite"));
         assert!(is_backup("2-Жары-до-фамилий-жён-1.sqlite"));
+        assert!(is_backup("2-Жары-до-фамилий-младенцев-1.sqlite"), "ревьюер 30.11.2026");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

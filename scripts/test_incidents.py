@@ -896,6 +896,10 @@ def incident_20261006_molcha_i_padenie():
     # пунктов) — обе метки в одном правиле is_backup.
     check("копии и заменённые файлы приходами не становятся", "crate::db::is_backup(n)" in parish
           and "name.contains(BACKUP_MARK) || name.contains(MERGE_MARK)" in db)
+    # Ревьюер 30.11.2026: каждая метка копии — в is_backup, иначе копия при
+    # пропаже общего файла стала бы приходом вместо настоящего файла.
+    marks = re.findall(r"pub const (\w+_MARK): &str", db)
+    check("все метки копий — в is_backup", marks and all(f"name.contains({m})" in db for m in marks), str(marks))
     migrate = read("db/migrate.sql")
     check("слияние двойников: лучшая строка — с подробностями; при тёзках пустая не сливается",
           "ORDER BY (b.sig = '||||')" in migrate and "s.kinds <= 1" in migrate

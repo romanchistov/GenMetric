@@ -945,6 +945,9 @@ SELECT e.id, e.page, e.no_male, e.no_female,
                || trim(coalesce(m.first_name, '') || ' ' || coalesce(m.patronymic, '') || ' ' || coalesce(m.surname, ''))
           FROM person_mention m
          WHERE m.entry_id = e.id AND m.role_code LIKE 'deceased\_%' ESCAPE '\'
+           -- Младенец — умерший без отчества (и с дописанной фамилией матери, п. 58).
+           AND NOT EXISTS (SELECT 1 FROM person_mention d WHERE d.entry_id = e.id AND d.role_code = 'deceased'
+                              AND trim(coalesce(d.patronymic, '')) <> '')
            AND (m.kinship LIKE 'отец%' OR m.kinship LIKE 'Отец%' OR m.kinship LIKE 'мать%' OR m.kinship LIKE 'Мать%')
            AND trim(coalesce(m.first_name, '') || coalesce(m.surname, '')) <> ''
          ORDER BY CASE WHEN substr(m.kinship, 1, 1) IN ('о', 'О') THEN 0 ELSE 1 END, m.sort_order LIMIT 1) AS deceased_parent
@@ -1874,8 +1877,8 @@ CREATE INDEX ix_x_person ON x_person (entry_id, role_code);
 -- Умерший без фамилии и отчества (младенец) с родственником «отец» или
 -- «мать» — в выгрузку с фамилией родственника в форме своего пола (Роман
 -- 30.11.2026, Бэклог р. 3 п. 48: «Хотелось бы чтобы уходил с фамилией»).
--- В базе — как в книге; книжное «Федор» уходит в «Имена в МК» (iof_doc
--- остаётся прежним). Окончания — как `records::surname_pair`, по шагам;
+-- С 30.11.2026 (п. 58) фамилию матери пишет уже сохранение записи; здесь —
+-- фамилия отца и записи, сохранённые до этого. Окончания — как `records::surname_pair`, по шагам;
 -- меняются, только когда пол родственника и умершего разный (ревьюер
 -- 30.11.2026: отец «Калина» — сын «Калина», не «Калин»). Пометка сомнения
 -- «(?)» отрезается (surname_base уже без девичьей в скобках).

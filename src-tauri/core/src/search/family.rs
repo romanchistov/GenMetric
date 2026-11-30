@@ -74,6 +74,12 @@ pub(super) fn gendered(surname: &str, female: bool) -> String {
     capital(if female { &f } else { &m })
 }
 
+/// Фамилия без девичьей в скобках и без пометки сомнения: «Иванова
+/// (Петрова)» → «Иванова», «Кудрякова(?)» → «Кудрякова».
+fn main_surname(s: &str) -> String {
+    s.split('(').next().unwrap_or("").trim().to_string()
+}
+
 /// Отчество по имени отца из словаря; нет в словаре — нет отчества.
 pub(super) fn patronymic(dict: &Patronymics, father_first: &str, female: bool) -> Option<String> {
     dict.get(&normalize_name(father_first)).map(|(m, f)| if female { f.clone() } else { m.clone() }).filter(|s| !s.trim().is_empty())
@@ -148,10 +154,14 @@ pub(super) fn derive(rows: &mut [Row], dict: &Patronymics) {
             let patr = f.and_then(|f| patronymic(dict, &normalize_name(rows[f].modern()[0]), female));
             // Умерший с родственником «мать» и без отца — фамилия матери (Роман
             // 30.11.2026, п. 48: как форма и выгрузка). Рождение — только по отцу.
+            // Девичья в скобках и «(?)» — не ребёнку; у дочери матери окончание
+            // то же («Калина» — «Калина»; ревьюер 30.11.2026).
             let deceased = rows[i].role == "deceased";
-            let surname = f.map(|f| rows[f].surname.clone()).filter(|s| !s.is_empty())
-                .or_else(|| if deceased && f.is_none() { m.map(|m| rows[m].surname.clone()).filter(|s| !s.is_empty()) } else { None })
-                .map(|s| gendered(&s, female));
+            let surname = f.map(|f| rows[f].surname.clone()).filter(|s| !s.is_empty()).map(|s| gendered(&s, female))
+                .or_else(|| if deceased && f.is_none() {
+                    m.map(|m| main_surname(&rows[m].surname)).filter(|s| !s.is_empty())
+                        .map(|s| if female { capital(&s) } else { gendered(&s, false) })
+                } else { None });
             let place = f.map(|f| rows[f].place.clone()).filter(|p| !p.is_empty())
                 .or_else(|| m.map(|m| rows[m].place.clone())).unwrap_or_default();
             let (fio, mio) = (f.map(|f| io_key(&rows[f])).unwrap_or_default(), m.map(|m| io_key(&rows[m])).unwrap_or_default());

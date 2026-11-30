@@ -254,6 +254,10 @@ def main() -> int:
         print("\n5. Имена и плоские перечни не сломались")
         check("имя «Никит» находится",
               any(v.startswith("Никит") for v in suggest(db, sql, "first_name", "Никит")))
+        # Роман 30.11.2026 (Бэклог р. 3 п. 61): «не должно предлагаться имя Макс, только Максим!»
+        maks = suggest(db, sql, "first_name", "Макс", "М")
+        check("на «Макс» — «Максим», без разговорного «Макс»", "Максим" in maks and "Макс" not in maks, str(maks))
+        check("другие разговорные формы словаря — на месте («Аким»)", "Аким" in suggest(db, sql, "first_name", "Аким", "М"))
         check("звание находится", len(suggest(db, sql, "rank_m", "крест")) > 0)
         check("вероисповедание по умолчанию есть в перечне",
               "православного" in suggest(db, sql, "confession", "правосл"))
@@ -283,14 +287,14 @@ def main() -> int:
              ("Арсений Харитонов Шошин", "арсений харитонов шошин", "Бухарино", "", "М", 1, "2026-10-08 10:00:00"),
              ("Арсений Харитонов Шошин", "арсений харитонов шошин", "Малово", "мещанин", "М", 1, "2026-09-01 10:00:00")])
         for block in ("person_suggest", "person_suggest_infant"):
-            got = db.execute(sql[block], {"prefix": "арсений харитонов%", "limit": 6, "gender": "М"}).fetchall()
+            got = db.execute(sql[block], {"prefix": "арсений харитонов%", "limit": 6, "gender": "М", "place": None}).fetchall()
             check(f"{block}: у ИОФ и НП одна строка; другой НП — своя", [(r[0], r[1]) for r in got]
                   == [("Арсений Харитонов Шошин", "Бухарино"), ("Арсений Харитонов Шошин", "Малово")], str(got))
             check(f"{block}: звание — последнее набранное непустое, частота — сумма",
                   got[0][2] == "отставной рядовой" and got[0][4] == 8, str(got[0]))
         check("память персон не переписана: строк по-прежнему четыре",
               db.execute("SELECT count(*) FROM person_index WHERE iof = 'Арсений Харитонов Шошин'").fetchone()[0] == 4)
-        got = db.execute(sql["person_suggest"], {"prefix": "арсений харитонов%", "limit": 6, "gender": "Ж"}).fetchall()
+        got = db.execute(sql["person_suggest"], {"prefix": "арсений харитонов%", "limit": 6, "gender": "Ж", "place": None}).fetchall()
         check("по полу роли строка по-прежнему отсеивается", got == [], str(got))
 
         print("\n6б. Строка без НП не показывается рядом с той же персоной с НП (Роман 09.10.2026)")
@@ -303,7 +307,7 @@ def main() -> int:
              ("Александр Флегонтов Златоустовский", "александр флегонтов златоустовский", "Бухарино", "псаломщик", "М", 1),
              ("Александр Рождественский", "александр рождественский", "", "священник", "М", 2)])
         for block in ("person_suggest", "person_suggest_infant"):
-            got = db.execute(sql[block], {"prefix": "александр%", "limit": 6, "gender": "М"}).fetchall()
+            got = db.execute(sql[block], {"prefix": "александр%", "limit": 6, "gender": "М", "place": None}).fetchall()
             check(f"{block}: с НП — одна строка, частота с учётом спрятанной",
                   [(r[0], r[1], r[4]) for r in got if "Златоустовский" in r[0]]
                   == [("Александр Флегонтов Златоустовский", "Бухарино", 5)], str(got))

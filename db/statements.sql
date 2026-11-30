@@ -925,15 +925,18 @@ SELECT e.id, e.page, e.no_male, e.no_female,
        e.scan_file,
        -- День обряда: по нему считается месяц следующей записи (12.10.2026).
        e.rite_day,
-       -- Смерти: пол умершего и родственник «отец» — по ним в строке списка
-       -- полное ИОФ младенца «Мария Кузьминична Колмакова», а не «Мария»
-       -- (Роман 20.10.2026: «7 записей смертей подряд … просто имя „Мария“»).
+       -- Смерти: пол умершего — цвет строки; родитель младенца — «отец …»,
+       -- без отца «мать …», как отец в «Рождениях» (Роман 30.11.2026; прежде,
+       -- с 20.10.2026, — полное ИОФ младенца по отцу: «7 записей смертей
+       -- подряд … просто имя „Мария“»). Младенец ли — решает окно (одно слово).
        (SELECT m.gender FROM person_mention m WHERE m.entry_id = e.id AND m.role_code = 'deceased') AS deceased_gender,
-       (SELECT trim(coalesce(m.first_name, '') || ' ' || coalesce(m.patronymic, '') || ' ' || coalesce(m.surname, ''))
+       (SELECT CASE WHEN substr(m.kinship, 1, 1) IN ('о', 'О') THEN 'отец ' ELSE 'мать ' END
+               || trim(coalesce(m.first_name, '') || ' ' || coalesce(m.patronymic, '') || ' ' || coalesce(m.surname, ''))
           FROM person_mention m
          WHERE m.entry_id = e.id AND m.role_code LIKE 'deceased\_%' ESCAPE '\'
-           AND (m.kinship LIKE 'отец%' OR m.kinship LIKE 'Отец%')
-         ORDER BY m.sort_order LIMIT 1) AS deceased_father
+           AND (m.kinship LIKE 'отец%' OR m.kinship LIKE 'Отец%' OR m.kinship LIKE 'мать%' OR m.kinship LIKE 'Мать%')
+           AND trim(coalesce(m.first_name, '') || coalesce(m.surname, '')) <> ''
+         ORDER BY CASE WHEN substr(m.kinship, 1, 1) IN ('о', 'О') THEN 0 ELSE 1 END, m.sort_order LIMIT 1) AS deceased_parent
   FROM entry e
  -- Записи года книги (:year), а не всего прихода: после импорта из Excel в
  -- списке иначе была бы тысяча строк. :last = 1 — одна последняя запись
@@ -1075,6 +1078,11 @@ SELECT value, 4, 0 FROM lookup
 SELECT form, 4, 0 FROM name_form
  WHERE kind IN ('name','variant') AND form_norm LIKE :prefix ESCAPE '\'
    AND (:gender IS NULL OR gender = :gender)
+   -- Нынешние разговорные формы, которых в метрических книгах нет, — не в
+   -- подсказку (Роман 30.11.2026, Бэклог р. 3 п. 61: «не должно предлагаться
+   -- имя Макс, только Максим!»). Остальные «Разг.» словаря — Аким, Ульяна,
+   -- Флор — в книгах есть и остаются. Набранное руками принимается как было.
+   AND form_norm NOT IN ('макс')
 -- Написания, которые человек связал со словарём в окне сверки («Пескарь» →
 -- «Кесарь»): Роман 05.10.2026 — «пополнять локальный список автокомплита …
 -- теми оригинальными написаниями, которые пользователь уже вводил и
@@ -1166,7 +1174,9 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
          WHERE p.iof_norm LIKE :prefix ESCAPE '\'
            AND (:gender IS NULL OR p.gender IS NULL OR p.gender = :gender))
  WHERE rn = 1 AND (place <> '' OR has_place = 0)
- ORDER BY uses DESC, iof
+ -- Пункт, уже стоящий в поле НП, — первым (Роман 30.11.2026, Бэклог р. 3
+ -- п. 60: человек из того же пункта не попадал в шестёрку самых частых).
+ ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, iof
  LIMIT :limit;
 
 -- @person_suggest_mask
@@ -1197,7 +1207,9 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
                 OR substr(p.iof_norm, instr(p.iof_norm, ' ') + 1) LIKE '% ' || :rest ESCAPE '\')
            AND (:gender IS NULL OR p.gender IS NULL OR p.gender = :gender))
  WHERE rn = 1 AND (place <> '' OR has_place = 0)
- ORDER BY uses DESC, iof
+ -- Пункт, уже стоящий в поле НП, — первым (Роман 30.11.2026, Бэклог р. 3
+ -- п. 60: человек из того же пункта не попадал в шестёрку самых частых).
+ ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, iof
  LIMIT :limit;
 
 -- @person_suggest_infant
@@ -1238,7 +1250,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
  WHERE rn = 1 AND (place <> '' OR has_place = 0)
  ORDER BY iof IN (SELECT trim(coalesce(nullif(trim(m.first_name), ''), '') || coalesce(' ' || nullif(trim(m.patronymic), ''), '') || coalesce(' ' || nullif(trim(m.surname), ''), '')) FROM person_mention m
                    WHERE m.role_code = 'child') DESC,
-          uses DESC, iof
+          (:place IS NOT NULL AND place = :place) DESC, uses DESC, iof
  LIMIT :limit;
 
 -- @infant_suggest
@@ -1852,22 +1864,35 @@ CREATE INDEX ix_x_person ON x_person (entry_id, role_code);
 -- «мать» — в выгрузку с фамилией родственника в форме своего пола (Роман
 -- 30.11.2026, Бэклог р. 3 п. 48: «Хотелось бы чтобы уходил с фамилией»).
 -- В базе — как в книге; книжное «Федор» уходит в «Имена в МК» (iof_doc
--- остаётся прежним). Окончания — как `records::surname_pair`, по шагам.
+-- остаётся прежним). Окончания — как `records::surname_pair`, по шагам;
+-- меняются, только когда пол родственника и умершего разный (ревьюер
+-- 30.11.2026: отец «Калина» — сын «Калина», не «Калин»). Пометка сомнения
+-- «(?)» отрезается (surname_base уже без девичьей в скобках).
 DROP TABLE IF EXISTS temp.x_kin_surname;
 CREATE TEMP TABLE x_kin_surname AS
 SELECT id, CASE
+         WHEN fem = src THEN s
          WHEN fem = 0 AND (s LIKE '%ова' OR s LIKE '%ева' OR s LIKE '%ина' OR s LIKE '%ына') THEN substr(s, 1, length(s) - 1)
          WHEN fem = 1 AND (s LIKE '%ов' OR s LIKE '%ев' OR s LIKE '%ин' OR s LIKE '%ын') THEN s || 'а'
          WHEN fem = 0 AND (s LIKE '%ская' OR s LIKE '%цкая') THEN substr(s, 1, length(s) - 2) || 'ий'
-         WHEN fem = 1 AND (s LIKE '%ский' OR s LIKE '%цкий' OR s LIKE '%ской' OR s LIKE '%цкой') THEN substr(s, 1, length(s) - 2) || 'ая'
+         WHEN fem = 0 AND s LIKE '%ая' THEN substr(s, 1, length(s) - 2) || 'ый'
+         WHEN fem = 1 AND (s LIKE '%ий' OR s LIKE '%ой' OR s LIKE '%ый') THEN substr(s, 1, length(s) - 2) || 'ая'
          ELSE s END AS surname
   FROM (SELECT u.id, CASE WHEN u.gender = 'Ж' THEN 1 ELSE 0 END AS fem,
-               CASE WHEN r.surname_base LIKE '%ъ' THEN substr(r.surname_base, 1, length(r.surname_base) - 1) ELSE r.surname_base END AS s
+               CASE WHEN substr(r.kinship, 1, 1) IN ('м', 'М') THEN 1 ELSE 0 END AS src,
+               CASE WHEN t.s0 LIKE '%ъ' THEN substr(t.s0, 1, length(t.s0) - 1) ELSE t.s0 END AS s
           FROM x_person u
-          JOIN x_person r ON r.entry_id = u.entry_id AND r.role_code = 'deceased_relative'
+          JOIN x_person r ON r.entry_id = u.entry_id AND r.role_code LIKE 'deceased\_%' ESCAPE '\' AND r.role_code <> 'deceased'
                          AND substr(r.kinship, 2, 3) IN ('тец', 'ать') AND substr(r.kinship, 1, 1) IN ('о', 'О', 'м', 'М')
+          JOIN (SELECT id, trim(replace(surname_base, '(?)', '')) AS s0 FROM x_person) t ON t.id = r.id
          WHERE u.role_code = 'deceased' AND u.surname_b IS NULL AND u.patr_b IS NULL AND u.first_m IS NOT NULL
-           AND r.surname_base IS NOT NULL AND u.gender IN ('М', 'Ж'));
+           AND coalesce(t.s0, '') <> '' AND u.gender IN ('М', 'Ж')
+         -- Отец — первым, если записаны оба.
+         AND r.id = (SELECT r2.id FROM x_person r2
+                      WHERE r2.entry_id = u.entry_id AND r2.role_code LIKE 'deceased\_%' ESCAPE '\' AND r2.role_code <> 'deceased'
+                        AND substr(r2.kinship, 2, 3) IN ('тец', 'ать') AND substr(r2.kinship, 1, 1) IN ('о', 'О', 'м', 'М')
+                        AND coalesce(r2.surname_base, '') <> ''
+                      ORDER BY CASE WHEN substr(r2.kinship, 1, 1) IN ('о', 'О') THEN 0 ELSE 1 END, r2.sort_order, r2.id LIMIT 1));
 UPDATE x_person SET surname_b = (SELECT k.surname FROM x_kin_surname k WHERE k.id = x_person.id),
                     surname_base = (SELECT k.surname FROM x_kin_surname k WHERE k.id = x_person.id)
  WHERE id IN (SELECT id FROM x_kin_surname);

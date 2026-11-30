@@ -796,6 +796,9 @@ struct EntryBrief {
     rite_day: Option<i64>,
     /// Пол умершего («М»/«Ж») — цвет строки в «Набрано» (задача 4, 19.11.2026).
     deceased_gender: Option<String>,
+    /// Родитель умершего — «отец …» или «мать …» (Роман 30.11.2026): окно
+    /// пишет его в строке младенца, как отца в «Рождениях».
+    deceased_parent: Option<String>,
     /// Место записи в порядке книги, с нуля (задача 19): по нему «Набрано»
     /// показывает «по книге». Сам список — по вводу: формы берут из него
     /// последнюю набранную запись.
@@ -994,7 +997,7 @@ fn case_reqs_save(app: State<App>, reqs: Case) -> Result<(), String> {
 #[tauri::command]
 fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, limit: Option<i64>, gender: Option<String>,
                   prefer_infant: Option<bool>, keep_wife_rank: Option<bool>, living: Option<bool>,
-                  wives: Option<bool>)
+                  wives: Option<bool>, place: Option<String>)
     -> Result<Vec<PersonHint>, String>
 {
     // Умерший: младенцы из записей о рождении — первыми (Роман 28.09.2026).
@@ -1007,6 +1010,8 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
               else { statement("person_suggest")? };
     let pattern = like_prefix(&prefix);
     let limit = limit.unwrap_or(8).clamp(1, 50);
+    // НП, уже стоящий в поле, — его люди первыми (п. 60).
+    let place = place.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
     // С запасом: одинаковые на вид строки ниже сворачиваются.
     let fetch = (limit * 2).min(100);
     let found = with_conn(&app, &format!("Поиск персоны «{prefix}»"), |conn| {
@@ -1019,10 +1024,10 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
         };
         let rows = match &mask {
             Some((name, rest)) => stmt.query_map(rusqlite::named_params! {
-                ":name": name, ":rest": rest, ":limit": fetch, ":gender": gender,
+                ":name": name, ":rest": rest, ":limit": fetch, ":gender": gender, ":place": place,
             }, hint),
             None => stmt.query_map(rusqlite::named_params! {
-                ":prefix": pattern, ":limit": fetch, ":gender": gender,
+                ":prefix": pattern, ":limit": fetch, ":gender": gender, ":place": place,
             }, hint),
         }
         .map_err(|e| e.to_string())?;
@@ -2136,52 +2141,20 @@ fn entry_list(app: State<App>, section: i64, year: Option<i64>, last: Option<boo
             .query_map(rusqlite::named_params! {
                 ":section": section, ":year": year, ":last": last.unwrap_or(false) as i64,
             }, |r| {
-                Ok((EntryBrief {
+                Ok(EntryBrief {
                     id: r.get(0)?, page: r.get(1)?, no_male: r.get(2)?, no_female: r.get(3)?,
                     event_day: r.get(4)?, event_month: r.get(5)?, event_year: r.get(6)?,
                     rite_month: r.get(7)?, child: r.get(8)?, father: r.get(9)?,
                     clergy_noname: r.get::<_, i64>(10)? != 0,
                     groom: r.get(11)?, bride: r.get(12)?, deceased: r.get(13)?,
                     rite_year: r.get(14)?, scan_file: r.get(15)?, rite_day: r.get(16)?,
-                    deceased_gender: r.get(17)?, book: 0,
-                }, r.get::<_, Option<String>>(17)?, r.get::<_, Option<String>>(18)?))
+                    deceased_gender: r.get(17)?, deceased_parent: r.get(18)?, book: 0,
+                })
             })
             .map_err(|e| e.to_string())?;
         let mut out = Vec::new();
-        // Одна семья — много младенцев: полное ИОФ считается один раз на
-        // имя, пол и отца (ревьюер 20.10.2026: словарь читался на строку).
-        let mut known: std::collections::HashMap<(String, Option<String>, String), Option<String>> = std::collections::HashMap::new();
-        // Словарь отчеств — один раз на список, по первому младенцу. Не
-        // прочитался — второй раз не пробуем: каждый младенец тогда читает своё
-        // имя сам, как до 21.10 (долг п. 83).
-        let mut dict: Option<genmetric_core::search::Patronymics> = None;
-        let mut dict_tried = false;
         for row in rows {
-            let (mut brief, gender, father) = row.map_err(|e| e.to_string())?;
-            // Младенец одним именем — полным ИОФ по отцу, тем же правилом, что
-            // строка разбора под полем (только показ; в базе — как в книге).
-            if let (Some(dead), Some(father)) = (brief.deceased.as_deref(), father.as_deref()) {
-                if !dead.trim().is_empty() && !dead.trim().contains(' ') {
-                    let key = (dead.to_string(), gender.clone(), father.to_string());
-                    let full = match known.get(&key) {
-                        Some(v) => v.clone(),
-                        None => {
-                            if !dict_tried {
-                                dict_tried = true;
-                                dict = genmetric_core::search::patronymics(conn, None).ok();
-                            }
-                            let v = genmetric_core::search::child_full_iof_in(conn, dict.as_ref(), dead, gender.as_deref(), father, false)
-                                .ok().flatten();
-                            known.insert(key, v.clone());
-                            v
-                        }
-                    };
-                    if let Some(full) = full {
-                        brief.deceased = Some(full);
-                    }
-                }
-            }
-            out.push(brief);
+            out.push(row.map_err(|e| e.to_string())?);
         }
         // Порядок книги — по дате обряда, странице, номеру (задача 19).
         let rows: Vec<genmetric_core::book_order::BookRow> = out.iter().map(|b| genmetric_core::book_order::BookRow {

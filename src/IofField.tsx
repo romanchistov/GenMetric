@@ -295,7 +295,9 @@ export default function IofField({
     Promise.all([
       wantPersons
         ? invoke<PersonHint[]>("suggest_person", {
-            prefix: query, limit: 6,
+            // 10 и пункт из поля НП — первыми (Роман 30.11.2026, п. 60: из 58
+            // Георгиев шесть самых частых были из других пунктов).
+            prefix: query, limit: 10, place: infantPlace?.trim() || null,
             gender: askedGender,
             // Дети идут своими строками (infantRows) — тогда в общем списке
             // их поднимать незачем.

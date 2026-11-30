@@ -432,6 +432,25 @@ def main() -> int:
         check("книжное «Петр» — в «Имена в МК»", "Имена в МК: Петр" in (r[col("BA")] or ""), str(r[col("BA")]))
         check("в базе фамилии у младенца нет",
               db.execute("SELECT surname FROM person_mention WHERE entry_id = ? AND role_code = 'deceased'", (kid,)).fetchone()[0] is None)
+        dead_mk = [x for x in rows(db, sql, "excel_mk") if x[col("C")] == 12 and "Петр" in str(x[col("G")])]
+        check("лист «МК»: младенец — с фамилией матери", dead_mk and "Петровский" in " ".join(str(c) for c in dead_mk[0][:col("M") + 1]),
+              str(dead_mk[0][:col("M") + 1] if dead_mk else None))
+        # Ревьюер 30.11.2026 (Бэклог р. 3 п. 58): девичья в скобках не к ребёнку;
+        # тот же пол — окончание не меняется; отец → дочь — женская форма.
+        def kin_case(kin, rel_surname, rel_gender, dead_gender):
+            db.execute("UPDATE person_mention SET kinship = ?, surname = ?, gender = ? WHERE entry_id = ? AND role_code = 'deceased_relative'",
+                       (kin, rel_surname, rel_gender, kid))
+            db.execute("UPDATE person_mention SET gender = ? WHERE entry_id = ? AND role_code = 'deceased'", (dead_gender, kid))
+            db.executescript(sql["export_prepare"])
+            return next(x for x in rows(db, sql, "familio_death") if x[col("X")] == "Петр")[col("V")]
+        got = kin_case("мать", "Иванова (Петрова)", "Ж", "М")
+        check("мать «Иванова (Петрова)» — сыну «Иванов»", got == "Иванов", str(got))
+        got = kin_case("мать", "Калина", "Ж", "Ж")
+        check("мать «Калина» — дочери «Калина» (тот же пол — как есть)", got == "Калина", str(got))
+        got = kin_case("отец", "Толстой", "М", "Ж")
+        check("отец «Толстой» — дочери «Толстая»", got == "Толстая", str(got))
+        got = kin_case("отец", "Сидоровъ", "М", "Ж")
+        check("отец «Сидоровъ» — дочери «Сидорова»", got == "Сидорова", str(got))
         db.execute("UPDATE person_mention SET kinship = 'отец', first_name = 'Иван', first_name_modern = 'Иван', patronymic = 'Петров', "
                    "patronymic_modern = 'Петрович', surname = NULL, gender = 'М' WHERE entry_id = ? AND role_code = 'deceased_relative'", (kid,))
         db.execute("UPDATE person_mention SET gender = 'Ж', first_name = 'Анна', first_name_modern = 'Анна' WHERE entry_id = ? AND role_code = 'deceased'", (kid,))

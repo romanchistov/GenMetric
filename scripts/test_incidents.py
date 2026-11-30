@@ -1210,7 +1210,7 @@ def incident_20261009_otvet_na_sborku_08_10():
                    [("А Ф З", "а ф з", "", "псаломщик", "М", 4), ("А Ф З", "а ф з", "Борисоглебское", "псаломщик", "М", 1),
                     ("А Р", "а р", "", "священник", "М", 1)])
     for block in ("person_suggest", "person_suggest_infant"):
-        got = [(r[0], r[1]) for r in db.execute(sql[block], {"prefix": "а%", "limit": 9, "gender": "М"})]
+        got = [(r[0], r[1]) for r in db.execute(sql[block], {"prefix": "а%", "limit": 9, "gender": "М", "place": None})]
         check(f"{block}: строка без НП спрятана при строке с НП; персона вовсе без НП видна",
               sorted(got, key=str) == sorted([("А Ф З", "Борисоглебское"), ("А Р", None)], key=str), str(got))
     db.close()
@@ -2993,6 +2993,34 @@ def incident_20261130_zhena_s_devichej_familiej():
           "wifeWithHusbandSurname(" in read("scripts/test_names.mjs"))
 
 
+def incident_20261130_chelovek_iz_np_ne_v_podskazke():
+    """Роман 30.11.2026 (Бэклог р. 3 п. 60): известный человек не
+    предлагался по имени, только после первой буквы отчества. На одно имя
+    подсказка брала шесть самых частых персон всего прихода — из 58 тёзок
+    нужный (тот же пункт, что в поле НП) был седьмым, а НП поля не
+    учитывался.
+
+    Защита: поле передаёт свой НП (`place`), его люди — первыми; строк — 10.
+    Стенд s115.
+    """
+    sql = read("db/statements.sql")
+    iof = strip_comments(read("src/IofField.tsx"))
+    check("люди из НП поля — первыми во всех трёх запросах подсказки персон",
+          sql.count("(:place IS NOT NULL AND place = :place) DESC") == 3)
+    check("поле передаёт свой НП и просит больше строк",
+          "prefix: query, limit: 10, place: infantPlace?.trim() || null," in iof
+          and '":place": place,' in read("src-tauri/src/main.rs"))
+
+
+def incident_20261130_maks_v_podskazke():
+    """Роман 30.11.2026 (Бэклог р. 3 п. 61): «не должно предлагаться имя
+    Макс, только Максим!» — разговорная форма из словаря Петровского.
+
+    Защита: `suggest_first_name` её не отдаёт; проверка — test_suggest.py.
+    """
+    check("«Макс» не в подсказке имён", "AND form_norm NOT IN ('макс')" in read("db/statements.sql"))
+
+
 def incident_20261130_soglasie_familio_pomnitsya():
     """Нинель 30.11.2026 (Бэклог р. 3 п. 56): согласия с документами Familio
     помнились с прошлой выгрузки, а ссылки на документы не нажимались.
@@ -3224,6 +3252,8 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261130_chelovek_iz_np_ne_v_podskazke,
+    incident_20261130_maks_v_podskazke,
     incident_20261130_soglasie_familio_pomnitsya,
     incident_20261130_smerti_zvanie_i_familii,
     incident_20261130_nikita_aniita,

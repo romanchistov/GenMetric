@@ -79,6 +79,8 @@ type Brief = {
   rite_month: number | null; rite_year: number | null; deceased: string | null; clergy_noname: boolean;
   // Пол умершего — цвет строки «Набрано» (задача 4, 19.11.2026).
   deceased_gender?: string | null;
+  /** «отец …» / «мать …» — родитель в строке младенца (Роман 30.11.2026). */
+  deceased_parent?: string | null;
 };
 
 type MentionOut = {
@@ -1238,6 +1240,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
                   <td>
                     {e.no_male !== null ? `№ м. ${e.no_male}` : e.no_female !== null ? `№ ж. ${e.no_female}` : "без №"}
                     {" · "}{dayMonth(e.event_day, e.event_month)} · {e.deceased || "личность не установлена"}
+                    {/* Младенец (одно имя) — с родителем, как в «Рождениях» (Роман 30.11.2026). */}
+                    {e.deceased_parent && e.deceased && !/\s/.test(e.deceased.trim()) && <span className="sub"> · {e.deceased_parent}</span>}
                   </td>
                   <td>стр. {e.page ?? "—"}</td>
                   <td>

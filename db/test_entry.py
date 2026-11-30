@@ -263,7 +263,7 @@ def main() -> int:
               one("SELECT uses FROM person_index WHERE place='Чертеж Малый' AND iof='Никита Алексеев'")[0] == 2)
 
         rows = db.execute(sql["person_suggest"],
-                          {"prefix": norm("Ник") + "%", "limit": 8, "gender": None}).fetchall()
+                          {"prefix": norm("Ник") + "%", "limit": 8, "gender": None, "place": None}).fetchall()
         check("подсказка находит персон по началу строки", len(rows) == 3, f"{len(rows)} персон")
         check("первым идёт тот, кого вводили чаще", rows[0][0] == "Никита Алексеев" and rows[0][4] == 2,
               f"{rows[0][0]}, {rows[0][1]}, {rows[0][4]} раз")
@@ -278,7 +278,7 @@ def main() -> int:
                                                 "place": None, "rank": None, "gender": "М", "name_surname": None})
         check("персона без места и звания не задваивается",
               one("SELECT count(*) || '/' || max(uses) FROM person_index WHERE iof='Фома Без Места'")[0] == "1/2")
-        row = db.execute(sql["person_suggest"], {"prefix": norm("Фома") + "%", "limit": 8, "gender": None}).fetchone()
+        row = db.execute(sql["person_suggest"], {"prefix": norm("Фома") + "%", "limit": 8, "gender": None, "place": None}).fetchone()
         check("наружу пустые место и звание — снова NULL", row[1] is None and row[2] is None, str(row))
         for _ in range(2):
             db.execute(sql["clergy_remember"], {"iof": "Иоанн Скворцов", "iof_norm": norm("Иоанн Скворцов"), "rank": None,
@@ -292,11 +292,11 @@ def main() -> int:
         ann = {"iof": "Анна Баженова", "iof_norm": norm("Анна Баженова"), "place": "Кнышево",
                "rank": "крестьянка", "gender": "Ж"}
         db.execute(sql["person_remember"], {**ann, "name_surname": 1})
-        hint = lambda: db.execute(sql["person_suggest"], {"prefix": norm("Анна Баж") + "%", "limit": 8, "gender": None}).fetchone()
+        hint = lambda: db.execute(sql["person_suggest"], {"prefix": norm("Анна Баж") + "%", "limit": 8, "gender": None, "place": None}).fetchone()
         check("«ИФ»: подсказка отдаёт отметку сохранённого человека", hint() is not None and hint()[5] == 1, str(hint()))
         db.execute(sql["person_remember"], {**ann, "rank": "солдатка", "name_surname": 0})
         check("«ИФ»: отметка — по последнему сохранению, при любом звании", hint()[5] == 0, str(hint()))
-        infant = db.execute(sql["person_suggest_infant"], {"prefix": norm("Анна Баж") + "%", "limit": 8, "gender": None}).fetchone()
+        infant = db.execute(sql["person_suggest_infant"], {"prefix": norm("Анна Баж") + "%", "limit": 8, "gender": None, "place": None}).fetchone()
         check("«ИФ»: подсказка умершего отдаёт отметку тоже", infant is not None and len(infant) == 6, str(infant))
         db.execute(sql["clergy_remember"], {"iof": "Иоанн Скворцов", "iof_norm": norm("Иоанн Скворцов"), "rank": None,
                                             "name_surname": 1})
@@ -447,7 +447,7 @@ def main() -> int:
             db.execute(sql["person_remember"], {"iof": iof, "iof_norm": norm(iof), "place": None,
                                                 "rank": None, "gender": "Ж", "name_surname": 0})
             db.execute("UPDATE person_index SET uses = ? WHERE iof = ?", (uses, iof))
-        q = {"prefix": norm("Татьяна") + "%", "limit": 6, "gender": None}
+        q = {"prefix": norm("Татьяна") + "%", "limit": 6, "gender": None, "place": None}
         plain = [r[0] for r in db.execute(sql["person_suggest"], q)]
         infant = [r[0] for r in db.execute(sql["person_suggest_infant"], q)]
         check("обычная подсказка — по частоте (взрослая первой)", plain[0] == "Татьяна Иванова", str(plain))

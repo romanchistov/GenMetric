@@ -174,7 +174,7 @@ def main() -> int:
                 buf.append(line)
         if name: sql[name] = "\n".join(buf).strip()
         got = [r[0] for r in db.execute(sql["person_suggest"],
-                                        {"prefix": "кузьма%", "limit": 5, "gender": "М"})]
+                                        {"prefix": "кузьма%", "limit": 5, "gender": "М", "place": None})]
         check("персона из архива предлагается", "Кузьма Петров" in got, ", ".join(got))
         got = db.execute(sql["spouse_lookup"], {"husband_norm": "кузьма петров", "place": None}).fetchone()
         check("невеста из архива подставляется по жениху", got and got[0] == "Марфа Павлова")

@@ -2947,6 +2947,23 @@ def incident_20261126_kolesom_sdvigaet_stranicu():
           "const room = window.innerHeight - (box.top + window.scrollY) - below;" in fill)
 
 
+def incident_20261130_nikita_aniita():
+    """Роман 27.11.2026 (Бэклог р. 3 п. 43): младенец по отчеству «Ан»
+    предлагал отца Никиту — «Мы же решили что Никита и Аникита это разные
+    имена». Варианты имени брались из колонки «вариант» словаря, где Никита =
+    Аникита (ошибка внесена 27.11, р. 2 п. 2).
+
+    Защита: связь «вариант» не действует, если таблица синонимов знает оба
+    имени и считает их разными (`Synonyms::differ`) — и в подсказке младенца
+    (`fathers_by_patronymic`), и в сверке супругов «Поиска» (`first_c`).
+    """
+    rec = strip_comments(read("src-tauri/core/src/records.rs"))
+    srch = strip_comments(read("src-tauri/core/src/search.rs"))
+    check("подсказка младенца и сверка супругов слушаются решений по синонимам",
+          "synonyms().differ(" in rec and "synonyms::synonyms().differ(" in srch)
+    check("поведение закреплено тестом", 'assert!(!has("Ан", "Никита")' in read("src-tauri/core/src/records.rs"))
+
+
 def incident_20261130_novoe_delo_na_kazhduyu_zapis():
     """Олег 30.11.2026 (Бэклог р. 3 п. 44): «он мне для каждой записи новое
     дело создает». Объединение пунктов («с.Большая …» → «Большая …»)
@@ -3119,6 +3136,7 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261130_nikita_aniita,
     incident_20261130_novoe_delo_na_kazhduyu_zapis,
     incident_20261127_skan_i_stranica,
     incident_20261127_menyu_brauzera,

@@ -213,6 +213,11 @@ pub fn fathers_by_patronymic(conn: &Connection, typed: &str) -> Result<Vec<Strin
         let name = normalize(&name);
         for other in base.iter().chain(variant.iter()).flat_map(|v| v.split(',')) {
             let other = normalize(other.trim());
+            // Решения Романа по синонимам (Никита ≠ Аникита) важнее колонки
+            // «вариант» словаря (Бэклог р. 3 п. 43).
+            if crate::search::synonyms::synonyms().differ(&crate::text::normalize_name(&name), &crate::text::normalize_name(&other)) {
+                continue;
+            }
             if !other.is_empty() && other != name {
                 links.push((name.clone(), other));
             }
@@ -1844,6 +1849,9 @@ mod tests {
         assert!(has("Иванова", "Иоанн"), "вариант имени по словарю");
         assert!(has("Иоаннова", "Иван"), "и обратно");
         assert!(!has("Иванова", "Василий"));
+        // Бэклог р. 3 п. 43: «Ан» — не отец Никита (Никита ≠ Аникита у Романа).
+        assert!(!has("Ан", "Никита"), "«Ан» не даёт Никиту");
+        assert!(has("Ан", "Андрей"));
         assert!(fathers_by_patronymic(&conn, "  ").unwrap().is_empty());
     }
 

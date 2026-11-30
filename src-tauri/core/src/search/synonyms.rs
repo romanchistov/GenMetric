@@ -94,6 +94,16 @@ impl Synonyms {
         .unwrap_or_else(|| name.to_string())
     }
 
+    /// Таблица знает оба имени и считает их разными (Бэклог р. 3 п. 43, Роман
+    /// 27.11.2026: «Мы же решили что Никита и Аникита это разные имена») —
+    /// связь «вариант» словаря для такой пары не действует.
+    pub fn differ(&self, a: &str, b: &str) -> bool {
+        [false, true].iter().any(|&f| match (self.names.get(&(f, a.to_string())), self.names.get(&(f, b.to_string()))) {
+            (Some(x), Some(y)) => x != y,
+            _ => false,
+        })
+    }
+
     /// Отчество (нормализованное) → метка группы имени отца.
     pub fn patronymic(&self, patr: &str) -> String {
         self.patronymics.get(patr).cloned().unwrap_or_else(|| patr.to_string())
@@ -127,6 +137,9 @@ mod tests {
         assert_eq!(s.first("калина", None), "калина", "пол неизвестен — не гадаем");
         assert_eq!(s.first("егор", None), s.first("георгий", Some(false)), "есть только у мужчин");
         assert_eq!(s.first("неизвестнослов", Some(false)), "неизвестнослов");
+        assert!(s.differ("никита", "аникита"), "решение Романа");
+        assert!(!s.differ("иоанн", "иван"), "одна группа");
+        assert!(!s.differ("никита", "неизвестнослов"), "второго в таблице нет — словарю не мешаем");
         let p = |w: &str| s.patronymic(&normalize_name(w));
         assert_eq!(p("Егорович"), p("Георгиевич"));
         assert_eq!(p("Егоровна"), p("Георгиевна"));

@@ -24,7 +24,7 @@ use crate::statement;
 use crate::text::{normalize, normalize_name, normalize_words};
 
 mod family;
-mod synonyms;
+pub(crate) mod synonyms;
 /// Словарь отчеств (`patronymics`): имя → мужское и женское.
 pub use family::Patronymics;
 use family::Person;
@@ -255,8 +255,13 @@ impl Index {
                 .map_err(|e| e.to_string())?;
             for link in links {
                 let (name, base, variant) = link.map_err(|e| e.to_string())?;
-                let a = find(&mut roots, &normalize_name(&name));
+                let raw_a = normalize_name(&name);
+                let a = find(&mut roots, &raw_a);
                 for other in [base, variant].into_iter().flatten().filter(|v| !v.trim().is_empty()) {
+                    // Таблица синонимов считает их разными — связь не берём (п. 43).
+                    if synonyms::synonyms().differ(&raw_a, &normalize_name(&other)) {
+                        continue;
+                    }
                     let b = find(&mut roots, &normalize_name(&other));
                     if a != b {
                         let (lo, hi) = if a < b { (a.clone(), b) } else { (b, a.clone()) };

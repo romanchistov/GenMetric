@@ -500,7 +500,11 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
       "suggest_spouse", { husband: hint.iof, place: hint.place ?? (latestFather.current.place.trim() || null) },
     ))
       .then((wife) => {
-        if (!wife) return;
+        // Ответ пришёл, а отца в форме уже нет или он другой (запись
+        // сохранили сразу после выбора — форма очищена): мать новой записи не
+        // трогаем (Денис, Роман 30.11.2026, Бэклог р. 3 п. 45: «после
+        // сохранения записи остается заполненными поля матери»).
+        if (!wife || latestFather.current.iof.trim() !== hint.iof.trim()) return;
         // Строку «жена …» человек выбрал сам — она заменяет мать и в записи
         // на правке, и поверх набранной (Нинель 27.11.2026: «Упорно
         // подставляет предыдущую»; Роман: «Да, заменять», Бэклог р. 3 п. 40).

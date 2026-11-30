@@ -157,7 +157,8 @@ pub(super) fn derive(rows: &mut [Row], dict: &Patronymics) {
             // Девичья в скобках и «(?)» — не ребёнку; у дочери матери окончание
             // то же («Калина» — «Калина»; ревьюер 30.11.2026).
             let deceased = rows[i].role == "deceased";
-            let surname = f.map(|f| rows[f].surname.clone()).filter(|s| !s.is_empty()).map(|s| gendered(&s, female))
+            let surname = f.map(|f| main_surname(&rows[f].surname)).filter(|s| !s.is_empty())
+                .map(|s| if female { gendered(&s, true) } else { capital(&s) })
                 .or_else(|| if deceased && f.is_none() {
                     m.map(|m| main_surname(&rows[m].surname)).filter(|s| !s.is_empty())
                         .map(|s| if female { capital(&s) } else { gendered(&s, false) })

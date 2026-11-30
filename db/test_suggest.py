@@ -296,6 +296,12 @@ def main() -> int:
               db.execute("SELECT count(*) FROM person_index WHERE iof = 'Арсений Харитонов Шошин'").fetchone()[0] == 4)
         got = db.execute(sql["person_suggest"], {"prefix": "арсений харитонов%", "limit": 6, "gender": "Ж", "place": None}).fetchall()
         check("по полу роли строка по-прежнему отсеивается", got == [], str(got))
+        # Роман 30.11.2026 (Бэклог р. 3 п. 60): НП поля — его люди первыми, хоть и реже.
+        for block in ("person_suggest", "person_suggest_infant", "person_suggest_mask"):
+            params = ({"name": "арсений", "rest": "%шошин%", "limit": 6, "gender": "М", "place": "Малово"} if block.endswith("mask")
+                      else {"prefix": "арсений харитонов%", "limit": 6, "gender": "М", "place": "Малово"})
+            got = db.execute(sql[block], params).fetchall()
+            check(f"{block}: при НП «Малово» — строка Малово первой", bool(got) and got[0][1] == "Малово", str(got[:2]))
 
         print("\n6б. Строка без НП не показывается рядом с той же персоной с НП (Роман 09.10.2026)")
         # «Александр Флегонтов Златоустовский… показывается дважды: одна запись

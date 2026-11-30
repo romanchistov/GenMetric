@@ -29,7 +29,7 @@
     python3 db/test_upgrade.py                                  # → «Итог: успешно 96, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 141, ошибок 0»
-    python3 db/test_suggest.py                                  # → «Итого: 89 ок, 0 ошибок»
+    python3 db/test_suggest.py                                  # → «Итого: 92 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
     python3 db/test_export.py                                   # → «Итог: успешно 163, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)

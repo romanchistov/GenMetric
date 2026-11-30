@@ -1876,7 +1876,7 @@ SELECT id, CASE
          WHEN fem = 1 AND (s LIKE '%ов' OR s LIKE '%ев' OR s LIKE '%ин' OR s LIKE '%ын') THEN s || 'а'
          WHEN fem = 0 AND (s LIKE '%ская' OR s LIKE '%цкая') THEN substr(s, 1, length(s) - 2) || 'ий'
          WHEN fem = 0 AND s LIKE '%ая' THEN substr(s, 1, length(s) - 2) || 'ый'
-         WHEN fem = 1 AND (s LIKE '%ий' OR s LIKE '%ой' OR s LIKE '%ый') THEN substr(s, 1, length(s) - 2) || 'ая'
+         WHEN fem = 1 AND (s LIKE '%ский' OR s LIKE '%цкий' OR s LIKE '%ой' OR s LIKE '%ый') THEN substr(s, 1, length(s) - 2) || 'ая'
          ELSE s END AS surname
   FROM (SELECT u.id, CASE WHEN u.gender = 'Ж' THEN 1 ELSE 0 END AS fem,
                CASE WHEN substr(r.kinship, 1, 1) IN ('м', 'М') THEN 1 ELSE 0 END AS src,

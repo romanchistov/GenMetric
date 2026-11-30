@@ -146,7 +146,12 @@ pub(super) fn derive(rows: &mut [Row], dict: &Patronymics) {
             // Отчество — от записанного имени отца, не от сведённого
             // синонимами (задача 13): у Егора сын — Егорович, не Георгиевич.
             let patr = f.and_then(|f| patronymic(dict, &normalize_name(rows[f].modern()[0]), female));
-            let surname = f.map(|f| rows[f].surname.clone()).filter(|s| !s.is_empty()).map(|s| gendered(&s, female));
+            // Умерший с родственником «мать» и без отца — фамилия матери (Роман
+            // 30.11.2026, п. 48: как форма и выгрузка). Рождение — только по отцу.
+            let deceased = rows[i].role == "deceased";
+            let surname = f.map(|f| rows[f].surname.clone()).filter(|s| !s.is_empty())
+                .or_else(|| if deceased && f.is_none() { m.map(|m| rows[m].surname.clone()).filter(|s| !s.is_empty()) } else { None })
+                .map(|s| gendered(&s, female));
             let place = f.map(|f| rows[f].place.clone()).filter(|p| !p.is_empty())
                 .or_else(|| m.map(|m| rows[m].place.clone())).unwrap_or_default();
             let (fio, mio) = (f.map(|f| io_key(&rows[f])).unwrap_or_default(), m.map(|m| io_key(&rows[m])).unwrap_or_default());

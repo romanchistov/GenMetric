@@ -1848,6 +1848,30 @@ SELECT q.*,
   FROM x_person0 q;
 CREATE INDEX ix_x_person ON x_person (entry_id, role_code);
 
+-- Умерший без фамилии и отчества (младенец) с родственником «отец» или
+-- «мать» — в выгрузку с фамилией родственника в форме своего пола (Роман
+-- 30.11.2026, Бэклог р. 3 п. 48: «Хотелось бы чтобы уходил с фамилией»).
+-- В базе — как в книге; книжное «Федор» уходит в «Имена в МК» (iof_doc
+-- остаётся прежним). Окончания — как `records::surname_pair`, по шагам.
+DROP TABLE IF EXISTS temp.x_kin_surname;
+CREATE TEMP TABLE x_kin_surname AS
+SELECT id, CASE
+         WHEN fem = 0 AND (s LIKE '%ова' OR s LIKE '%ева' OR s LIKE '%ина' OR s LIKE '%ына') THEN substr(s, 1, length(s) - 1)
+         WHEN fem = 1 AND (s LIKE '%ов' OR s LIKE '%ев' OR s LIKE '%ин' OR s LIKE '%ын') THEN s || 'а'
+         WHEN fem = 0 AND (s LIKE '%ская' OR s LIKE '%цкая') THEN substr(s, 1, length(s) - 2) || 'ий'
+         WHEN fem = 1 AND (s LIKE '%ский' OR s LIKE '%цкий' OR s LIKE '%ской' OR s LIKE '%цкой') THEN substr(s, 1, length(s) - 2) || 'ая'
+         ELSE s END AS surname
+  FROM (SELECT u.id, CASE WHEN u.gender = 'Ж' THEN 1 ELSE 0 END AS fem,
+               CASE WHEN r.surname_base LIKE '%ъ' THEN substr(r.surname_base, 1, length(r.surname_base) - 1) ELSE r.surname_base END AS s
+          FROM x_person u
+          JOIN x_person r ON r.entry_id = u.entry_id AND r.role_code = 'deceased_relative'
+                         AND substr(r.kinship, 2, 3) IN ('тец', 'ать') AND substr(r.kinship, 1, 1) IN ('о', 'О', 'м', 'М')
+         WHERE u.role_code = 'deceased' AND u.surname_b IS NULL AND u.patr_b IS NULL AND u.first_m IS NOT NULL
+           AND r.surname_base IS NOT NULL AND u.gender IN ('М', 'Ж'));
+UPDATE x_person SET surname_b = (SELECT k.surname FROM x_kin_surname k WHERE k.id = x_person.id),
+                    surname_base = (SELECT k.surname FROM x_kin_surname k WHERE k.id = x_person.id)
+ WHERE id IN (SELECT id FROM x_kin_surname);
+
 -- Село дела → его пункт и чистое название. В деле село может стоять и чистым
 -- («Никольское»), и с комментарием деревни-тёзки («Никольское (Галичский
 -- уезд)» — выбрано из подсказки), а пункт называется с комментарием: без

@@ -32,7 +32,7 @@
     python3 db/test_suggest.py                                  # → «Итого: 87 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
-    python3 db/test_export.py                                   # → «Итог: успешно 155, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
+    python3 db/test_export.py                                   # → «Итог: успешно 158, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
     python3 db/test_parish.py                                   # → «Итог: успешно 50, ошибок 0» (приходы, общие справочники, объединение пунктов)
     node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 29, ошибок 0» (счёт по полу, цвет строк «Набрано»)
     node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 62, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок, предохранитель, имя листа PDF)
@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 53, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 183, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 653, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 654, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -288,7 +288,10 @@ Tauri завершает процесс, не освобождая состоя�
 общий шаблон `%_relative` его по-прежнему не берёт). В «Смертях» с
 30.11.2026 умершей жене дописывается фамилия мужа (`relLeft`, как фамилия
 отца матери в «Рождениях»; сохранение ждёт `relLeaving`), ребёнку
-показывается фамилия матери (`fullByMother`, только показ). Год формы — контекст `FormYear` (`src/formyear.ts`), его дают три
+показывается фамилия матери (`fullByMother`, только показ); в «Поиске»
+умерший без отца получает фамилию матери (`family.rs`), а выгрузка
+(Familio, «МК») — фамилию родственника «отец»/«мать» в форме своего пола
+(`x_kin_surname` в `export_prepare`; в базе — как в книге). Год формы — контекст `FormYear` (`src/formyear.ts`), его дают три
 формы; `Suggest` передаёт `year`. Настройки и подписи «откуда число» нет —
 решение Романа. Копия — в шиме, стенд s107.
 

@@ -418,6 +418,24 @@ def main() -> int:
         check("AH «Прим.» поручителя — сторона", v("AH") == "по жениху")
         check("AT «Прим.» поручителя 4 — сторона и своё", v("AT") == "по невесте; сосед", str(v("AT")))
         check("BD–BK поручители 5 и 6", [v("BD"), v("BG"), v("BH")] == ["Кузьма Егоров", "по жениху", "Фёдор Ильин"])
+        # Роман 30.11.2026 (Бэклог р. 3 п. 48): младенец без фамилии с
+        # родственником «мать» — в Familio с фамилией матери в форме своего
+        # пола; в базе — как в книге, книжное имя — в «Имена в МК».
+        kid = db.execute("SELECT entry_id FROM person_mention WHERE role_code = 'deceased' AND first_name = 'Анна'").fetchone()[0]
+        db.execute("UPDATE person_mention SET kinship = 'мать', first_name = 'Мария', first_name_modern = 'Мария', patronymic = NULL, "
+                   "patronymic_modern = NULL, surname = 'Петровская', gender = 'Ж' WHERE entry_id = ? AND role_code = 'deceased_relative'", (kid,))
+        db.execute("UPDATE person_mention SET gender = 'М', first_name = 'Петр', first_name_modern = 'Петр' WHERE entry_id = ? AND role_code = 'deceased'", (kid,))
+        db.executescript(sql["export_prepare"])
+        r = next(x for x in rows(db, sql, "familio_death") if x[col("X")] == "Петр")
+        check("младенец с родственником «мать» — в V фамилия матери мужской формы",
+              r[col("V")] == "Петровский", str(r[col("V")]))
+        check("книжное «Петр» — в «Имена в МК»", "Имена в МК: Петр" in (r[col("BA")] or ""), str(r[col("BA")]))
+        check("в базе фамилии у младенца нет",
+              db.execute("SELECT surname FROM person_mention WHERE entry_id = ? AND role_code = 'deceased'", (kid,)).fetchone()[0] is None)
+        db.execute("UPDATE person_mention SET kinship = 'отец', first_name = 'Иван', first_name_modern = 'Иван', patronymic = 'Петров', "
+                   "patronymic_modern = 'Петрович', surname = NULL, gender = 'М' WHERE entry_id = ? AND role_code = 'deceased_relative'", (kid,))
+        db.execute("UPDATE person_mention SET gender = 'Ж', first_name = 'Анна', first_name_modern = 'Анна' WHERE entry_id = ? AND role_code = 'deceased'", (kid,))
+        db.executescript(sql["export_prepare"])
         d = rows(db, sql, "excel_deaths")
         r = d[0]
         check("смерть: Q причина, R возраст как в книге, W родство",

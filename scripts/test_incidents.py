@@ -3030,6 +3030,10 @@ def incident_20261130_smerti_zvanie_i_familii():
     check("следующая запись — снова с фамилией своего мужа (проверяющий 30.11.2026)",
           "wifeSurnameDone.current = null" in death)
     check("фамилия ребёнку по матери — в показе", "modernOverride={fullDead ?? fullByMother}" in death)
+    check("и в «Поиске», и в выгрузке (Роман 30.11.2026)",
+          "deceased && f.is_none()" in read("src-tauri/core/src/search/family.rs")
+          and "CREATE TEMP TABLE x_kin_surname" in sql
+          and "фамилия матери мужской формы" in read("db/test_export.py"))
 
 
 def incident_20261130_familiya_poruchitelyu_zhenskaya():

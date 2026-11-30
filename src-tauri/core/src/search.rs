@@ -1236,6 +1236,13 @@ mod tests {
         rel.sort_order = 40;
         rel.kinship = Some("отец".into());
         save_entry(&conn, &entry(3, 1897, 2, 2, "71", vec![yakov, rel])).unwrap();
+        // Младенец без отца, родственник «мать» с фамилией — фамилия матери в
+        // форме пола (Роман 30.11.2026, п. 48).
+        let mut fedor = person("deceased", 10, ("Федор", "", ""), ("Федор", ""), "Малово", "", "М");
+        fedor.age_months = Some(3);
+        let mut mom = person("deceased_relative", 40, ("Анна", "Петрова", "Опытова"), ("Анна", "Петровна"), "Малово", "", "Ж");
+        mom.kinship = Some("мать".into());
+        save_entry(&conn, &entry(3, 1894, 4, 4, "72", vec![fedor, mom])).unwrap();
 
         let before = changes(&conn).unwrap();
         let index = Index::load(&conn).unwrap();
@@ -1243,6 +1250,9 @@ mod tests {
         let marfas = find_in(&index, &Filter { query: "марфа ивановна".into(), ..all() }).persons;
         assert_eq!(marfas.iter().map(|h| (h.born, h.died)).collect::<Vec<_>>(), vec![(Some(1893), None), (None, Some(1893))],
                    "разные фамилии отцов — смерть отдельно");
+        let fedors = find_in(&index, &Filter { query: "федор опытов".into(), ..all() }).persons;
+        assert_eq!(fedors.iter().map(|h| (h.iof.as_str(), h.died)).collect::<Vec<_>>(), vec![("Федор Опытов", Some(1894))],
+                   "младенец без отца — с фамилией матери");
         let yakovs = find_in(&index, &Filter { query: "яков иванович".into(), ..all() }).persons;
         assert_eq!(yakovs.iter().map(|h| (h.born, h.died)).collect::<Vec<_>>(), vec![(Some(1871), Some(1897))]);
         let find = |text: &str| find_in(&index, &Filter { query: text.into(), ..all() }).persons;

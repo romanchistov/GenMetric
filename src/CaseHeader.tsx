@@ -75,7 +75,7 @@ export function caseLabel(c: Case): string {
 }
 
 /** Число записей и «Исправить» в «Делах прихода» — в строку, с отступом. */
-const NUM_CELL = { whiteSpace: "nowrap", paddingLeft: "calc(0.8em * var(--ui-scale, 1))" } as const;
+const NUM_CELL = { whiteSpace: "nowrap", paddingLeft: "0.8em" } as const;
 
 /** То же без года — подпись группы «Дел прихода» (п. 53). */
 function caseReqsLabel(c: Case): string {
@@ -121,6 +121,8 @@ export default function CaseHeader({ onSaved, reload, parishName, onOpenEntry, v
     return () => setClearer("Дело", null);
   });
   const [cases, setCases] = useState<CaseRow[]>([]);
+  // Одно архивное дело — одна строка с годами (п. 53).
+  const caseGroups = groupCases(cases);
   const [fixing, setFixing] = useState<CaseRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState(false);
@@ -452,12 +454,12 @@ export default function CaseHeader({ onSaved, reload, parishName, onOpenEntry, v
           опечатки сразу у всех записей дела. */}
       {cases.length > 0 && (
         <details className="caselist" data-case-list>
-          <summary>Дела прихода: {groupCases(cases).length}</summary>
+          <summary>Дела прихода: {caseGroups.length}</summary>
           {/* Одно архивное дело — одна строка с годами (Олег 30.11.2026, п. 53);
               «Исправить» — у каждого года: опечатка обычно в одном году. */}
           <table className="facts">
             <tbody>
-              {groupCases(cases).flatMap((g) => [
+              {caseGroups.flatMap((g) => [
                 <tr key={g.key} data-case-group={g.key}>
                   <td><b>{caseReqsLabel(g.first.case)}</b> — {g.years}</td>
                   <td style={NUM_CELL}>записей: {g.entries}</td>
@@ -468,7 +470,7 @@ export default function CaseHeader({ onSaved, reload, parishName, onOpenEntry, v
                 </tr>,
                 ...(g.rows.length > 1 ? g.rows.map((row) => (
                   <tr key={row.case.id} data-case-row={row.case.id}>
-                    <td style={{ paddingLeft: "calc(1.5em * var(--ui-scale, 1))" }}>{row.case.year ?? "без года"}</td>
+                    <td style={{ paddingLeft: "1.5em" }}>{row.case.year ?? "без года"}</td>
                     <td style={NUM_CELL}>записей: {row.entries}</td>
                     <td style={NUM_CELL}><button type="button" className="linkish" data-case-fix={row.case.id}
                                 onClick={() => setFixing({ ...row, case: { ...row.case } })}>Исправить</button></td>

@@ -174,6 +174,32 @@ SELECT c.id FROM mk_case c
  ORDER BY (SELECT count(*) FROM entry e WHERE e.case_id = c.id) DESC, c.id
  LIMIT 1;
 
+-- @case_twins
+-- Дела одного года с одинаковыми реквизитами (Бэклог р. 3 п. 44, Олег
+-- 30.11.2026: объединение пунктов оставляло в текущих реквизитах старое село,
+-- и каждая запись заводила себе дело). Для каждого дела — то, куда его
+-- слить: из одинаковых — с бо́льшим числом записей, затем меньший номер.
+SELECT c.id,
+       (SELECT k.id FROM mk_case k
+         WHERE k.year = c.year
+           AND coalesce(trim(k.archive), '') = coalesce(trim(c.archive), '')
+           AND coalesce(trim(k.fond), '') = coalesce(trim(c.fond), '')
+           AND coalesce(trim(k.opis), '') = coalesce(trim(c.opis), '')
+           AND coalesce(trim(k.delo), '') = coalesce(trim(c.delo), '')
+           AND coalesce(trim(k.church), '') = coalesce(trim(c.church), '')
+           AND coalesce(trim(k.village), '') = coalesce(trim(c.village), '')
+           AND coalesce(trim(k.uyezd), '') = coalesce(trim(c.uyezd), '')
+           AND coalesce(trim(k.guberniya), '') = coalesce(trim(c.guberniya), '')
+         ORDER BY (SELECT count(*) FROM entry e WHERE e.case_id = k.id) DESC, k.id
+         LIMIT 1) AS keep
+  FROM mk_case c WHERE c.year IS NOT NULL;
+
+-- @case_twin_move
+UPDATE entry SET case_id = :keep WHERE case_id = :id;
+
+-- @case_twin_drop
+DELETE FROM mk_case WHERE id = :id;
+
 -- @case_sections
 -- Разделы, набранные в деле (1 — рождения, 2 — браки, 3 — смерти): слияние
 -- различает «то же дело с опечаткой в ФОД» и «дело другого раздела»
@@ -544,6 +570,10 @@ UPDATE place_merged SET into_norm = :into_norm WHERE into_norm = :old_norm;
 -- Оставшийся пункт — живой: если когда-то его самого объединяли в другой,
 -- та память больше не верна.
 DELETE FROM place_merged WHERE old_norm = :into_norm;
+
+-- @place_merged_into
+-- Куда объединён пункт (п. 44: село текущих реквизитов идёт за объединением).
+SELECT into_norm FROM place_merged WHERE old_norm = :old_norm;
 
 -- @place_merged_pending
 -- Все объединения: переводить ли записи и сёла дел прихода, решает

@@ -2947,6 +2947,28 @@ def incident_20261126_kolesom_sdvigaet_stranicu():
           "const room = window.innerHeight - (box.top + window.scrollY) - below;" in fill)
 
 
+def incident_20261130_novoe_delo_na_kazhduyu_zapis():
+    """Олег 30.11.2026 (Бэклог р. 3 п. 44): «он мне для каждой записи новое
+    дело создает». Объединение пунктов («с.Большая …» → «Большая …»)
+    переименовало село в делах, а текущие реквизиты остались со старым селом:
+    `case_for_reqs` не находил дело, заводил новое, сверка переименовывала и
+    его — новое дело на каждую запись.
+
+    Защита: объединение правит и текущие реквизиты (`reqs_rename_village` в
+    `place_merge::repoint`); при открытии базы реквизиты идут за памятью
+    объединений (`reqs_follow_merges`), одинаковые дела года сливаются
+    (`merge_twin_cases`). Тест крейта `merge_of_village_keeps_one_case`.
+    """
+    merge = strip_comments(read("src-tauri/core/src/place_merge.rs"))
+    db = strip_comments(read("src-tauri/core/src/db.rs"))
+    check("объединение пунктов правит и текущие реквизиты",
+          "crate::records::reqs_rename_village(conn, old_norm, &keep.name)?;" in merge)
+    check("при открытии базы: реквизиты за объединениями, одинаковые дела — в одно",
+          "crate::records::reqs_follow_merges(&conn)?;" in db and "crate::records::merge_twin_cases(&conn)?;" in db)
+    check("поведение закреплено тестом крейта",
+          "fn merge_of_village_keeps_one_case()" in read("src-tauri/core/src/records.rs"))
+
+
 def incident_20261127_skan_i_stranica():
     """Олег 27.11.2026 (Бэклог р. 1 задача 20): после перезагрузки скан на
     кадре 4, а «Стр.» — от последней записи; переход по номеру кадра сдвигал
@@ -3097,6 +3119,7 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261130_novoe_delo_na_kazhduyu_zapis,
     incident_20261127_skan_i_stranica,
     incident_20261127_menyu_brauzera,
     incident_20261127_sinonimy_imen,

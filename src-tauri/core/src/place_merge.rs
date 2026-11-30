@@ -213,6 +213,8 @@ fn repoint(conn: &Connection, old_norm: &str, keep: &Card) -> Result<i64, String
         }
         moved += 1;
     }
+    // Текущие реквизиты — за делами (п. 44).
+    crate::records::reqs_rename_village(conn, old_norm, &keep.name)?;
     conn.execute(&statement("place_merge_drop")?, rusqlite::named_params! { ":old_norm": old_norm })
         .map_err(s)?;
     Ok(moved)

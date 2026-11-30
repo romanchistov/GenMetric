@@ -1028,6 +1028,82 @@ pub fn ensure_reqs(conn: &Connection) -> Result<Case, String> {
     Ok(reqs)
 }
 
+/// Объединение пунктов переименовало село в делах (`place_merge::repoint`) —
+/// текущие реквизиты тоже (Бэклог р. 3 п. 44, Олег 30.11.2026): иначе новая
+/// запись искала дело со старым селом, не находила, заводила своё, а сверка
+/// переименовывала и его — новое дело на каждую запись.
+pub fn reqs_rename_village(conn: &Connection, old_norm: &str, new_name: &str) -> Result<(), String> {
+    let Some(json) = crate::parish::setting_get(conn, CASE_REQS)? else { return Ok(()) };
+    let Ok(mut c) = serde_json::from_str::<Case>(&json) else { return Ok(()) };
+    if c.village.as_deref().map(normalize).as_deref() != Some(old_norm) {
+        return Ok(());
+    }
+    c.village = Some(new_name.to_string());
+    let json = serde_json::to_string(&c).map_err(|e| e.to_string())?;
+    crate::parish::setting_set(conn, CASE_REQS, &json)
+}
+
+/// Починка прихода (п. 44): село текущих реквизитов когда-то объединили в
+/// другой пункт — реквизиты переходят на оставшийся (по памяти объединений,
+/// цепочкой, не дальше десяти шагов). Зовётся при открытии базы.
+pub fn reqs_follow_merges(conn: &Connection) -> Result<(), String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let Some(json) = crate::parish::setting_get(conn, CASE_REQS)? else { return Ok(()) };
+    let Ok(c) = serde_json::from_str::<Case>(&json) else { return Ok(()) };
+    let Some(village) = c.village.as_deref().map(normalize).filter(|v| !v.is_empty()) else { return Ok(()) };
+    let mut target = village.clone();
+    for _ in 0..10 {
+        let next: Option<String> = conn
+            .query_row(&statement("place_merged_into")?, rusqlite::named_params! { ":old_norm": target }, |r| r.get(0))
+            .optional().map_err(e)?;
+        match next {
+            Some(n) if n != target => target = n,
+            _ => break,
+        }
+    }
+    if target == village {
+        return Ok(());
+    }
+    let name: Option<String> = conn
+        .query_row(&statement("place_find")?, rusqlite::named_params! { ":name_norm": target }, |r| r.get(1))
+        .optional().map_err(e)?;
+    match name {
+        Some(name) => reqs_rename_village(conn, &village, &name),
+        None => Ok(()),
+    }
+}
+
+/// Слить дела одного года с одинаковыми реквизитами (п. 44): записи — в
+/// дело с бо́льшим числом записей. Зовётся при открытии базы; одинаковых
+/// дел нет — ничего не делает. Возвращает число слитых дел.
+pub fn merge_twin_cases(conn: &Connection) -> Result<usize, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let pairs: Vec<(i64, i64)> = {
+        let mut stmt = conn.prepare(&statement("case_twins")?).map_err(e)?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(e)?;
+        rows.collect::<Result<Vec<(i64, i64)>, _>>().map_err(e)?.into_iter().filter(|(id, keep)| id != keep).collect()
+    };
+    if pairs.is_empty() {
+        return Ok(0);
+    }
+    conn.execute_batch("SAVEPOINT case_twins").map_err(e)?;
+    let run = || -> Result<(), String> {
+        for (id, keep) in &pairs {
+            conn.execute(&statement("case_twin_move")?, rusqlite::named_params! { ":id": id, ":keep": keep }).map_err(e)?;
+            conn.execute(&statement("case_twin_drop")?, rusqlite::named_params! { ":id": id }).map_err(e)?;
+        }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => conn.execute_batch("RELEASE case_twins").map_err(e)?,
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK TO case_twins; RELEASE case_twins");
+            return Err(err);
+        }
+    }
+    Ok(pairs.len())
+}
+
 /// «Сохранить» на «Деле» (задача 16): только текущие реквизиты — уже
 /// набранные записи и их дела не меняются. Ключ прихода и индексатор — на
 /// все дела (как прежнее «Сохранить дело»); сменился ключ (другая церковь,
@@ -1878,6 +1954,78 @@ mod tests {
     /// Задача 16 (Роман 23.11.2026): реквизиты — текущие, запись ложится в
     /// дело «год + реквизиты»; смена ФОД не трогает набранное; правка с
     /// «изменить» переносит запись, пустое прежнее дело убирается.
+    #[test]
+    fn merge_of_village_keeps_one_case() {
+        // Бэклог р. 3 п. 44 (Олег 30.11.2026): объединили пункт «с.Талинка» в
+        // «Талинка» — следующие записи года ложатся в то же дело, а не каждая в
+        // своё; уже разведённые одинаковые дела сливаются при открытии.
+        let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
+        if !seed.exists() {
+            crate::seed_missing("тест дел после объединения пропущен");
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("genmetric-twins-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::copy(&seed, &path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let reqs = Case {
+            id: 0, archive: Some("ГА".into()), fond: Some("1".into()), opis: Some("5".into()), delo: Some("9".into()),
+            church: Some("Преображенская".into()), village: Some("с.Талинка".into()), uyezd: None, guberniya: None,
+            year: None, indexer: None,
+        };
+        set_current_reqs(&conn, &reqs).unwrap();
+        conn.execute_batch("INSERT INTO place (id, name, name_norm, origin) VALUES (801, 'с.Талинка', 'с.талинка', 'user'), (802, 'Талинка', 'талинка', 'user');").unwrap();
+        let entry = |no: i64| EntryInput {
+            id: None, case_id: 0, section: 3, page: None, no_male: Some(no), no_female: None,
+            event_day: Some(1), event_month: Some(2), event_year: Some(1800),
+            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
+        };
+        let cases = || -> i64 { conn.query_row("SELECT count(*) FROM mk_case WHERE year = 1800", [], |r| r.get(0)).unwrap() };
+        save_entry_window(&conn, &entry(1), None).unwrap();
+        crate::place_merge::merge(&conn, 802, 801).unwrap();
+        assert_eq!(current_reqs(&conn).unwrap().village.as_deref(), Some("Талинка"), "реквизиты — за делами");
+        for no in 2..5 {
+            save_entry_window(&conn, &entry(no), None).unwrap();
+        }
+        assert_eq!(cases(), 1, "все записи 1800 года — в одном деле");
+        // Приход, где дела уже развелись: три одинаковых дела — одно.
+        conn.execute_batch("INSERT INTO mk_case (id, year, archive, fond, opis, delo, church, village)
+                            SELECT 900 + id, year, archive, fond, opis, delo, church, village FROM mk_case WHERE year = 1800;
+                            UPDATE entry SET case_id = 900 + case_id WHERE id = (SELECT max(id) FROM entry);").unwrap();
+        assert_eq!(cases(), 2);
+        assert_eq!(merge_twin_cases(&conn).unwrap(), 1);
+        assert_eq!(cases(), 1, "одинаковые дела слиты");
+        let in_case: i64 = conn.query_row("SELECT count(*) FROM entry WHERE section = 3", [], |r| r.get(0)).unwrap();
+        assert_eq!(in_case, 4, "записи на месте");
+        assert_eq!(merge_twin_cases(&conn).unwrap(), 0, "повторно — нечего");
+        // Приход, где реквизиты уже остались со старым селом (сборка 1.0.3):
+        // при открытии они переходят на оставшийся пункт.
+        set_current_reqs(&conn, &reqs).unwrap();
+        assert_eq!(current_reqs(&conn).unwrap().village.as_deref(), Some("с.Талинка"));
+        reqs_follow_merges(&conn).unwrap();
+        assert_eq!(current_reqs(&conn).unwrap().village.as_deref(), Some("Талинка"), "по памяти объединений");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Ловля Олега на настоящей копии: GENMETRIC_TWINS_DB=/путь/копия.sqlite.
+    #[test]
+    #[ignore]
+    fn twins_real() {
+        let Ok(path) = std::env::var("GENMETRIC_TWINS_DB") else { return };
+        let conn = Connection::open(&path).unwrap();
+        let before: i64 = conn.query_row("SELECT count(*) FROM mk_case", [], |r| r.get(0)).unwrap();
+        reqs_follow_merges(&conn).unwrap();
+        println!("село реквизитов: {:?}", current_reqs(&conn).unwrap().village);
+        let merged = merge_twin_cases(&conn).unwrap();
+        let after: i64 = conn.query_row("SELECT count(*) FROM mk_case", [], |r| r.get(0)).unwrap();
+        println!("дел было {before}, слито {merged}, стало {after}");
+        let mut st = conn.prepare("SELECT c.year, count(e.id) FROM mk_case c LEFT JOIN entry e ON e.case_id = c.id GROUP BY c.id ORDER BY c.year").unwrap();
+        for r in st.query_map([], |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?))).unwrap() {
+            println!("  {:?}", r.unwrap());
+        }
+    }
+
     #[test]
     fn window_cases_by_reqs() {
         let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");

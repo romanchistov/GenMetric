@@ -75,6 +75,10 @@ pub fn open_database(bundled: &Path, db_path: &Path) -> Result<Connection, Box<d
     // Метка прихода (схема 13): по ней слияние узнаёт файл при повторном
     // слиянии. Заводится один раз, при первом открытии файла этой сборкой.
     conn.execute(&crate::statement("merge_uid_ensure")?, [])?;
+    // Одинаковые дела одного года — в одно (Бэклог р. 3 п. 44): починка
+    // приходов, где объединение пунктов уже успело развести записи.
+    crate::records::reqs_follow_merges(&conn)?;
+    crate::records::merge_twin_cases(&conn)?;
     Ok(conn)
 }
 

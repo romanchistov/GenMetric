@@ -36,6 +36,15 @@ export const NO_NAME_WORDS = ["имя", "нрзб", "н/д", "неизвестн
  * «Черных», «Сова») остаётся как есть; прилагательные не на «-ский»
  * («Палий») не трогаем — там не угадать. Дореформенный «ъ» отбрасывается.
  */
+
+export function feminineSurname(surname: string): string {
+  const s = surname.trim().replace(/ъ$/, "");
+  if (/(ов|ев|ёв|ин|ын)$/i.test(s)) return s + "а";
+  if (/(ск|цк)(ий|ой)$/i.test(s)) return s.slice(0, -2) + "ая";
+  if (/(ый|ой)$/i.test(s)) return s.slice(0, -2) + "ая";
+  return s;
+}
+
 /**
  * Жена по отцу — с фамилией мужа (Олег 30.11.2026, Бэклог р. 3 п. 46: «если
  * персона засветилась лишь в браке, то он ЗЖЕ подставляет с девичьей
@@ -50,14 +59,6 @@ export function wifeWithHusbandSurname(wife: string, husband: string): string {
   const surname = feminineSurname(h[h.length - 1]);
   if (!surname || w[2].toLowerCase().replace(/ё/g, "е") === surname.toLowerCase().replace(/ё/g, "е")) return wife;
   return `${w[0]} ${w[1]} ${surname}`;
-}
-
-export function feminineSurname(surname: string): string {
-  const s = surname.trim().replace(/ъ$/, "");
-  if (/(ов|ев|ёв|ин|ын)$/i.test(s)) return s + "а";
-  if (/(ск|цк)(ий|ой)$/i.test(s)) return s.slice(0, -2) + "ая";
-  if (/(ый|ой)$/i.test(s)) return s.slice(0, -2) + "ая";
-  return s;
 }
 
 /**
@@ -91,14 +92,6 @@ export function rankForRole(rank: string | null | undefined, role: "father" | "g
 }
 
 /**
- * Строка словаря фамилий отличается от набранного слова только женским
- * окончанием: набрано «Курынин», в словаре «Курынина». Мужчине такую строку
- * не показываем — она стояла в списке первой, и Enter подставлял её вместо
- * набранного (Роман 12.10.2026: «я удаляю „а“ на конце, но при переходе к
- * следующему полю программа снова возвращает „а“»). Регистр и конечный «ъ»
- * не различаются.
- */
-/**
  * Мужская форма фамилии, известной только в женской (Олег 30.11.2026, Бэклог
  * р. 3 п. 47: «ранее была персона женского пола …а, сейчас поручитель …
  * Ему предлагает фамилию на женский лад»). Обратное `feminineSurname` для
@@ -112,6 +105,14 @@ export function masculineSurname(surname: string): string {
   return s;
 }
 
+/**
+ * Строка словаря фамилий отличается от набранного слова только женским
+ * окончанием: набрано «Курынин», в словаре «Курынина». Мужчине такую строку
+ * не показываем — она стояла в списке первой, и Enter подставлял её вместо
+ * набранного (Роман 12.10.2026: «я удаляю „а“ на конце, но при переходе к
+ * следующему полю программа снова возвращает „а“»). Регистр и конечный «ъ»
+ * не различаются.
+ */
 export function onlyFeminineOf(value: string, typed: string): boolean {
   const bare = (t: string) => t.trim().toLowerCase().replace(/ъ$/, "");
   return typed.trim() !== "" && bare(value) !== bare(typed) && bare(value) === bare(feminineSurname(typed));

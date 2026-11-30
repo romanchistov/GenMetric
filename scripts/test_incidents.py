@@ -2964,6 +2964,35 @@ def incident_20261130_nikita_aniita():
     check("поведение закреплено тестом", 'assert!(!has("Ан", "Никита")' in read("src-tauri/core/src/records.rs"))
 
 
+def incident_20261130_mat_ot_prezhnego_otca():
+    """Роман 30.11.2026 (Бэклог р. 3 п. 45, случай Дениса): в новую запись
+    мать подставилась не та. Вероятная причина — запоздавший ответ «жена по
+    отцу» прежнего отца: он заполнял мать уже после смены отца или быстрого
+    сохранения.
+
+    Защита: ответ применяется, только если отец в поле — тот же, по которому
+    его просили (`latestFather`). Поведение — стенд s113.
+    """
+    birth = strip_comments(read("src/BirthForm.tsx"))
+    check("жена по отцу — только для отца, который сейчас в поле",
+          "latestFather.current.iof.trim() !== hint.iof.trim()" in birth)
+
+
+def incident_20261130_zhena_s_devichej_familiej():
+    """Олег 30.11.2026 (Бэклог р. 3 п. 46): «если персона засветилась лишь в
+    браке, то он ЗЖЕ подставляет с девичьей фамилией» — мать по отцу
+    приходила из памяти пар с фамилией невесты.
+
+    Защита: жена по отцу получает женскую форму фамилии мужа
+    (`wifeWithHusbandSurname`); примеры — в test_names.mjs.
+    """
+    birth = strip_comments(read("src/BirthForm.tsx"))
+    check("мать по отцу — с фамилией мужа",
+          "wifeWithHusbandSurname(wife.iof, hint.iof)" in birth)
+    check("правило закреплено проверкой имён",
+          "wifeWithHusbandSurname(" in read("scripts/test_names.mjs"))
+
+
 def incident_20261130_familiya_poruchitelyu_zhenskaya():
     """Олег 30.11.2026 (Бэклог р. 3 п. 47): в памяти была женщина «…ова»,
     новому поручителю-мужчине подсказка предлагала ту же «…ова». Мужчине
@@ -2993,11 +3022,11 @@ def incident_20261130_novoe_delo_na_kazhduyu_zapis():
     (`merge_twin_cases`). Тест крейта `merge_of_village_keeps_one_case`.
     """
     merge = strip_comments(read("src-tauri/core/src/place_merge.rs"))
-    db = strip_comments(read("src-tauri/core/src/db.rs"))
+    db = strip_comments(read("src-tauri/core/src/parish.rs"))
     check("объединение пунктов правит и текущие реквизиты",
           "crate::records::reqs_rename_village(conn, old_norm, &keep.name)?;" in merge)
     check("при открытии базы: реквизиты за объединениями, одинаковые дела — в одно",
-          "crate::records::reqs_follow_merges(&conn)?;" in db and "crate::records::merge_twin_cases(&conn)?;" in db)
+          "crate::records::reqs_follow_merges(&conn)" in db and "crate::records::merge_twin_cases(&conn)" in db)
     check("поведение закреплено тестом крейта",
           "fn merge_of_village_keeps_one_case()" in read("src-tauri/core/src/records.rs"))
 
@@ -3154,6 +3183,8 @@ def incident_20261126_polosa_uezzhaet():
 ИНЦИДЕНТЫ = [
     incident_20261130_nikita_aniita,
     incident_20261130_familiya_poruchitelyu_zhenskaya,
+    incident_20261130_mat_ot_prezhnego_otca,
+    incident_20261130_zhena_s_devichej_familiej,
     incident_20261130_novoe_delo_na_kazhduyu_zapis,
     incident_20261127_skan_i_stranica,
     incident_20261127_menyu_brauzera,

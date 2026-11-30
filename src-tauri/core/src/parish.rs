@@ -287,6 +287,17 @@ pub fn open(dir: &Path, bundled: &Path, id: i64) -> Result<Opened, String> {
         .and_then(|()| crate::records::seed_usage(&conn))
         .err()
         .map(|e| format!("Подсказки по частоте не подготовлены: {e}"));
+    // Одинаковые дела одного года — в одно (Бэклог р. 3 п. 44): починка
+    // приходов, где объединение пунктов уже успело развести записи. Ошибка —
+    // предупреждением, приход открывается всё равно (ревьюер 30.11.2026).
+    let repaired = crate::records::reqs_follow_merges(&conn)
+        .and_then(|()| crate::records::merge_twin_cases(&conn).map(|_| ()))
+        .err()
+        .map(|e| format!("Дела после объединения пунктов не сверены: {e}"));
+    let seeded = match (seeded, repaired) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (a, b) => a.or(b),
+    };
     let synced = attach_common(&conn, dir)
         .and_then(|()| sync(&conn))
         .err()

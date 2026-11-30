@@ -595,9 +595,6 @@ SELECT into_norm FROM place_merged WHERE old_norm = :old_norm;
 -- строки пункта иначе оставалось ушедшим названием).
 SELECT old_norm, into_norm FROM place_merged;
 
--- @place_merged_into
-SELECT into_norm FROM place_merged WHERE old_norm = :old_norm;
-
 -- @place_merged_target
 -- Набрали название ушедшего пункта — первым в похожих идёт оставшийся.
 SELECT p.name FROM place_merged m JOIN place p ON p.name_norm = m.into_norm

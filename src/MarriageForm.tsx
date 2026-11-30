@@ -20,7 +20,7 @@ import { dismissWarn, report, warn } from "./errors";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { AUTO_RANK_WITNESS, useParishFlag } from "./flags";
 import { setClearer, setDirty } from "./dirty";
-import { maskFragment, nameLost, rankForRole, titleCase, dayMonth } from "./names";
+import { marriageOrderWord, maskFragment, nameLost, rankForRole, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
 import { useNewYear } from "./newyear";
@@ -386,8 +386,10 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
       return;
     }
     const persons: ReturnType<typeof payload>[] = [];
-    if (g.iof.trim()) persons.push(payload("groom", 10, g, { ...ageOf(g.age), marriage_order: g.order.trim() || null }, "М"));
-    if (b.iof.trim()) persons.push(payload("bride", 20, b, { ...ageOf(b.age), marriage_order: b.order.trim() || null }, "Ж"));
+    // Цифра в «Браке» — словами и при Ctrl+Enter из поля (п. 51).
+    const order = (s: Spouse) => marriageOrderWord(s.order).trim() || null;
+    if (g.iof.trim()) persons.push(payload("groom", 10, g, { ...ageOf(g.age), marriage_order: order(g) }, "М"));
+    if (b.iof.trim()) persons.push(payload("bride", 20, b, { ...ageOf(b.age), marriage_order: order(b) }, "Ж"));
     // Родственник пишется и без имени: «отец» стоит у всех 180 записей Excel,
     // а имя — лишь у 13–15. Выгрузка в Familio ждёт его в колонке «Отец жениха».
     const rel = (role: string, order: number, r: Relative) => {
@@ -631,7 +633,8 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
   const spouseExtra = (p: Spouse, set: (fn: (s: Spouse) => Spouse) => void) => (
     <>
       <Suggest label="Брак" kind="marriage_order" value={p.order} browse
-               onChange={(order) => set((s) => ({ ...s, order }))} />
+               onChange={(order) => set((s) => ({ ...s, order }))}
+               onLeave={(v) => { if (marriageOrderWord(v) !== v) set((s) => ({ ...s, order: marriageOrderWord(v) })); }} />
       <AgeYearsField label="Лет" value={p.age} onChange={(age) => set((s) => ({ ...s, age }))} />
     </>
   );

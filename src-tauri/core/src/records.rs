@@ -2607,6 +2607,15 @@ mod tests {
         // в частоты не идут.
         assert_eq!(num("SELECT count FROM usage_stat WHERE kind = 'confession' AND scope = 'parish' AND value = 'православного'"), 6);
         conn.execute("DELETE FROM usage_stat WHERE kind = 'confession'", []).unwrap();
+        // Родственник умершего (п. 48, Олег 30.11.2026): своё звание — по своим
+        // упоминаниям; общий шаблон родственников его по-прежнему не берёт.
+        save_entry(&conn, &EntryInput { id: None, case_id: 1, section: 3, page: None, no_male: Some(40),
+            no_female: None, event_day: None, event_month: None, event_year: Some(1897),
+            rite_day: None, rite_month: None, rite_year: Some(1897), note: None, uncertain: None, scan_file: None,
+            persons: vec![PersonInput { confession: None, ..ranked("deceased_relative", "Петр", "М", "отставной рядовой") }] }).unwrap();
+        assert_eq!(default_rank(&conn, "deceased_relative", Some("М"), None).unwrap().as_deref(), Some("отставной рядовой"));
+        assert_eq!(default_rank(&conn, "deceased_relative", Some("М"), Some(1897)).unwrap().as_deref(), Some("отставной рядовой"));
+        assert_eq!(default_rank(&conn, "%_relative", Some("М"), None).unwrap(), None, "родственника умершего общий шаблон не берёт");
         conn.execute_batch(
             "INSERT INTO place (id, name, name_norm, np_type, guberniya, uyezd, volost, origin)
              VALUES (7001, 'Лодзь', 'лодзь', 'г.', 'Петровская', 'Лодзинский', NULL, 'seed'),

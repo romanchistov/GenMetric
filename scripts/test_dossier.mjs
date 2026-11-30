@@ -3,7 +3,7 @@
  * Проверка слов досье — src/dossier.ts (Роман 09.10.2026: «хронологическое
  * „досье“ человека»). Запуск: node --experimental-strip-types scripts/test_dossier.mjs
  */
-import { ageWords, bornMark, bornParen, childYear, dateOf, describe, diedMark, entriesWord, eventKind, family, familyTimeline, marriageLine, mentionedLine, nameless, personTail, roleKind } from "../src/dossier.ts";
+import { ageWords, bornMark, bornParen, childYear, computedBirth, dateOf, describe, diedMark, entriesWord, eventKind, family, familyTimeline, marriageLine, mentionedLine, nameless, personTail, roleKind } from "../src/dossier.ts";
 
 let ok = 0, bad = 0;
 const check = (title, cond, detail = "") => {
@@ -151,6 +151,10 @@ console.log("\nСвоё рождение (спека 2026-10-15-semya-celikom)\n
     bornMark(1886, [1800, 1900]) === "р. 1886" && bornMark(null, [1855, 1873]) === "р. 1855–1873"
     && bornMark(null, [1888, 1893]) === "р. ок. 1890" && bornMark(null, [1875, 1882]) === "р. ок. 1878"
     && bornMark(null, [1875, 1883]) === "р. 1875–1883" && bornMark(null, null) === "" && bornMark(undefined, undefined) === "");
+  // Бэклог р. 3 п. 57 (Роман 30.11.2026): рассчитанное рождение — первой строкой событий.
+  check("рассчитанное рождение: «ок.», период; своё или года нет — строки нет",
+    computedBirth(null, [1888, 1893]) === "ок. 1890" && computedBirth(null, [1855, 1873]) === "1855–1873"
+    && computedBirth(1886, [1880, 1890]) === null && computedBirth(null, null) === null);
   check("«†» — у умершего, у живого пусто", diedMark(1890) === "† 1890" && diedMark(null) === "" && diedMark(undefined) === "");
   // Роман 26.11.2026 (Бэклог р. 3 п. 33): «1819 1872 1889» слипались.
   check("год рождения — в скобках, без года — пусто",

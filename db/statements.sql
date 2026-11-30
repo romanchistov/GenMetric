@@ -818,9 +818,10 @@ SELECT coalesce(volost, ''), coalesce(np_type, ''), coalesce(guberniya, ''), coa
 -- приходе больше всех. :role — шаблон LIKE («godparent%», «father»).
 -- Родственники жениха и невесты (Роман 09.10.2026) — шаблон «%_relative»;
 -- родственник умершего под него тоже подходит, а звание у него другое
--- («отец», «муж» живых против родителей брачующихся) — исключён явно.
+-- («отец», «муж» живых против родителей брачующихся) — исключён явно; его
+-- собственное звание — шаблоном 'deceased_relative' (п. 48, Олег 30.11.2026).
 SELECT trim(rank) FROM person_mention
- WHERE role_code LIKE :role AND role_code <> 'deceased_relative'
+ WHERE role_code LIKE :role AND (role_code <> 'deceased_relative' OR :role = 'deceased_relative')
    AND trim(coalesce(rank, '')) <> ''
    AND (:gender IS NULL OR gender = :gender)
  GROUP BY trim(rank)
@@ -837,7 +838,7 @@ SELECT trim(rank) FROM person_mention
 SELECT trim(m.rank) FROM person_mention m
  WHERE m.entry_id IN (SELECT e.id FROM mk_case k JOIN entry e ON e.case_id = k.id
                        WHERE k.year BETWEEN :year - 1 AND :year + 1)
-   AND m.role_code LIKE :role AND m.role_code <> 'deceased_relative'
+   AND m.role_code LIKE :role AND (m.role_code <> 'deceased_relative' OR :role = 'deceased_relative')
    AND trim(coalesce(m.rank, '')) <> ''
    AND (:gender IS NULL OR m.gender = :gender)
  GROUP BY trim(m.rank)

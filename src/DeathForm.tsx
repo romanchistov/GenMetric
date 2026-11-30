@@ -23,7 +23,7 @@ import { focusNextField } from "./focus";
 import NextYear from "./NextYear";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
-import { maskFragment, nameLost, titleCase, dayMonth } from "./names";
+import { feminineSurname, masculineSurname, maskFragment, nameLost, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
 import { useNewYear } from "./newyear";
@@ -424,6 +424,52 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   }
   const [rankCleared, setRankCleared] = useState(false);
 
+  // --- Фамилия мужа — умершей жене (Олег 30.11.2026, Бэклог р. 3 п. 48) ---
+  // Как фамилия отца матери в «Рождениях»: родство «супруг»/«муж», у
+  // умершей имя и отчество без фамилии, у мужа фамилия есть — дописываем с
+  // женским окончанием. При уходе из ИОФ родственника и при сохранении;
+  // стёрли дописанное — второй раз не дописываем. Только в новой записи.
+  const latestRel = useRef(rel);
+  latestRel.current = rel;
+  const wifeSurnameDone = useRef<string | null>(null);
+  const isSpouse = (kin: string) => /^(супруг|муж)$/i.test(kin.trim());
+  /** Фамилия, которую надо дописать умершей, или null. */
+  const husbandsSurnameFor = (d: Person, r: Relative, dp: Parsed | null, rp: Parsed | null): string | null => {
+    if (editingId !== null || !isSpouse(r.kinship) || wifeSurnameDone.current === d.iof.trim()) return null;
+    const husband = rp?.surname?.trim();
+    const female = ((dp?.gender as Sex | null | undefined) ?? sexManual) === "Ж";
+    if (!husband || !female || !dp || !dp.known_name || dp.name_missing || dp.surname || dp.patr_unknown) return null;
+    return feminineSurname(husband);
+  };
+  /** Идущее дописывание: Ctrl+Enter из ИОФ мужа и уводит фокус, и
+   *  сохраняет — сохранение его дожидается (как `motherLeaving` в «Рождениях»). */
+  const relLeaving = useRef<Promise<void> | null>(null);
+  function relLeftNow() {
+    const run = relLeft();
+    relLeaving.current = run;
+    void run.finally(() => { if (relLeaving.current === run) relLeaving.current = null; });
+  }
+  async function relLeft() {
+    const text = latestDead.current.iof.trim(), relText = latestRel.current.iof.trim();
+    if (editingId !== null || !text || !relText || !isSpouse(latestRel.current.kinship)) return;
+    let dp: Parsed, rp: Parsed;
+    try {
+      [dp, rp] = await Promise.all([
+        invoke<Parsed>("parse_iof", { text, nameSurname: nameSurnameNow(latestDead.current) }),
+        invoke<Parsed>("parse_iof", { text: relText, nameSurname: nameSurnameNow(latestRel.current) }),
+      ]);
+    } catch (e) {
+      report("Не удалось разобрать имя, отчество и фамилию", e);
+      return;
+    }
+    if (latestDead.current.iof.trim() !== text || document.querySelector(".modal")) return;
+    const surname = husbandsSurnameFor(latestDead.current, latestRel.current, dp, rp);
+    if (!surname) return;
+    wifeSurnameDone.current = text;
+    const sole = !dp.patronymic;
+    setDead((s) => (s.iof.trim() === text ? { ...s, iof: `${text} ${surname}`, parsed: null, nameSurname: sole || s.nameSurname } : s));
+  }
+
   // Пол выбрали кнопками (имени нет в словаре) — ухода из ИОФ при этом нет.
   useEffect(() => { if (sexManual) void deadLeft(); }, [sexManual]);
   // Возраст взрослого — подставленное «младенец» уходит; решается при уходе
@@ -459,6 +505,13 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
     });
   }, [dead.rank, editingId]);
   const fullDead = useFullIof(dead.iof, deadSex, rel.kinship.trim().toLowerCase().startsWith("отец") ? rel.iof : "", nameSurnameNow(rel));
+  // Родственник «мать» с фамилией — фамилия ребёнку по матери, тоже только
+  // показ (Олег 30.11.2026, п. 48; решение Романа 16.10.2026: в базе — как в книге).
+  const motherSurname = rel.kinship.trim().toLowerCase().startsWith("мать") ? rel.parsed?.surname?.trim() : null;
+  const deadWord = dead.iof.trim();
+  const fullByMother = motherSurname && deadSex && deadWord && !/\s/.test(deadWord)
+    ? `${dead.parsed?.first_name_modern ?? deadWord} ${deadSex === "Ж" ? feminineSurname(motherSurname) : masculineSurname(motherSurname)}`
+    : null;
   useEffect(() => {
     if (editingId !== null || countManual.current) return;
     // Год пуст — 1 при любом поле (Роман 16.10.2026), а не номер прошлого
@@ -599,6 +652,13 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
     // ухода из поля не даёт — решаем сейчас и пишем решённое.
     const months = autoMonths() ? settle(null) : { eventMonth: deathMonth, riteMonth: burialMonth };
     let d = dead, r = rel, cl = [clergy1, clergy2, clergy3];
+    // Ctrl+Enter из ИОФ мужа: дописывание фамилии жене идёт — дождаться и
+    // взять умершую с ним (стенд s114).
+    if (relLeaving.current) {
+      await relLeaving.current;
+      await new Promise((ok) => setTimeout(ok, 0));
+      d = latestDead.current;
+    }
     let ws = [wit1, wit2];
     try {
       // Свёрнутый родственник: поля ИОФ на экране нет, разбор мог устареть.
@@ -646,6 +706,17 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
     // применяем здесь же, итог не зависит от клавиши сохранения.
     const babyRank = babyRankFor(d, sex);
     if (babyRank !== null) d = { ...d, rank: babyRank };
+    // Ctrl+Enter из ИОФ родственника: ухода не было — фамилия мужа здесь же.
+    {
+      const surname = husbandsSurnameFor(d, r, d.parsed ?? null, r.parsed ?? null);
+      if (surname) {
+        const full = `${d.iof.trim()} ${surname}`, sole = !d.parsed?.patronymic || !!d.nameSurname;
+        wifeSurnameDone.current = d.iof.trim();
+        d = { ...d, iof: full, nameSurname: sole,
+              parsed: await invoke<Parsed>("parse_iof", { text: full, nameSurname: sole }) };
+        setDead((s) => ({ ...s, iof: full, nameSurname: sole, parsed: d.parsed }));
+      }
+    }
     // И счёт: разбор пола мог ещё не дойти до поля — считаем тем же правилом.
     const auto = editingId === null && !countManual.current ? nextCount(saved, sex) : null;
     const columns = splitCount(auto ?? count, sex);
@@ -1097,7 +1168,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
                      infantPlace={placeTyped}
                      {...common} extra={deadExtra}
                      // Полное ИОФ младенца по родственнику «отец» — только показ.
-                     modernOverride={fullDead}
+                     modernOverride={fullDead ?? fullByMother}
                      noIof={nameless} titleAfter={<>{illegitBox}{namelessBox}</>} noNoteLink rankAuto={rankCleared} />
         {relFolded && (
           <FoldLine block="death_relative" title="Родственник" summary={foldSummary([rel])} onOpen={() => foldRel(false)} />
@@ -1110,6 +1181,9 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
                        setRel((s) => ({ ...s, ...p }));
                      }}
                      gender={kinGender(rel.kinship)} onPickPerson={pickInto(setRel)} {...common}
+                     onIofLeave={relLeftNow}
+                     // Звание само — как отцу в «Рождениях» (Олег 30.11.2026, п. 48).
+                     defaultRank={editingId === null ? "deceased" : undefined}
                      before={
                        <Suggest label="Родство" kind="kinship" value={rel.kinship} browse skipFilled
                                 onChange={(kinship) => setRel((s) => ({ ...s, kinship }))} />

@@ -128,10 +128,34 @@ pub fn open_familio(app: State<App>, name: String, guberniya: String, uyezd: Str
     if std::env::var_os("GENMETRIC_NO_BROWSER").is_some() {
         return Ok(url);
     }
-    // Без оболочки: cmd /c start портит «&» и «?» в адресе.
+    open_in_browser(&url).map(|_| url)
+}
+
+/// Адрес в браузере человека. Без оболочки: cmd /c start портит «&» и «?».
+fn open_in_browser(url: &str) -> Result<(), String> {
     #[cfg(windows)]
-    let result = std::process::Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(&url).spawn();
+    let result = std::process::Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn();
     #[cfg(not(windows))]
-    let result = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(&url).spawn();
-    result.map(|_| url).map_err(|e| format!("не удалось открыть браузер: {e}"))
+    let result = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(url).spawn();
+    result.map(|_| ()).map_err(|e| format!("не удалось открыть браузер: {e}"))
+}
+
+/// Документы Familio из согласий окна выгрузки (Нинель 30.11.2026, Бэклог
+/// р. 3 п. 56: ссылки — нажимаемые). Окно передаёт номер, адрес — отсюда:
+/// произвольную ссылку команда не откроет. Порядок — как `CONSENT` в
+/// `src/ExportPanel.tsx`.
+const FAMILIO_DOCS: [&str; 3] = [
+    "https://familio.org/terms",
+    "https://familio.org/privacy",
+    "https://familio.org/personal-data",
+];
+
+#[tauri::command]
+pub fn open_familio_doc(app: State<App>, which: usize) -> Result<(), String> {
+    let url = FAMILIO_DOCS.get(which).ok_or("нет такого документа Familio")?;
+    crate::write_log(&app.log_path, &format!("Документ Familio: {url}"));
+    if std::env::var_os("GENMETRIC_NO_BROWSER").is_some() {
+        return Ok(());
+    }
+    open_in_browser(url)
 }

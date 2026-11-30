@@ -593,6 +593,8 @@ fn rank_default(app: State<App>, role: String, gender: Option<String>, year: Opt
         // Родственники жениха и невесты (Роман 09.10.2026); родственника
         // умершего исключает сам запрос (rank_default).
         "relative" => "%_relative",
+        // Родственник умершего (Олег 30.11.2026, п. 48) — по своим упоминаниям.
+        "deceased" => "deceased_relative",
         other => return Err(format!("Неизвестная роль для звания по умолчанию: {other}")),
     };
     with_conn(&app, "Звание по умолчанию", |conn| {
@@ -3304,7 +3306,8 @@ fn main() {
             export::reveal_path,
             scanserve::scan_reveal,
             scanserve::scan_open_external,
-            export::open_familio
+            export::open_familio,
+            export::open_familio_doc
         ])
         .on_window_event(windows::on_event)
         .build(tauri::generate_context!())

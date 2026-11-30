@@ -353,6 +353,13 @@ export const bornMark = (born: number | null | undefined, about?: [number, numbe
   return to - from > 7 ? `р. ${from}–${to}` : `р. ок. ${Math.floor((from + to) / 2)}`;
 };
 
+/** Год рассчитанного рождения для первой строки «Событий» (Бэклог р. 3
+ *  п. 57, Роман 30.11.2026: «если дата расчетная тоже указывать с припиской
+ *  что рассчитано программой»): «ок. 1864» или «1855–1873»; своё рождение
+ *  прикреплено или года нет — null (своё рождение — уже событие). */
+export const computedBirth = (born: number | null | undefined, about?: [number, number] | null): string | null =>
+  born || !about ? null : bornMark(null, about).replace(/^р\. /, "");
+
 /** «(р. 1819–1872)» сразу за именем (Роман 26.11.2026, Бэклог р. 3 п. 33:
  *  год рождения слипался с годами упоминаний); пусто — года нет. */
 export const bornParen = (born: number | null | undefined, about?: [number, number] | null) => {

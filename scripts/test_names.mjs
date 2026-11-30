@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { feminineSurname, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost } from "../src/names.ts";
+import { feminineSurname, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost } from "../src/names.ts";
 
 let ok = 0, fail = 0;
 function check(input, expected) {
@@ -165,6 +165,11 @@ same("не потеря: одна фамилия (п. 164)", nameLost("Лебе�
 same("не потеря: «***» — имени в книге нет", nameLost("*** Лебедев", P(null, null, "Лебедев", true)), false);
 same("не потеря: «имени нет»", nameLost("нет", P(null, null, null, true)), false);
 same("не потеря: пустое поле", nameLost("  ", P(null, null, null)), false);
+// Бэклог р. 3 п. 51 (Олег 30.11.2026): «каким браком» цифрой — словами.
+same("1 → Первым браком", marriageOrderWord("1"), "Первым браком");
+same("3 с пробелами → Третьим браком", marriageOrderWord(" 3 "), "Третьим браком");
+same("4 — как есть", marriageOrderWord("4"), "4");
+same("слово — как есть", marriageOrderWord("Вторым браком"), "Вторым браком");
 // Бэклог р. 3 п. 47 (Олег 30.11.2026): мужчине — мужская форма.
 same("…ова → …ов", masculineSurname("Пробова"), "Пробов");
 same("…ина → …ин", masculineSurname("Ильина"), "Ильин");

@@ -2993,6 +2993,43 @@ def incident_20261130_zhena_s_devichej_familiej():
           "wifeWithHusbandSurname(" in read("scripts/test_names.mjs"))
 
 
+def incident_20261130_soglasie_familio_pomnitsya():
+    """Нинель 30.11.2026 (Бэклог р. 3 п. 56): согласия с документами Familio
+    помнились с прошлой выгрузки, а ссылки на документы не нажимались.
+    Согласие ставит человек — каждый раз.
+
+    Защита: окно выгрузки не берёт `consent` из сохранённой карточки; ссылки
+    открывает Rust по номеру документа (`open_familio_doc`). Стенд s78.
+    """
+    panel = strip_comments(read("src/ExportPanel.tsx"))
+    check("согласие из памяти не берётся", "saved.consent" not in panel)
+    check("ссылки согласий открываются в браузере",
+          'invoke("open_familio_doc", { which: i })' in panel
+          and "export::open_familio_doc" in read("src-tauri/src/main.rs"))
+
+
+def incident_20261130_smerti_zvanie_i_familii():
+    """Олег 30.11.2026 (Бэклог р. 3 п. 48): в «Смертях» родственнику не
+    ставилось звание само, умершей жене не дописывалась фамилия мужа,
+    ребёнку не показывалась фамилия матери.
+
+    Защита: блок родственника зовёт звание роли `deceased`
+    (`deceased_relative`, запрос не исключает её для своего шаблона);
+    фамилия мужа дописывается при уходе из ИОФ мужа и при сохранении
+    (сохранение ждёт идущего дописывания); фамилия матери — в показе. Стенд s114.
+    """
+    death = strip_comments(read("src/DeathForm.tsx"))
+    sql = read("db/statements.sql")
+    check("звание родственнику умершего само",
+          'defaultRank={editingId === null ? "deceased" : undefined}' in death
+          and '"deceased" => "deceased_relative"' in read("src-tauri/src/main.rs")
+          and sql.count("OR :role = 'deceased_relative'") == 2)
+    check("фамилия мужа умершей — и при Ctrl+Enter",
+          "onIofLeave={relLeftNow}" in death and "await relLeaving.current" in death
+          and "husbandsSurnameFor(d, r," in death)
+    check("фамилия ребёнку по матери — в показе", "modernOverride={fullDead ?? fullByMother}" in death)
+
+
 def incident_20261130_familiya_poruchitelyu_zhenskaya():
     """Олег 30.11.2026 (Бэклог р. 3 п. 47): в памяти была женщина «…ова»,
     новому поручителю-мужчине подсказка предлагала ту же «…ова». Мужчине
@@ -3181,6 +3218,8 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261130_soglasie_familio_pomnitsya,
+    incident_20261130_smerti_zvanie_i_familii,
     incident_20261130_nikita_aniita,
     incident_20261130_familiya_poruchitelyu_zhenskaya,
     incident_20261130_mat_ot_prezhnego_otca,

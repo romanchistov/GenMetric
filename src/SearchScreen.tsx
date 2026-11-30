@@ -4,7 +4,7 @@ import Suggest from "./Suggest";
 import { report } from "./errors";
 import { ScanLink } from "./scan";
 import { focusNextField } from "./focus";
-import { ageWords, bornMark, bornParen, childYear, dateOf, describe, diedMark, entriesWord, eventKind, family, familyTimeline, marriageLine, mentionedLine, nameless, personTail, type DossierEvent, type Mention, type Part } from "./dossier";
+import { ageWords, bornMark, bornParen, childYear, computedBirth, dateOf, describe, diedMark, entriesWord, eventKind, family, familyTimeline, marriageLine, mentionedLine, nameless, personTail, type DossierEvent, type Mention, type Part } from "./dossier";
 
 /**
  * Экран «Поиск»: персона по приходу и её досье (спека
@@ -513,6 +513,16 @@ export default function SearchScreen({ active, request, onOpenEntry, onBack, bac
             <h3 className="eventshead" data-events-head>События</h3>
             <table className="events">
               <tbody>
+                {/* Рождение без своей записи — первой строкой, рассчитанным
+                    (п. 57, Роман 30.11.2026). */}
+                {computedBirth(dossier.born, dossier.born_about) && (
+                  <tr className="own" data-event="born-computed">
+                    <td className="when">{computedBirth(dossier.born, dossier.born_about)}</td>
+                    <td><b className="what">Рождение</b><span className="sub"> · рассчитано программой</span></td>
+                    <td className="page"></td>
+                    <td></td>
+                  </tr>
+                )}
                 {dossier.events.map((e, i) => {
                   const d = describe(e);
                   const kind = eventKind(e.me);

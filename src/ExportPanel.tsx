@@ -221,9 +221,8 @@ function FamilioDialog({ mkCase, years, busy, byBook, onOrder, onClose, onExport
           ...a,
           author: saved.author ?? a.author, profile: saved.profile ?? "",
           telegram: saved.telegram ?? "", isNew: saved.isNew ?? true, previous: saved.previous ?? "",
-          // Согласие, данное однажды, помнится — его можно снять.
-          consent: Array.isArray(saved.consent) && saved.consent.length === 3
-            ? saved.consent.map(Boolean) as [boolean, boolean, boolean] : a.consent,
+          // Согласие ставит человек каждый раз — из памяти не берётся
+          // (Нинель 30.11.2026, Бэклог р. 3 п. 56).
         }));
       })
       .catch((e) => report("Не удалось прочитать карточку «Для Familio»", e));
@@ -339,7 +338,14 @@ function FamilioDialog({ mkCase, years, busy, byBook, onOrder, onClose, onExport
                      next[i] = e.target.checked;
                      return { ...a, consent: next };
                    })} />
-            <span>{c.text}. <span className="mono">{c.url}</span></span>
+            {/* Ссылка открывается в браузере, флажок не трогает (п. 56). Адрес
+                берёт Rust по номеру — произвольную ссылку окно не откроет. */}
+            <span>{c.text}. <a href={`https://${c.url}`} className="mono" data-consent-link={i}
+                               onClick={(e) => {
+                                 e.preventDefault();
+                                 e.stopPropagation();
+                                 invoke("open_familio_doc", { which: i }).catch((err) => report("Не удалось открыть страницу Familio", err));
+                               }}>{c.url}</a></span>
           </label>
         ))}
       </div>

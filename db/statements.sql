@@ -210,6 +210,17 @@ UPDATE mk_case SET
   note    = coalesce(nullif(trim(note), ''), (SELECT d.note FROM mk_case d WHERE d.id = :id))
  WHERE id = :keep;
 
+-- @infant_mother_surname_candidates
+-- Записи о смерти, где умершему без фамилии и отчества, может быть, нужна
+-- фамилия матери (Бэклог р. 3 п. 58); окончательно решает
+-- records::with_mother_surname.
+SELECT DISTINCT d.entry_id
+  FROM person_mention d
+  JOIN person_mention r ON r.entry_id = d.entry_id AND r.role_code LIKE 'deceased\_%' ESCAPE '\'
+                       AND substr(trim(r.kinship), 1, 4) IN ('мать', 'Мать') AND trim(coalesce(r.surname, '')) <> ''
+ WHERE d.role_code = 'deceased' AND trim(coalesce(d.surname, '')) = '' AND trim(coalesce(d.patronymic, '')) = ''
+   AND trim(coalesce(d.first_name, '')) <> '';
+
 -- @case_twin_drop
 DELETE FROM mk_case WHERE id = :id;
 

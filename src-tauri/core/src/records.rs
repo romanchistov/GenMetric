@@ -126,6 +126,84 @@ pub fn surname_pair(surname: &str) -> (String, String) {
     }
 }
 
+/// Фамилия умершего младенца по матери (Роман 30.11.2026, Бэклог р. 3 п. 58:
+/// «хоть в книге и не написано, что у младенца есть фамилия, но логично что
+/// если у него нет отца, то фамилия достается от матери и это необходимо
+/// отразить везде»; «в уже набранные записи дописать»). Умерший без фамилии и
+/// отчества, с именем и полом; родственник «мать» с фамилией; родственника
+/// «отец» с именем нет. Фамилия — без девичьей в скобках и «(?)», в форме пола
+/// умершего. Нечего менять — None.
+pub fn with_mother_surname(entry: &EntryInput) -> Option<EntryInput> {
+    let text = |v: &Option<String>| v.as_deref().map(str::trim).unwrap_or("").to_string();
+    let kin = |p: &PersonInput, word: &str| p.role_code.starts_with("deceased_")
+        && normalize(&text(&p.kinship)).starts_with(word);
+    if entry.persons.iter().any(|p| kin(p, "отец") && !(text(&p.first_name).is_empty() && text(&p.surname).is_empty())) {
+        return None;
+    }
+    let mother = entry.persons.iter().find(|p| kin(p, "мать"))?;
+    let surname = text(&mother.surname).split('(').next().unwrap_or("").trim().to_string();
+    if surname.is_empty() {
+        return None;
+    }
+    let i = entry.persons.iter().position(|p| p.role_code == "deceased")?;
+    let dead = &entry.persons[i];
+    let first = text(&dead.first_name);
+    let female = match dead.gender.as_deref() { Some("Ж") => true, Some("М") => false, _ => return None };
+    if first.is_empty() || is_no_name(&first) || first.contains('*') || !text(&dead.surname).is_empty() || !text(&dead.patronymic).is_empty() {
+        return None;
+    }
+    let surname = if female { surname } else {
+        let m = surname_pair(&surname).0;
+        let mut c = m.chars();
+        c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+    };
+    let mut out = entry.clone();
+    out.persons[i].surname = Some(surname.clone());
+    out.persons[i].surname_modern = Some(surname);
+    Some(out)
+}
+
+/// Набранные записи о смерти, которым нужна фамилия матери (п. 58): номера.
+pub fn mother_surname_pending(conn: &Connection) -> Result<Vec<i64>, String> {
+    let mut stmt = conn.prepare(&statement("infant_mother_surname_candidates")?).map_err(|e| e.to_string())?;
+    let ids = stmt.query_map([], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string())?
+        .collect::<Result<Vec<i64>, _>>().map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for id in ids {
+        if let Some(entry) = crate::merge::entry_input(conn, id)? {
+            if with_mother_surname(&entry).is_some() {
+                out.push(id);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Дописать фамилию матери набранным младенцам (п. 58) — пересохранением,
+/// как «Найти и заменить»: память подсказок идёт за записью. Одной
+/// транзакцией; копию прихода делает вызывающий. Возвращает число записей.
+pub fn mother_surnames_fill(conn: &Connection, ids: &[i64]) -> Result<usize, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let mut done = 0;
+    for &id in ids {
+        let Some(mut entry) = crate::merge::entry_input(&tx, id)? else { continue };
+        if with_mother_surname(&entry).is_none() {
+            continue;
+        }
+        entry.id = Some(id);
+        // Привязка скана остаётся как есть.
+        entry.scan_file = None;
+        let parish: String = tx
+            .query_row(&statement("case_parish_key")?, rusqlite::named_params! { ":id": entry.case_id },
+                       |r| r.get::<_, Option<String>>(0))
+            .map_err(|e| e.to_string())?.unwrap_or_default();
+        save_entry_in_tx(&tx, &entry, &parish)?;
+        done += 1;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(done)
+}
+
 /// Самое частое звание роли и пола в приходе; None — таких записей ещё нет.
 pub fn default_rank(conn: &Connection, role: &str, gender: Option<&str>, year: Option<i64>) -> Result<Option<String>, String> {
     // Задача 12 (Роман 27.11.2026): сначала записи ± 1 год от года формы —
@@ -1309,6 +1387,13 @@ pub fn save_entry_in_tx(conn: &Connection, entry: &EntryInput, parish: &str) -> 
 /// по текущим реквизитам (`save_entry_window`, задача 16). Импорт, слияние и
 /// замена зовут без него — их правило «дело года» не меняется.
 fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, forced: Option<i64>) -> Result<Saved, String> {
+    // Младенец без отца — с фамилией матери, при любом сохранении: форма,
+    // правка, слияние, импорт, замена (Роман 30.11.2026, Бэклог р. 3 п. 58).
+    let with_surname;
+    let entry = match with_mother_surname(entry) {
+        Some(e) => { with_surname = e; &with_surname }
+        None => entry,
+    };
     {
         // Запись привязывается к делу своего года книги (год обряда, у браков
         // — год венчания), а не к тому, что прислала форма: дело — на год.
@@ -1959,6 +2044,80 @@ mod tests {
                 "жёны из разных пунктов у разных написаний — никого");
         drop(conn);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn infant_gets_mother_surname() {
+        // Роман 30.11.2026 (Бэклог р. 3 п. 58): младенец без отца — с фамилией
+        // матери при сохранении и в уже набранных записях. Имена выдуманы.
+        let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
+        if !seed.exists() {
+            crate::seed_missing("тест фамилии матери пропущен");
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("genmetric-mother-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::copy(&seed, &path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("INSERT OR IGNORE INTO mk_case (id, year) VALUES (1, 1897);").unwrap();
+        let p = |role: &str, first: &str, patr: &str, surname: &str, sex: &str, kin: Option<&str>| PersonInput {
+            role_code: role.into(), sort_order: if role == "deceased" { 10 } else { 40 },
+            surname: Some(surname.into()).filter(|s: &String| !s.is_empty()), first_name: Some(first.into()),
+            patronymic: Some(patr.into()).filter(|s: &String| !s.is_empty()), surname_modern: None, first_name_modern: None,
+            patronymic_modern: None, maiden_surname: None, gender: Some(sex.into()), rank: None, confession: None,
+            place: None, note: None, uncertain: None, age_years: None, marriage_order: None, kinship: kin.map(Into::into),
+            kin_of: None, age_months: None, age_weeks: None, age_days: None, age_text: None, death_cause: None,
+        };
+        let death = |no: i64, persons: Vec<PersonInput>| EntryInput {
+            id: None, case_id: 1, section: 3, page: None, no_male: Some(no), no_female: None,
+            event_day: None, event_month: None, event_year: Some(1897), rite_day: None, rite_month: None,
+            rite_year: Some(1897), note: None, uncertain: None, scan_file: None, persons,
+        };
+        let dead_surname = |id: i64| -> Option<String> {
+            conn.query_row("SELECT surname FROM person_mention WHERE entry_id = ?1 AND role_code = 'deceased'", [id], |r| r.get(0)).unwrap()
+        };
+        let son = save_entry(&conn, &death(1, vec![p("deceased", "Федор", "", "", "М", None),
+                                                   p("deceased_relative", "Анна", "Петрова", "Пробова (Тестова)", "Ж", Some("мать"))])).unwrap().id;
+        assert_eq!(dead_surname(son).as_deref(), Some("Пробов"), "сыну — мужская форма, без девичьей");
+        let girl = save_entry(&conn, &death(2, vec![p("deceased", "Мария", "", "", "Ж", None),
+                                                    p("deceased_relative", "Анна", "Петрова", "Пробова", "Ж", Some("мать"))])).unwrap().id;
+        assert_eq!(dead_surname(girl).as_deref(), Some("Пробова"));
+        let adult = save_entry(&conn, &death(3, vec![p("deceased", "Мария", "Ивановна", "", "Ж", None),
+                                                     p("deceased_relative", "Анна", "Петрова", "Пробова", "Ж", Some("мать"))])).unwrap().id;
+        assert_eq!(dead_surname(adult), None, "с отчеством — не трогаем");
+        let with_father = save_entry(&conn, &death(4, vec![p("deceased", "Илья", "", "", "М", None),
+                                                           p("deceased_relative", "Петр", "Иванов", "", "М", Some("отец")),
+                                                           p("deceased_relative", "Анна", "Петрова", "Пробова", "Ж", Some("мать"))])).unwrap().id;
+        assert_eq!(dead_surname(with_father), None, "отец записан — фамилия не по матери");
+        // Набранное раньше (фамилии нет) — дописывается и без копии в тесте.
+        conn.execute("UPDATE person_mention SET surname = NULL, surname_modern = NULL WHERE entry_id = ?1 AND role_code = 'deceased'", [son]).unwrap();
+        assert_eq!(mother_surname_pending(&conn).unwrap(), vec![son]);
+        assert_eq!(mother_surnames_fill(&conn, &[son]).unwrap(), 1);
+        assert_eq!(dead_surname(son).as_deref(), Some("Пробов"));
+        assert!(mother_surname_pending(&conn).unwrap().is_empty(), "второй раз — нечего");
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// На копии настоящей базы: `GENMETRIC_MOTHER_DB=/копия cargo test -p
+    /// genmetric-core mother_real -- --ignored --nocapture` — сколько младенцев
+    /// получат фамилию матери. Базу меняет — только копию.
+    #[test]
+    #[ignore]
+    fn mother_real() {
+        let Some(path) = std::env::var_os("GENMETRIC_MOTHER_DB") else { return };
+        let conn = Connection::open(path).unwrap();
+        let ids = mother_surname_pending(&conn).unwrap();
+        println!("к дописыванию: {}", ids.len());
+        let before: i64 = conn.query_row("SELECT count(*) FROM person_mention", [], |r| r.get(0)).unwrap();
+        assert_eq!(mother_surnames_fill(&conn, &ids).unwrap(), ids.len());
+        let after: i64 = conn.query_row("SELECT count(*) FROM person_mention", [], |r| r.get(0)).unwrap();
+        assert_eq!(before, after, "людей в записях столько же");
+        assert!(mother_surname_pending(&conn).unwrap().is_empty());
+        let mut stmt = conn.prepare("SELECT d.first_name, d.surname, r.surname FROM person_mention d JOIN person_mention r ON r.entry_id = d.entry_id AND r.kinship LIKE 'мать%' WHERE d.role_code = 'deceased' LIMIT 8").unwrap();
+        for row in stmt.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?))).unwrap() {
+            println!("  {:?}", row.unwrap());
+        }
     }
 
     #[test]

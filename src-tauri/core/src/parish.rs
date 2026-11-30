@@ -292,6 +292,16 @@ pub fn open(dir: &Path, bundled: &Path, id: i64) -> Result<Opened, String> {
     // предупреждением, приход открывается всё равно (ревьюер 30.11.2026).
     let repaired = crate::records::reqs_follow_merges(&conn)
         .and_then(|()| crate::records::merge_twin_cases(&conn).map(|_| ()))
+        // Младенцы без отца — фамилия матери и в набранных записях (п. 58):
+        // есть что дописать — сначала копия прихода.
+        .and_then(|()| {
+            let ids = crate::records::mother_surname_pending(&conn)?;
+            if ids.is_empty() {
+                return Ok(());
+            }
+            crate::db::backup_marked(&conn, &path, crate::db::MOTHER_SURNAME_MARK).map_err(|e| e.to_string())?;
+            crate::records::mother_surnames_fill(&conn, &ids).map(|_| ())
+        })
         .err()
         .map(|e| format!("Дела после объединения пунктов не сверены: {e}"));
     let seeded = match (seeded, repaired) {

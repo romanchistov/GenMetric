@@ -20,7 +20,7 @@ import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, set
 import { AUTO_RANK_GODPARENT, useParishFlag } from "./flags";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
-import { feminineSurname, maskFragment, nameLost, rankForRole, titleCase, dayMonth } from "./names";
+import { feminineSurname, maskFragment, wifeWithHusbandSurname, nameLost, rankForRole, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
 import { useNewYear } from "./newyear";
@@ -511,6 +511,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
         // Жена по памяти и единственная жена (строка без «жена …», lone_wife)
         // — только в пустое поле, как раньше: её человек в строке не видел.
         const chosen = !!hint.wife && !hint.lone_wife;
+        // Невеста из брака — с девичьей фамилией; матери — фамилия мужа (п. 46).
+        wife = { ...wife, iof: wifeWithHusbandSurname(wife.iof, hint.iof) };
         setMother((m) => ({
           ...m,
           iof: chosen ? wife.iof : m.iof || wife.iof,

@@ -36,6 +36,22 @@ export const NO_NAME_WORDS = ["имя", "нрзб", "н/д", "неизвестн
  * «Черных», «Сова») остаётся как есть; прилагательные не на «-ский»
  * («Палий») не трогаем — там не угадать. Дореформенный «ъ» отбрасывается.
  */
+/**
+ * Жена по отцу — с фамилией мужа (Олег 30.11.2026, Бэклог р. 3 п. 46: «если
+ * персона засветилась лишь в браке, то он ЗЖЕ подставляет с девичьей
+ * фамилией»). В памяти пар невеста лежит как записана в браке — с девичьей
+ * фамилией; матери в «Рождениях» нужна фамилия мужа. Меняется только третье
+ * слово (имя, отчество, фамилия); два слова — как есть (фамилию мужа
+ * допишет уход из поля).
+ */
+export function wifeWithHusbandSurname(wife: string, husband: string): string {
+  const h = husband.trim().split(/\s+/), w = wife.trim().split(/\s+/);
+  if (h.length < 3 || w.length !== 3) return wife;
+  const surname = feminineSurname(h[h.length - 1]);
+  if (!surname || w[2].toLowerCase().replace(/ё/g, "е") === surname.toLowerCase().replace(/ё/g, "е")) return wife;
+  return `${w[0]} ${w[1]} ${surname}`;
+}
+
 export function feminineSurname(surname: string): string {
   const s = surname.trim().replace(/ъ$/, "");
   if (/(ов|ев|ёв|ин|ын)$/i.test(s)) return s + "а";

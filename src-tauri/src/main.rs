@@ -851,19 +851,23 @@ struct OpenedYear {
 /// листа (возврат после опечатки). Дальний год без записей (1889 → 1898) —
 /// None: опечатка не должна заводить дело и стирать формы (ревьюер 19.10.2026).
 #[tauri::command]
-fn case_open_year(app: State<App>, year: i64) -> Result<OpenedYear, String> {
+fn case_open_year(app: State<App>, year: i64, arch: Option<i64>) -> Result<OpenedYear, String> {
+    // Годы — внутри дела вкладки (схема 15): у другого дела этого прихода
+    // свои годы.
     with_conn(&app, &format!("Дело {year} года"), |conn| {
-        let count = |sql: &str| -> Result<i64, String> { conn.query_row(sql, [year], |r| r.get(0)).map_err(|e| e.to_string()) };
-        let entries = count("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.year = ?1")?;
-        let has_case = count("SELECT count(*) FROM mk_case WHERE year = ?1")? > 0;
+        let count = |sql: &str| -> Result<i64, String> {
+            conn.query_row(sql, rusqlite::params![year, arch], |r| r.get(0)).map_err(|e| e.to_string())
+        };
+        let entries = count("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.year = ?1 AND (?2 IS NULL OR c.arch_id = ?2)")?;
+        let has_case = count("SELECT count(*) FROM mk_case WHERE year = ?1 AND (?2 IS NULL OR arch_id = ?2)")? > 0;
         let last: Option<i64> = conn
-            .query_row("SELECT max(c.year) FROM entry e JOIN mk_case c ON c.id = e.case_id", [], |r| r.get(0))
+            .query_row("SELECT max(c.year) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE (?1 IS NULL OR c.arch_id = ?1)", [arch], |r| r.get(0))
             .map_err(|e| e.to_string())?;
         let fresh = entries == 0;
         let mut sections = [0i64; 3];
         for (k, n) in sections.iter_mut().enumerate() {
-            *n = conn.query_row("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.year = ?1 AND e.section = ?2",
-                                rusqlite::params![year, k as i64 + 1], |r| r.get(0)).map_err(|e| e.to_string())?;
+            *n = conn.query_row("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.year = ?1 AND e.section = ?2 AND (?3 IS NULL OR c.arch_id = ?3)",
+                                rusqlite::params![year, k as i64 + 1, arch], |r| r.get(0)).map_err(|e| e.to_string())?;
         }
         // В приходе ещё нет ни одной записи — переходить не с чего: формы и так
         // с чистого листа, а набранную до года страницу стирать нельзя (e2e
@@ -872,14 +876,17 @@ fn case_open_year(app: State<App>, year: i64) -> Result<OpenedYear, String> {
         if last.is_none() {
             return Ok(OpenedYear { case: None, fresh, typo: false, sections });
         }
-        let before = count("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.year = ?1 - 1")?;
+        let before = count("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.year = ?1 - 1 AND (?2 IS NULL OR c.arch_id = ?2)")?;
         if fresh && !has_case && before == 0 {
             return Ok(OpenedYear { case: None, fresh, typo: true, sections });
         }
-        // Задача 16: смена года дело не заводит — оно появится при первой
-        // записи года (год + текущие реквизиты). Окну — текущие реквизиты с
-        // этим годом.
-        let reqs = genmetric_core::records::current_reqs(conn)?;
+        // Смена года дело года не заводит — оно появится при первой записи
+        // года внутри дела вкладки. Окну — реквизиты дела с этим годом.
+        let reqs = match arch.map(|a| genmetric_core::cases::by_id(conn, a)).transpose()?.flatten() {
+            Some(a) => Case { id: a.id, archive: a.archive, fond: a.fond, opis: a.opis, delo: a.delo, church: a.church,
+                              village: a.village, uyezd: a.uyezd, guberniya: a.guberniya, year: None, indexer: None },
+            None => genmetric_core::records::current_reqs(conn)?,
+        };
         Ok(OpenedYear { case: Some(Case { year: Some(year), ..reqs }), fresh, typo: false, sections })
     })
 }
@@ -921,10 +928,62 @@ fn case_delete(app: State<App>, year: i64) -> Result<bool, String> {
 
 /// Сохранение записи со всеми упомянутыми персонами — genmetric_core::records.
 #[tauri::command]
-fn entry_save(app: State<App>, entry: EntryInput, reqs: Option<Case>) -> Result<Saved, String> {
-    // Дело записи — год книги + реквизиты (задача 16): новая — текущие
-    // реквизиты прихода, правка — свои, `reqs` — «изменить» в записи.
-    with_conn_shared(&app, "Сохранение записи", |conn| genmetric_core::records::save_entry_window(conn, &entry, reqs.as_ref()))
+fn entry_save(app: State<App>, entry: EntryInput, arch: Option<i64>) -> Result<Saved, String> {
+    // Дело записи (схема 15): новая — дело вкладки (`arch`), правка — своё,
+    // `arch` у правки — «изменить» в записи.
+    with_conn_shared(&app, "Сохранение записи", |conn| genmetric_core::records::save_entry_window(conn, &entry, arch))
+}
+
+/// Дела прихода — вкладка «Дела» и список над формами (схема 15).
+#[tauri::command]
+fn arch_list(app: State<App>) -> Result<Vec<genmetric_core::cases::CaseRow>, String> {
+    with_conn(&app, "Дела прихода", genmetric_core::cases::list)
+}
+
+/// «Новое дело» и «Исправить». `merge` — ответ «Объединить» на «такое дело
+/// уже есть»: перед объединением — копия прихода.
+#[tauri::command]
+fn arch_save(app: State<App>, case: genmetric_core::cases::ArchCase, merge: Option<bool>) -> Result<genmetric_core::cases::Saved, String> {
+    let db_path = app.db_path.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let merge = merge.unwrap_or(false);
+    with_conn_shared(&app, "Сохранение дела", |conn| {
+        if merge {
+            genmetric_core::db::backup_marked(conn, std::path::Path::new(&db_path), genmetric_core::db::CASES_MARK)
+                .map_err(|e| format!("копия прихода не сделана, дела не объединены: {e}"))?;
+        }
+        conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
+        match genmetric_core::cases::save(conn, &case, merge) {
+            Ok(saved) => { conn.execute_batch("COMMIT").map_err(|e| e.to_string())?; Ok(saved) }
+            Err(e) => { let _ = conn.execute_batch("ROLLBACK"); Err(e) }
+        }
+    })
+}
+
+/// «Удалить» дело без записей.
+#[tauri::command]
+fn arch_delete(app: State<App>, id: i64) -> Result<bool, String> {
+    with_conn_shared(&app, "Удаление дела", |conn| genmetric_core::cases::delete(conn, id))
+}
+
+/// Дело вкладки по умолчанию (спека п. 13): дело последней записи раздела,
+/// нет — последнее созданное.
+#[tauri::command]
+fn arch_default(app: State<App>, section: i64) -> Result<Option<i64>, String> {
+    with_conn(&app, "Дело вкладки", |conn| genmetric_core::cases::default_for_section(conn, section))
+}
+
+/// Дело записи на правке.
+#[tauri::command]
+fn entry_arch(app: State<App>, id: i64) -> Result<Option<i64>, String> {
+    with_conn(&app, "Дело записи", |conn| {
+        let case_id: Option<i64> = conn
+            .query_row(&statement("entry_place_in_book")?, rusqlite::named_params! { ":id": id }, |r| r.get(0))
+            .optional().map_err(|e| e.to_string())?;
+        match case_id {
+            Some(c) => genmetric_core::cases::of_year_case(conn, c),
+            None => Ok(None),
+        }
+    })
 }
 
 /// Текущие реквизиты прихода — экран «Дело» (задача 16).
@@ -2130,7 +2189,7 @@ fn last_clergy(app: State<App>, section: i64) -> Result<Vec<ClergyMention>, Stri
 }
 
 #[tauri::command]
-fn entry_list(app: State<App>, section: i64, year: Option<i64>, last: Option<bool>)
+fn entry_list(app: State<App>, section: i64, year: Option<i64>, last: Option<bool>, arch: Option<i64>)
     -> Result<Vec<EntryBrief>, String>
 {
     // year — год книги: список «Набрано» показывает его записи; last — одна
@@ -2139,7 +2198,7 @@ fn entry_list(app: State<App>, section: i64, year: Option<i64>, last: Option<boo
         let mut stmt = conn.prepare(&statement("entry_list")?).map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map(rusqlite::named_params! {
-                ":section": section, ":year": year, ":last": last.unwrap_or(false) as i64,
+                ":section": section, ":year": year, ":last": last.unwrap_or(false) as i64, ":arch": arch,
             }, |r| {
                 Ok(EntryBrief {
                     id: r.get(0)?, page: r.get(1)?, no_male: r.get(2)?, no_female: r.get(3)?,
@@ -3202,6 +3261,11 @@ fn main() {
             review_count,
             review_done,
             entry_save,
+            arch_list,
+            arch_save,
+            arch_delete,
+            arch_default,
+            entry_arch,
             case_reqs_get,
             case_reqs_save,
             case_list,

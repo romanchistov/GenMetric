@@ -108,9 +108,9 @@ UPDATE mk_case SET year = NULL WHERE id = :id;
 -- Новый год книги — новое дело копией того, с которым работали: приход тот
 -- же, а фонд, опись и дело человек поправит (программа напомнит полосой).
 INSERT INTO mk_case (archive, fond, opis, delo, church, village, uyezd, guberniya,
-                     year, parish_key, indexer, updated_at)
+                     year, parish_key, indexer, arch_id, updated_at)
 SELECT archive, fond, opis, delo, church, village, uyezd, guberniya,
-       :year, parish_key, indexer, datetime('now')
+       :year, parish_key, indexer, arch_id, datetime('now')
   FROM mk_case
  ORDER BY (id = (SELECT e.case_id FROM entry e ORDER BY e.id DESC LIMIT 1)) DESC, updated_at DESC, id DESC
  LIMIT 1;
@@ -182,6 +182,10 @@ SELECT c.id FROM mk_case c
 SELECT c.id,
        (SELECT k.id FROM mk_case k
          WHERE k.year = c.year
+           -- Одного архивного дела (схема 15). Дело года без дела (импорт,
+           -- слияние, до перехода) сливается с любым — оставляется то, у
+           -- которого дело есть.
+           AND (k.arch_id IS c.arch_id OR k.arch_id IS NULL OR c.arch_id IS NULL)
            AND coalesce(trim(k.archive), '') = coalesce(trim(c.archive), '')
            AND coalesce(trim(k.fond), '') = coalesce(trim(c.fond), '')
            AND coalesce(trim(k.opis), '') = coalesce(trim(c.opis), '')
@@ -190,7 +194,7 @@ SELECT c.id,
            AND coalesce(trim(k.village), '') = coalesce(trim(c.village), '')
            AND coalesce(trim(k.uyezd), '') = coalesce(trim(c.uyezd), '')
            AND coalesce(trim(k.guberniya), '') = coalesce(trim(c.guberniya), '')
-         ORDER BY (SELECT count(*) FROM entry e WHERE e.case_id = k.id) DESC, k.id
+         ORDER BY k.arch_id IS NULL, (SELECT count(*) FROM entry e WHERE e.case_id = k.id) DESC, k.id
          LIMIT 1) AS keep
   FROM mk_case c WHERE c.year IS NOT NULL;
 
@@ -273,6 +277,137 @@ UPDATE mk_case
    SET archive = :archive, fond = :fond, opis = :opis, delo = :delo, church = :church,
        village = :village, uyezd = :uyezd, guberniya = :guberniya, updated_at = datetime('now')
  WHERE id = :id;
+
+-- ============================================================================
+--  Архивные дела (схема 15, спека 2026-12-01-dela-arhivnye, Роман 01.12.2026):
+--  дело — архивное дело, год и раздел — у записи. Записи одного года лежат в
+--  «деле года» (mk_case) этого дела; реквизиты дела копируются во все его
+--  дела года. Логика — src-tauri/core/src/cases.rs.
+-- ============================================================================
+
+-- @arch_orphans
+-- Дела года без архивного дела: старая база (переход), импорт, слияние.
+SELECT c.id, c.year, c.archive, c.fond, c.opis, c.delo, c.church, c.village, c.uyezd, c.guberniya
+  FROM mk_case c
+ WHERE c.arch_id IS NULL OR NOT EXISTS (SELECT 1 FROM arch_case a WHERE a.id = c.arch_id)
+ ORDER BY c.year IS NULL, c.year, c.id;
+
+-- @arch_find_reqs
+-- Архивное дело с этими реквизитами — только при непустом номере дела (дела
+-- без номера не склеиваются: шифр неизвестен). Пустое = пустое, без пробелов
+-- по краям. :skip — кроме этого дела (проверка «такое дело уже есть»).
+SELECT a.id FROM arch_case a
+ WHERE :delo <> '' AND a.id <> :skip
+   AND coalesce(trim(a.archive), '') = :archive AND coalesce(trim(a.fond), '') = :fond AND coalesce(trim(a.opis), '') = :opis
+   AND coalesce(trim(a.delo), '') = :delo AND coalesce(trim(a.church), '') = :church AND coalesce(trim(a.village), '') = :village
+   AND coalesce(trim(a.uyezd), '') = :uyezd AND coalesce(trim(a.guberniya), '') = :guberniya
+ ORDER BY a.id LIMIT 1;
+
+-- @arch_insert
+INSERT INTO arch_case (archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, updated_at)
+VALUES (:archive, :fond, :opis, :delo, :church, :village, :uyezd, :guberniya, :title, :title_manual, datetime('now'));
+
+-- @arch_update
+-- «Исправить»: реквизиты и название. Пустое название — снова считает программа.
+UPDATE arch_case
+   SET archive = :archive, fond = :fond, opis = :opis, delo = :delo, church = :church, village = :village,
+       uyezd = :uyezd, guberniya = :guberniya, title = :title, title_manual = :title_manual,
+       updated_at = datetime('now')
+ WHERE id = :id;
+
+-- @arch_spread
+-- Реквизиты дела — во все его дела года (их читают выгрузка, поиск, слияние).
+UPDATE mk_case
+   SET archive = (SELECT a.archive FROM arch_case a WHERE a.id = :id),
+       fond = (SELECT a.fond FROM arch_case a WHERE a.id = :id),
+       opis = (SELECT a.opis FROM arch_case a WHERE a.id = :id),
+       delo = (SELECT a.delo FROM arch_case a WHERE a.id = :id),
+       church = (SELECT a.church FROM arch_case a WHERE a.id = :id),
+       village = (SELECT a.village FROM arch_case a WHERE a.id = :id),
+       uyezd = (SELECT a.uyezd FROM arch_case a WHERE a.id = :id),
+       guberniya = (SELECT a.guberniya FROM arch_case a WHERE a.id = :id),
+       updated_at = datetime('now')
+ WHERE arch_id = :id;
+
+-- @arch_set_case
+UPDATE mk_case SET arch_id = :arch WHERE id = :id;
+
+-- @arch_by_id
+SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual
+  FROM arch_case WHERE id = :id;
+
+-- @arch_all
+SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual
+  FROM arch_case ORDER BY id;
+
+-- @arch_counts
+-- Записей по годам книги и разделам у каждого дела — для списка «Дела» и
+-- названия. Год — год дела года (книги), как в «Делах прихода».
+SELECT c.arch_id, c.year, e.section, count(*)
+  FROM entry e JOIN mk_case c ON c.id = e.case_id
+ WHERE c.arch_id IS NOT NULL
+ GROUP BY c.arch_id, c.year, e.section
+ ORDER BY c.arch_id, c.year IS NULL, c.year, e.section;
+
+-- @arch_set_title
+UPDATE arch_case SET title = :title WHERE id = :id AND coalesce(title_manual, 0) = 0;
+
+-- @arch_year_case
+-- Дело года внутри дела: записи года :year (NULL — без года) ложатся сюда.
+-- Их несколько (импорт) — с бо́льшим числом записей.
+SELECT c.id FROM mk_case c
+ WHERE c.arch_id = :arch AND c.year IS :year
+ ORDER BY (SELECT count(*) FROM entry e WHERE e.case_id = c.id) DESC, c.id
+ LIMIT 1;
+
+-- @arch_latest_case
+-- Запись без года — в дело года последнего года дела.
+SELECT id FROM mk_case WHERE arch_id = :arch ORDER BY year IS NULL, year DESC, id DESC LIMIT 1;
+
+-- @arch_new_year_case
+-- Новое дело года внутри дела: реквизиты дела, ключ прихода и индексатор —
+-- общие (последнего дела года прихода).
+INSERT INTO mk_case (archive, fond, opis, delo, church, village, uyezd, guberniya, year,
+                     parish_key, indexer, arch_id, updated_at)
+SELECT a.archive, a.fond, a.opis, a.delo, a.church, a.village, a.uyezd, a.guberniya, :year,
+       :parish_key, (SELECT indexer FROM mk_case WHERE coalesce(trim(indexer), '') <> '' ORDER BY updated_at DESC, id DESC LIMIT 1),
+       a.id, datetime('now')
+  FROM arch_case a WHERE a.id = :arch;
+
+-- @arch_of_case
+SELECT arch_id FROM mk_case WHERE id = :id;
+
+-- @arch_entries
+SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.arch_id = :id;
+
+-- @arch_drop_years
+-- Пустые дела года удаляемого дела (их причт уходит каскадом).
+DELETE FROM mk_case
+ WHERE arch_id = :id AND NOT EXISTS (SELECT 1 FROM entry e WHERE e.case_id = mk_case.id);
+
+-- @arch_drop
+DELETE FROM arch_case WHERE id = :id;
+
+-- @arch_move
+-- Объединение дел: дела года :id переходят к :keep.
+UPDATE mk_case SET arch_id = :keep WHERE arch_id = :id;
+
+-- @arch_last_of_section
+-- Дело последней записи раздела — дело вкладки по умолчанию.
+SELECT c.arch_id FROM entry e JOIN mk_case c ON c.id = e.case_id
+ WHERE e.section = :section AND c.arch_id IS NOT NULL
+ ORDER BY e.id DESC LIMIT 1;
+
+-- @arch_last_created
+SELECT id FROM arch_case ORDER BY created_at DESC, id DESC LIMIT 1;
+
+-- @arch_entries_total
+-- Есть ли записи в приходе — копия перед переходом нужна только тогда.
+SELECT count(*) FROM entry;
+
+-- @arch_common_key
+-- Ключ прихода для частот подсказок — общий для всех дел года.
+SELECT parish_key FROM mk_case WHERE coalesce(parish_key, '') <> '' ORDER BY id LIMIT 1;
 
 -- @entry_insert
 INSERT INTO entry (case_id, section, page, no_male, no_female,
@@ -553,6 +688,13 @@ SELECT id, village, coalesce(church, ''), coalesce(uyezd, ''), coalesce(guberniy
 
 -- @place_merge_case_set
 UPDATE mk_case SET village = :village, parish_key = :parish_key WHERE id = :id;
+
+-- @place_merge_arch_villages
+-- Сёла архивных дел (схема 15) — их тоже переводит объединение пунктов.
+SELECT id, village FROM arch_case WHERE trim(coalesce(village, '')) <> '';
+
+-- @place_merge_arch_set
+UPDATE arch_case SET village = :village, updated_at = datetime('now') WHERE id = :id;
 
 -- @place_merge_scope_merge
 -- Частоты подсказок «по приходу» привязаны к ключу прихода, в котором есть
@@ -957,6 +1099,8 @@ SELECT e.id, e.page, e.no_male, e.no_female,
  -- раздела любого года, для «продолжить с места».
  WHERE e.section = :section
    AND (:last = 1 OR coalesce(e.rite_year, e.event_year) IS :year)
+   -- Записи дела вкладки (схема 15); :arch пуст — всего прихода.
+   AND (:arch IS NULL OR e.case_id IN (SELECT c.id FROM mk_case c WHERE c.arch_id = :arch))
  ORDER BY e.id DESC
  LIMIT CASE WHEN :last = 1 THEN 1 ELSE -1 END;
 

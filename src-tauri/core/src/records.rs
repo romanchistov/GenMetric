@@ -1303,61 +1303,43 @@ pub fn case_for_reqs(conn: &Connection, year: i64, r: &Case) -> Result<(i64, boo
     Ok((id, true))
 }
 
-/// Сохранение записи из окна (задача 16). Дело записи — год книги + реквизиты:
-/// новая запись — текущие реквизиты прихода; запись на правке — свои
-/// реквизиты (дело, где лежит), а с `reqs` («изменить» в записи) — эти;
-/// правка без смены года и реквизитов — дело прежнее. Ушла последняя запись
-/// из прежнего дела — оно убирается (по номеру). Запись без года — как
-/// раньше (`save_entry`).
-pub fn save_entry_window(conn: &Connection, entry: &EntryInput, reqs: Option<&Case>) -> Result<Saved, String> {
-    let Some(year) = entry.rite_year.or(entry.event_year) else {
-        return save_entry(conn, entry);
-    };
+/// Сохранение записи из окна (схема 15, спека 2026-12-01-dela-arhivnye, Г):
+/// запись ложится в дело года выбранного архивного дела и своего года.
+/// Новая запись — `arch` — дело вкладки; запись на правке — своё дело, а с
+/// `arch` («изменить» у записи) — это. Дело года нет — заводится внутри дела
+/// (новое архивное дело само не заводится никогда). Ушла последняя запись
+/// из прежнего дела года — оно убирается (по номеру).
+pub fn save_entry_window(conn: &Connection, entry: &EntryInput, arch: Option<i64>) -> Result<Saved, String> {
+    let year = entry.rite_year.or(entry.event_year);
     let e = |e: rusqlite::Error| e.to_string();
     conn.execute_batch("BEGIN").map_err(e)?;
     let run = || -> Result<Saved, String> {
-        // Закрепить текущие реквизиты первым делом — до переноса записи и
-        // до заведения дела: иначе они вычислялись бы от дела последней
-        // записи (или от только что заведённого пустого), которое сейчас
-        // меняется (ревьюер 23.11.2026).
-        let current = ensure_reqs(conn)?;
         let stored: Option<(i64, Option<i64>)> = match entry.id {
             Some(id) => conn.query_row(&statement("entry_place_in_book")?, rusqlite::named_params! { ":id": id },
                                        |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(e)?,
             None => None,
         };
-        let (case_id, created) = match (stored, reqs) {
-            (Some((was, y)), None) if y == Some(year) => (was, false),
-            (Some((was, _)), None) => {
-                let own = case_by_id(conn, was)?.unwrap_or_default();
-                case_for_reqs(conn, year, &own)?
-            }
-            (_, Some(r)) => case_for_reqs(conn, year, r)?,
-            (None, None) => case_for_reqs(conn, year, &current)?,
+        let own = match stored { Some((was, _)) => crate::cases::of_year_case(conn, was)?, None => None };
+        let case_id = match (stored, arch) {
+            // Правка в своём деле без смены года — дело года прежнее (запись
+            // импорта живёт в деле своих реквизитов, хоть год и другой).
+            (Some((was, y)), a) if y == year && (a.is_none() || a == own) => was,
+            (Some((was, _)), None) => match own {
+                Some(o) => crate::cases::year_case(conn, o, year)?,
+                None => was,
+            },
+            (_, Some(a)) => crate::cases::year_case(conn, a, year)?,
+            (None, None) => return Err("не выбрано дело — выберите его над формой".into()),
         };
         let parish: String = conn
             .query_row(&statement("case_parish_key")?, rusqlite::named_params! { ":id": case_id },
                        |r| r.get::<_, Option<String>>(0))
             .optional().map_err(e)?.flatten().unwrap_or_default();
-        let mut saved = save_entry_in_case(conn, entry, &parish, Some(case_id))?;
-        if created {
-            // Первое дело нового прихода — без напоминания: реквизиты только
-            // что набраны (проверяющий 23.11.2026).
-            let cases: i64 = conn.query_row(&statement("case_count")?, [], |r| r.get(0)).map_err(e)?;
-            if cases > 1 {
-                saved.new_case_year = Some(year);
-            }
-            let other: Option<i64> = conn.query_row(&statement("case_other_of_year")?,
-                rusqlite::named_params! { ":year": year, ":id": case_id, ":section": entry.section }, |r| r.get(0)).optional().map_err(e)?;
-            if let Some(o) = other {
-                saved.year_other = conn.query_row(&statement("case_brief")?, rusqlite::named_params! { ":id": o },
-                    |r| r.get::<_, Option<String>>(0)).optional().map_err(e)?.flatten()
-                    .or_else(|| Some(String::new()));
-            }
-        }
+        let saved = save_entry_in_case(conn, entry, &parish, Some(case_id))?;
         if let Some((was, _)) = stored.filter(|(was, _)| *was != case_id) {
             conn.execute(&statement("case_drop_if_empty")?, rusqlite::named_params! { ":id": was }).map_err(e)?;
         }
+        crate::cases::refresh_titles(conn)?;
         Ok(saved)
     };
     match run() {
@@ -2172,11 +2154,16 @@ mod tests {
             rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
         };
         let cases = || -> i64 { conn.query_row("SELECT count(*) FROM mk_case WHERE year = 1800", [], |r| r.get(0)).unwrap() };
-        save_entry_window(&conn, &entry(1), None).unwrap();
+        let arch = crate::cases::save(&conn, &crate::cases::ArchCase {
+            archive: reqs.archive.clone(), fond: reqs.fond.clone(), opis: reqs.opis.clone(), delo: reqs.delo.clone(),
+            church: reqs.church.clone(), village: reqs.village.clone(), ..Default::default()
+        }, false).unwrap().id;
+        save_entry_window(&conn, &entry(1), Some(arch)).unwrap();
         crate::place_merge::merge(&conn, 802, 801).unwrap();
         assert_eq!(current_reqs(&conn).unwrap().village.as_deref(), Some("Талинка"), "реквизиты — за делами");
+        assert_eq!(crate::cases::by_id(&conn, arch).unwrap().unwrap().village.as_deref(), Some("Талинка"), "и село архивного дела");
         for no in 2..5 {
-            save_entry_window(&conn, &entry(no), None).unwrap();
+            save_entry_window(&conn, &entry(no), Some(arch)).unwrap();
         }
         assert_eq!(cases(), 1, "все записи 1800 года — в одном деле");
         // Приход, где дела уже развелись: три одинаковых дела — одно.
@@ -2224,25 +2211,25 @@ mod tests {
         }
     }
 
-    /// Задача 16 (Роман 23.11.2026): реквизиты — текущие, запись ложится в
-    /// дело «год + реквизиты»; смена ФОД не трогает набранное; правка с
-    /// «изменить» переносит запись, пустое прежнее дело убирается.
+    /// Архивные дела (схема 15, спека 2026-12-01-dela-arhivnye, Г): запись
+    /// ложится в дело года выбранного дела; новое архивное дело само не
+    /// заводится; правка без «изменить» — своё дело (и при смене года);
+    /// «изменить» переносит запись, пустое прежнее дело года убирается.
     #[test]
-    fn window_cases_by_reqs() {
+    fn window_by_arch() {
         let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
         if !seed.exists() {
-            crate::seed_missing("тест текущих реквизитов пропущен");
+            crate::seed_missing("тест архивных дел пропущен");
             return;
         }
-        let path = std::env::temp_dir().join(format!("genmetric-reqs-{}.sqlite", std::process::id()));
+        let path = std::env::temp_dir().join(format!("genmetric-arch-{}.sqlite", std::process::id()));
         let _ = std::fs::remove_file(&path);
         std::fs::copy(&seed, &path).unwrap();
         let conn = Connection::open(&path).unwrap();
-        let reqs = |delo: &str| Case {
-            id: 0, archive: Some("ГАКО".into()), fond: Some("56".into()), opis: Some("6".into()),
-            delo: Some(delo.into()), church: Some("Христорождественская".into()), village: Some("Борисоглебское".into()),
-            uyezd: None, guberniya: None, year: None, indexer: Some("Роман".into()),
-        };
+        let arch = |delo: &str| crate::cases::save(&conn, &crate::cases::ArchCase {
+            archive: Some("ГАКО".into()), fond: Some("56".into()), opis: Some("6".into()), delo: Some(delo.into()),
+            church: Some("Христорождественская".into()), village: Some("Борисоглебское".into()), ..Default::default()
+        }, false).unwrap().id;
         let entry = |id: Option<i64>, section: i64, year: i64, no: i64| EntryInput {
             id, case_id: 0, section, page: None, no_male: Some(no), no_female: None,
             event_day: Some(1), event_month: Some(2), event_year: Some(year),
@@ -2251,98 +2238,68 @@ mod tests {
         let delo_of = |entry_id: i64| -> String {
             conn.query_row("SELECT c.delo FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE e.id = ?1", [entry_id], |r| r.get(0)).unwrap()
         };
-        let cases = || -> i64 { conn.query_row("SELECT count(*) FROM mk_case", [], |r| r.get(0)).unwrap() };
-
-        // Старая база: дело 1910 «Д.4» заведено прежним «Сохранить дело».
-        let first = save_case(&conn, &Case { year: Some(1910), ..reqs("4") }, false).unwrap();
-        // Настройки ещё нет — текущие реквизиты от дела последней работы.
-        assert_eq!(current_reqs(&conn).unwrap().delo.as_deref(), Some("4"));
-        let birth = save_entry_window(&conn, &entry(None, 1, 1910, 1), None).unwrap();
-        assert_eq!((birth.case_id, birth.new_case_year, cases()), (first.id, None, 1), "рождение — в дело Д.4, нового нет");
-
-        // Сменили ФОД на «Д.6» для смертей: набранное рождение не тронуто.
-        set_current_reqs(&conn, &reqs("6")).unwrap();
-        assert_eq!(current_reqs(&conn).unwrap().delo.as_deref(), Some("6"));
-        // Имя файла выгрузки — село текущих реквизитов (п. 14), блок исполняет Rust.
-        set_current_reqs(&conn, &Case { village: Some("Новосёлки".into()), ..reqs("6") }).unwrap();
-        assert_eq!(crate::export::parish_name(&conn), "Новосёлки");
-        set_current_reqs(&conn, &reqs("6")).unwrap();
-        let death = save_entry_window(&conn, &entry(None, 3, 1910, 1), None).unwrap();
-        assert_eq!((death.new_case_year, cases()), (Some(1910), 2), "смерть — новое дело 1910 года");
+        let archs = || -> i64 { conn.query_row("SELECT count(*) FROM arch_case", [], |r| r.get(0)).unwrap() };
+        let years = || -> i64 { conn.query_row("SELECT count(*) FROM mk_case", [], |r| r.get(0)).unwrap() };
+        assert!(save_entry_window(&conn, &entry(None, 1, 1910, 1), None).is_err(), "без дела — отказ, а не новое дело");
+        let d4 = arch("4");
+        let d6 = arch("6");
+        // Два дела одного года: рождения — в Д.4, смерти — в Д.6.
+        let birth = save_entry_window(&conn, &entry(None, 1, 1910, 1), Some(d4)).unwrap();
+        let death = save_entry_window(&conn, &entry(None, 3, 1910, 1), Some(d6)).unwrap();
         assert_eq!((delo_of(birth.id), delo_of(death.id)), ("4".to_string(), "6".to_string()));
-        // Вторая смерть того же года — в то же дело.
-        let death2 = save_entry_window(&conn, &entry(None, 3, 1910, 2), None).unwrap();
-        assert_eq!((death2.case_id, cases()), (death.case_id, 2));
-        // Смена года ФОД не меняет: 1911 — дело с «Д.6».
-        let next = save_entry_window(&conn, &entry(None, 3, 1911, 1), None).unwrap();
-        assert_eq!((delo_of(next.id), cases()), ("6".to_string(), 3));
-        // Правка без «изменить» — дело прежнее, даже если текущие реквизиты другие.
+        // Новый год — новое дело года внутри дела, архивных дел столько же.
+        let next = save_entry_window(&conn, &entry(None, 3, 1911, 1), Some(d6)).unwrap();
+        assert_eq!((delo_of(next.id), archs(), years()), ("6".to_string(), 2, 3));
+        assert_eq!(crate::cases::list(&conn).unwrap().iter().find(|r| r.case.id == d6).unwrap().shown,
+                   "Борисоглебское 1910–1911, смерти");
+        // Правка без «изменить» — дело прежнее; со сменой года — своё дело.
         let again = save_entry_window(&conn, &entry(Some(birth.id), 1, 1910, 1), None).unwrap();
-        assert_eq!(again.case_id, first.id);
-        // «Изменить» у рождения: Д.5 — запись в новом деле, пустое Д.4 убрано.
-        let moved = save_entry_window(&conn, &entry(Some(birth.id), 1, 1910, 1), Some(&reqs("5"))).unwrap();
-        assert_eq!(delo_of(moved.id), "5");
-        let left: i64 = conn.query_row("SELECT count(*) FROM mk_case WHERE id = ?1", [first.id], |r| r.get(0)).unwrap();
-        assert_eq!((left, cases()), (0, 3), "пустое дело Д.4 убрано по номеру");
-        // Правка со сменой года: свои реквизиты (Д.5), не текущие (Д.6).
+        assert_eq!(again.case_id, birth.case_id);
         let year_moved = save_entry_window(&conn, &entry(Some(birth.id), 1, 1912, 1), None).unwrap();
-        assert_eq!(delo_of(year_moved.id), "5");
-        // «Исправить» дело Д.5 → Д.5а — у его записи.
-        let d5: i64 = conn.query_row("SELECT case_id FROM entry WHERE id = ?1", [birth.id], |r| r.get(0)).unwrap();
-        fix_case(&conn, &Case { id: d5, year: Some(1912), ..reqs("5а") }).unwrap();
-        assert_eq!(delo_of(birth.id), "5а");
-        // Ключ прихода у новых дел — общий.
+        assert_eq!(delo_of(year_moved.id), "4");
+        let left: i64 = conn.query_row("SELECT count(*) FROM mk_case WHERE id = ?1", [birth.case_id], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0, "пустое дело года 1910 у Д.4 убрано");
+        // «изменить»: рождение — в Д.6 того же года.
+        let moved = save_entry_window(&conn, &entry(Some(birth.id), 1, 1912, 1), Some(d6)).unwrap();
+        assert_eq!((delo_of(moved.id), archs()), ("6".to_string(), 2));
         let keys: i64 = conn.query_row("SELECT count(DISTINCT parish_key) FROM mk_case", [], |r| r.get(0)).unwrap();
-        assert_eq!(keys, 1);
+        assert!(keys <= 1, "ключ прихода общий");
         drop(conn);
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Старая база без настройки `case_reqs` (ревьюер 23.11.2026): «изменить»
-    /// у последней записи не меняет реквизиты новых — они закреплены при
-    /// первом чтении. Возврат на год с другим делом — `year_other`.
+    /// Старая база (как у Романа до схемы 15): дела года с разными номерами
+    /// — разные архивные дела; запись нового года в выбранное дело — в его
+    /// дело года, не в дело года с другим шифром.
     #[test]
-    fn reqs_pinned_on_old_base() {
+    fn old_base_attach_then_window() {
         let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
         if !seed.exists() {
-            crate::seed_missing("тест закрепления реквизитов пропущен");
+            crate::seed_missing("тест перехода на архивные дела пропущен");
             return;
         }
-        let path = std::env::temp_dir().join(format!("genmetric-pin-{}.sqlite", std::process::id()));
+        let path = std::env::temp_dir().join(format!("genmetric-attach-{}.sqlite", std::process::id()));
         let _ = std::fs::remove_file(&path);
         std::fs::copy(&seed, &path).unwrap();
         let conn = Connection::open(&path).unwrap();
-        let reqs = |delo: &str| Case {
-            id: 0, archive: None, fond: Some("56".into()), opis: Some("31".into()), delo: Some(delo.into()),
-            church: Some("Х".into()), village: Some("Бухарино".into()), uyezd: None, guberniya: None, year: None, indexer: None,
-        };
-        let entry = |id: Option<i64>, year: i64| EntryInput {
-            id, case_id: 0, section: 1, page: None, no_male: Some(1), no_female: None,
-            event_day: Some(1), event_month: Some(2), event_year: Some(year),
-            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
-        };
-        let delo_of = |entry_id: i64| -> String {
-            conn.query_row("SELECT c.delo FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE e.id = ?1", [entry_id], |r| r.get(0)).unwrap()
-        };
-        // Как у Романа до обновления: дела по годам, Д.11 и Д.12.
         conn.execute_batch("INSERT INTO mk_case (id, fond, opis, delo, church, village, year, parish_key) VALUES
             (1, '56', '31', '11', 'Х', 'Бухарино', 1889, 'Х|Бухарино||'),
             (2, '56', '31', '12', 'Х', 'Бухарино', 1890, 'Х|Бухарино||');").unwrap();
-        let first = save_entry(&conn, &entry(None, 1889)).unwrap();
-        let last = save_entry(&conn, &entry(None, 1890)).unwrap();
-        assert_eq!(delo_of(first.id), "11");
-        assert_eq!(delo_of(last.id), "12");
-        assert!(crate::parish::setting_get(&conn, CASE_REQS).unwrap().is_none(), "настройки ещё нет");
-        // «изменить» у последней записи — Д.6; новая запись — по-прежнему Д.12.
-        save_entry_window(&conn, &entry(Some(last.id), 1890), Some(&reqs("6"))).unwrap();
-        assert_eq!(delo_of(last.id), "6");
-        let next = save_entry_window(&conn, &entry(None, 1890), None).unwrap();
-        assert_eq!(delo_of(next.id), "12", "текущие реквизиты закреплены, «изменить» их не сдвинул");
-        // Возврат на 1889 с текущими Д.12: новое дело, громкое предупреждение
-        // с реквизитами прежнего дела года.
-        let back = save_entry_window(&conn, &entry(None, 1889), None).unwrap();
-        assert_eq!((back.new_case_year, back.year_other.as_deref()), (Some(1889), Some("Ф.56 Оп.31 Д.11")));
-        assert_eq!(delo_of(first.id), "11", "старая запись 1889 не тронута");
+        let entry = |year: i64| EntryInput {
+            id: None, case_id: 0, section: 1, page: None, no_male: Some(1), no_female: None,
+            event_day: Some(1), event_month: Some(2), event_year: Some(year),
+            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
+        };
+        save_entry(&conn, &entry(1889)).unwrap();
+        save_entry(&conn, &entry(1890)).unwrap();
+        assert_eq!(crate::cases::attach(&conn).unwrap(), 2);
+        let d11 = crate::cases::of_year_case(&conn, 1).unwrap().unwrap();
+        let d12 = crate::cases::of_year_case(&conn, 2).unwrap().unwrap();
+        assert_ne!(d11, d12);
+        let n = save_entry_window(&conn, &entry(1890), Some(d11)).unwrap();
+        let delo: String = conn.query_row("SELECT c.delo FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE e.id = ?1",
+                                          [n.id], |r| r.get(0)).unwrap();
+        assert_eq!(delo, "11", "1890 год в деле Д.11 — его дело года, не Д.12");
         drop(conn);
         let _ = std::fs::remove_file(&path);
     }

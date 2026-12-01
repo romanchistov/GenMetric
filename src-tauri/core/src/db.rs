@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension};
 
 /// Версия схемы, которую понимает эта сборка.
-pub const SCHEMA_VERSION: i64 = 14;
+pub const SCHEMA_VERSION: i64 = 15;
 
 /// Признак копии перед обновлением в имени файла.
 pub const BACKUP_MARK: &str = "-до-обновления-";
@@ -26,6 +26,8 @@ pub const REPLACE_MARK: &str = "-до-замены-в-записях-";
 pub const TAKE_MARK: &str = "-до-правок-помощника-";
 /// Копия перед дописыванием фамилии матери набранным младенцам (п. 58).
 pub const MOTHER_SURNAME_MARK: &str = "-до-фамилий-младенцев-";
+/// Копия перед переходом на архивные дела (схема 15) и перед объединением дел.
+pub const CASES_MARK: &str = "-до-дел-";
 /// Сколько копий одной метки остаётся рядом с файлом (п. 123, 04.11.2026):
 /// копии перед объединением и очисткой копились без уборки.
 pub const KEEP_COPIES: usize = 5;
@@ -34,7 +36,7 @@ pub const KEEP_COPIES: usize = 5;
 pub fn is_backup(name: &str) -> bool {
     name.contains(BACKUP_MARK) || name.contains(MERGE_MARK) || name.contains(CLEANUP_MARK) || name.contains(WIVES_MARK)
         || name.contains(JOIN_MARK) || name.contains(REPLACE_MARK) || name.contains(TAKE_MARK)
-        || name.contains(MOTHER_SURNAME_MARK)
+        || name.contains(MOTHER_SURNAME_MARK) || name.contains(CASES_MARK)
 }
 
 /// Оставить `keep` последних копий файла `db_path` с меткой `mark` (по
@@ -298,6 +300,7 @@ mod prune_tests {
         assert!(is_backup("2-Жары-до-очистки-справочников-1.sqlite"));
         assert!(is_backup("2-Жары-до-фамилий-жён-1.sqlite"));
         assert!(is_backup("2-Жары-до-фамилий-младенцев-1.sqlite"), "ревьюер 30.11.2026");
+        assert!(is_backup("2-Жары-до-дел-1.sqlite"), "архивные дела 01.12.2026");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

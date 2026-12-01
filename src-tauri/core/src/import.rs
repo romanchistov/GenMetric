@@ -965,6 +965,8 @@ pub fn import_into(conn: &Connection, bytes: &[u8]) -> Result<ImportReport, Stri
     }
     conn.execute(&statement("case_drop_empty_after")?, rusqlite::named_params! { ":last": order.len() as i64 })
         .map_err(|e| e.to_string())?;
+    // Дела индексатора — архивными делами (схема 15, спека п. 30).
+    crate::cases::attach(conn)?;
 
     for (row, text) in import_places(conn, bytes)? {
         review("note", &text, "НП", row, None)?;

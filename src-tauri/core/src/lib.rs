@@ -8,6 +8,7 @@
 pub mod age;
 pub mod aliases;
 pub mod book_order;
+pub mod cases;
 pub mod cleanup;
 pub mod db;
 pub mod export;

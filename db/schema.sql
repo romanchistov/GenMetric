@@ -198,8 +198,29 @@ CREATE TABLE lookup_seed_removed (
 --  ДАННЫЕ ПОЛЬЗОВАТЕЛЯ
 -- ============================================================================
 
--- Дело: архив, фонд, опись, дело, приход, год. Вводится один раз и держится
--- неизменным, пока пользователь сам его не поменяет (требование 3.4).
+-- Дело — архивное дело (схема 15, спека 2026-12-01-dela-arhivnye; Роман
+-- 01.12.2026): шифр, приход, название и (сессия 2) папка сканов. Год и раздел
+-- — у записи; записи одного года лежат в «деле года» (mk_case) этого дела.
+CREATE TABLE arch_case (
+  id            INTEGER PRIMARY KEY,
+  archive       TEXT,
+  fond          TEXT,
+  opis          TEXT,
+  delo          TEXT,
+  church        TEXT,
+  village       TEXT,
+  uyezd         TEXT,
+  guberniya     TEXT,
+  title         TEXT,          -- название; пересчитывает программа, пока title_manual = 0
+  title_manual  INTEGER,       -- 1 — название поправлено руками
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at    TEXT
+);
+
+-- Дело года: часть архивного дела с записями одного года и своим причтом.
+-- Реквизиты — копия реквизитов дела (arch_id), их читают выгрузка, поиск и
+-- слияние. Человек его не видит и не выбирает (с 01.12.2026; прежде это и
+-- было «дело»).
 CREATE TABLE mk_case (
   id            INTEGER PRIMARY KEY,
   archive       TEXT,
@@ -215,7 +236,11 @@ CREATE TABLE mk_case (
   indexer       TEXT,          -- кто проводит индексацию
   note          TEXT,
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at    TEXT
+  updated_at    TEXT,
+  -- Архивное дело (схема 15). Без внешнего ключа и NOT NULL: колонку
+  -- добавляет обновление старой базы (add_missing_columns), заполняет
+  -- cases::attach при открытии прихода.
+  arch_id       INTEGER
 );
 CREATE INDEX ix_case_parish ON mk_case (parish_key);
 

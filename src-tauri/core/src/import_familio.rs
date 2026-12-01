@@ -1270,6 +1270,8 @@ pub fn import_into(conn: &Connection, files: &[(String, Vec<u8>)]) -> Result<Imp
     // пустые: убрать.
     conn.execute(&statement("case_drop_empty_after")?, rusqlite::named_params! { ":last": order.len() as i64 })
         .map_err(|e| e.to_string())?;
+    // Дела файла — архивными делами (схема 15, спека п. 30).
+    crate::cases::attach(conn)?;
 
     // Пункты листов location всех файлов.
     for (file, book) in &books {

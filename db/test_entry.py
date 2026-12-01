@@ -218,7 +218,7 @@ def main() -> int:
               [r[0] for r in db.execute("SELECT value FROM usage_stat WHERE kind='marriage_order'")] == ["Первым браком"])
 
         print("\n7. Список записей для возврата и правки")
-        rows = db.execute(sql["entry_list"], {"section": 1, "year": 1893, "last": 0}).fetchall()
+        rows = db.execute(sql["entry_list"], {"section": 1, "year": 1893, "last": 0, "arch": None}).fetchall()
         check("запись видна в списке", len(rows) == 1)
         check("в списке имя ребёнка", rows[0][8] == "Татьяна Никитична", rows[0][8])
         # Заказчик 15.09.2026: форма при запуске продолжает с места остановки —
@@ -435,12 +435,12 @@ def main() -> int:
         check("жених: лет и каким браком читаются", groom[15] == 22 and groom[16] == "Первым браком", str(groom[15:]))
         rel = next(m for m in ms if m[0] == "groom_relative")
         check("родственник: родство «отец» без имени", rel[17] == "отец" and rel[3] is None, str(rel))
-        rows = db.execute(sql["entry_list"], {"section": 2, "year": 1886, "last": 0}).fetchall()
+        rows = db.execute(sql["entry_list"], {"section": 2, "year": 1886, "last": 0, "arch": None}).fetchall()
         check("в списке браков одна запись", len(rows) == 1)
         check("в строке — жених и невеста", rows[0][11] == "Михаил Дмитриев" and rows[0][12] == "Евдокия Савельева",
               str(rows[0][11:]))
         check("список рождений браки не видит",
-              all(r[0] != mid for r in db.execute(sql["entry_list"], {"section": 1, "year": 1893, "last": 0})))
+              all(r[0] != mid for r in db.execute(sql["entry_list"], {"section": 1, "year": 1893, "last": 0, "arch": None})))
 
         print("\n9в0. Умерший младенец (Роман 28.09.2026)")
         for iof, uses in (("Татьяна Никитична", 1), ("Татьяна Иванова", 9)):
@@ -461,8 +461,8 @@ def main() -> int:
               db.execute(sql["birth_father"], {"iof": "Татьяна Иванова", "year": None, "place": None}).fetchone() is None)
         # С 02.10.2026 дело — на год: отец ищется по всему приходу (файлу).
         check("список «Набрано» — только записи года книги",
-              db.execute(sql["entry_list"], {"section": 1, "year": 1700, "last": 0}).fetchall() == []
-              and len(db.execute(sql["entry_list"], {"section": 1, "year": None, "last": 1}).fetchall()) == 1)
+              db.execute(sql["entry_list"], {"section": 1, "year": 1700, "last": 0, "arch": None}).fetchall() == []
+              and len(db.execute(sql["entry_list"], {"section": 1, "year": None, "last": 1, "arch": None}).fetchall()) == 1)
         plan = " ".join(r[3] for r in db.execute("EXPLAIN QUERY PLAN " + sql["person_suggest_infant"], q))
         check("подсказка умершего без коррелированного подзапроса (скорость)",
               "CORRELATED" not in plan, plan)
@@ -640,7 +640,7 @@ def main() -> int:
         check("умерший: месяцы и дни разобраны в свои колонки",
               one("SELECT age_months || '/' || age_days FROM person_mention "
                   "WHERE entry_id = ? AND role_code = 'deceased'", did)[0] == "1/15")
-        rows = db.execute(sql["entry_list"], {"section": 3, "year": 1886, "last": 0}).fetchall()
+        rows = db.execute(sql["entry_list"], {"section": 3, "year": 1886, "last": 0, "arch": None}).fetchall()
         check("в списке смертей одна запись, умерший в строке",
               len(rows) == 1 and rows[0][13] == "Анна Иванова", str(rows[0][11:]) if rows else "")
         check("номер девочки — в женской колонке", rows[0][3] == 7 and rows[0][2] is None)

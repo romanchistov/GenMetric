@@ -36,7 +36,7 @@ REPO = DB_DIR.parent
 # каждую сборку, поэтому проверять надо переход с предыдущей, а не с самой
 # первой. Слепки схем лежат в db/fixtures.
 FROM_VERSION = 6
-TO_VERSION = 14
+TO_VERSION = 15
 
 ok_count = 0
 fail_count = 0
@@ -367,6 +367,11 @@ def main() -> int:
         db = sqlite3.connect(user)
         one = lambda sql, *a: db.execute(sql, a).fetchone()[0]
         check(f"схема поднялась до версии {TO_VERSION}", one("SELECT max(version) FROM schema_version") == TO_VERSION)
+        # Схема 15 (01.12.2026): архивные дела. Таблица и колонка приходят
+        # обновлением; заполняет их cases::attach при открытии прихода.
+        check("схема 15: таблица архивных дел создана", one("SELECT count(*) FROM sqlite_master WHERE name = 'arch_case'") == 1)
+        check("схема 15: у дела года — колонка архивного дела",
+              any(r[1] == "arch_id" for r in db.execute("PRAGMA table_info(mk_case)")))
         check("память слияния приходов появилась (схема 13): таблица и колонка строки списка на сверку",
               one("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'merge_origin'") == 1
               and "origin_id" in [r[1] for r in db.execute("PRAGMA table_info(review_item)").fetchall()])

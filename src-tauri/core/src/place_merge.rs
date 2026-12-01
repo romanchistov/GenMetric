@@ -213,6 +213,20 @@ fn repoint(conn: &Connection, old_norm: &str, keep: &Card) -> Result<i64, String
         }
         moved += 1;
     }
+    // Архивные дела (схема 15) — тоже; названия, которые считает программа, — заново.
+    let arch: Vec<(i64, String)> = {
+        let mut st = conn.prepare(&statement("place_merge_arch_villages")?).map_err(s)?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(s)?;
+        rows.collect::<Result<_, _>>().map_err(s)?
+    };
+    for (id, village) in arch.iter().filter(|(_, v)| normalize(v) == old_norm) {
+        let _ = village;
+        conn.execute(&statement("place_merge_arch_set")?, rusqlite::named_params! { ":id": id, ":village": keep.name })
+            .map_err(s)?;
+    }
+    if !arch.is_empty() {
+        crate::cases::refresh_titles(conn)?;
+    }
     // Текущие реквизиты — за делами (п. 44).
     crate::records::reqs_rename_village(conn, old_norm, &keep.name)?;
     conn.execute(&statement("place_merge_drop")?, rusqlite::named_params! { ":old_norm": old_norm })

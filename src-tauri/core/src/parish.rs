@@ -307,6 +307,28 @@ pub fn open(dir: &Path, bundled: &Path, id: i64) -> Result<Opened, String> {
     })()
     .err()
     .map(|e| format!("Фамилия матери младенцам не дописана: {e}"));
+    // Архивные дела (схема 15, спека 2026-12-01-dela-arhivnye, Е): дела года
+    // без дела получают его; старая база с записями — сначала копия прихода.
+    let arch = (|| -> Result<(), String> {
+        if crate::cases::orphans(&conn)? == 0 {
+            return Ok(());
+        }
+        let entries: i64 = conn.query_row(&crate::statement("arch_entries_total")?, [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if entries > 0 {
+            crate::db::backup_marked(&conn, &path, crate::db::CASES_MARK).map_err(|e| e.to_string())?;
+        }
+        conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
+        match crate::cases::attach(&conn) {
+            Ok(_) => conn.execute_batch("COMMIT").map_err(|e| e.to_string()),
+            Err(e) => { let _ = conn.execute_batch("ROLLBACK"); Err(e) }
+        }
+    })()
+    .err()
+    .map(|e| format!("Дела не переведены на архивные: {e}"));
+    let mothers = match (mothers, arch) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (a, b) => a.or(b),
+    };
     let repaired = match (repaired, mothers) {
         (Some(a), Some(b)) => Some(format!("{a} {b}")),
         (a, b) => a.or(b),

@@ -1,0 +1,469 @@
+//! Архивные дела (схема 15, спека `spec/2026-12-01-dela-arhivnye.md`; Роман
+//! 01.12.2026: «100% согласен и это единственно правильный путь»).
+//!
+//! Дело — архивное дело: шифр, приход, название. Год и раздел — у записи;
+//! записи одного года лежат в «деле года» (`mk_case`) этого дела, его
+//! реквизиты — копия реквизитов дела. Новое дело заводит только человек
+//! («Новое дело»), импорт и слияние; переход старой базы и дела года без дела
+//! — `attach`.
+
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::statement;
+
+/// Реквизиты и название дела.
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+pub struct ArchCase {
+    pub id: i64,
+    pub archive: Option<String>,
+    pub fond: Option<String>,
+    pub opis: Option<String>,
+    pub delo: Option<String>,
+    pub church: Option<String>,
+    pub village: Option<String>,
+    pub uyezd: Option<String>,
+    pub guberniya: Option<String>,
+    /// Название; пустое при сохранении — считает программа.
+    pub title: Option<String>,
+    /// Название поправлено руками — программа его не пересчитывает.
+    #[serde(default)]
+    pub title_manual: bool,
+}
+
+/// Год дела в списке «Дела»: записей по разделам.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct YearCount {
+    pub year: Option<i64>,
+    pub births: i64,
+    pub marriages: i64,
+    pub deaths: i64,
+}
+
+/// Строка списка «Дела»: дело, название для показа (с номером дела при
+/// совпадении), годы.
+#[derive(Serialize, Clone, Debug)]
+pub struct CaseRow {
+    pub case: ArchCase,
+    pub shown: String,
+    pub years: Vec<YearCount>,
+    pub entries: i64,
+}
+
+fn t(v: &Option<String>) -> String {
+    v.as_deref().map(str::trim).unwrap_or("").to_string()
+}
+
+fn nz(v: &Option<String>) -> Option<String> {
+    v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string)
+}
+
+fn read(r: &rusqlite::Row) -> rusqlite::Result<ArchCase> {
+    Ok(ArchCase {
+        id: r.get(0)?, archive: r.get(1)?, fond: r.get(2)?, opis: r.get(3)?, delo: r.get(4)?,
+        church: r.get(5)?, village: r.get(6)?, uyezd: r.get(7)?, guberniya: r.get(8)?,
+        title: r.get(9)?, title_manual: r.get::<_, Option<i64>>(10)?.unwrap_or(0) != 0,
+    })
+}
+
+/// Дело по номеру.
+pub fn by_id(conn: &Connection, id: i64) -> Result<Option<ArchCase>, String> {
+    conn.query_row(&statement("arch_by_id")?, rusqlite::named_params! { ":id": id }, read)
+        .optional().map_err(|e| e.to_string())
+}
+
+/// Все дела прихода.
+pub fn all(conn: &Connection) -> Result<Vec<ArchCase>, String> {
+    let mut stmt = conn.prepare(&statement("arch_all")?).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], read).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+/// Годы и разделы записей каждого дела.
+fn counts(conn: &Connection) -> Result<std::collections::HashMap<i64, Vec<YearCount>>, String> {
+    let mut stmt = conn.prepare(&statement("arch_counts")?).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))
+        .map_err(|e| e.to_string())?;
+    let mut out: std::collections::HashMap<i64, Vec<YearCount>> = std::collections::HashMap::new();
+    for row in rows {
+        let (arch, year, section, n) = row.map_err(|e| e.to_string())?;
+        let years = out.entry(arch).or_default();
+        if years.last().map(|y| y.year) != Some(year) {
+            years.push(YearCount { year, ..Default::default() });
+        }
+        let y = years.last_mut().expect("год только что добавлен");
+        match section { 1 => y.births += n, 2 => y.marriages += n, _ => y.deaths += n }
+    }
+    Ok(out)
+}
+
+/// Годы одной строкой: «1858», «1799–1800», «1799, 1801–1803».
+pub fn years_text(years: &[i64]) -> String {
+    let mut ys: Vec<i64> = years.to_vec();
+    ys.sort_unstable();
+    ys.dedup();
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < ys.len() {
+        let mut j = i;
+        while j + 1 < ys.len() && ys[j + 1] == ys[j] + 1 {
+            j += 1;
+        }
+        parts.push(if j > i { format!("{}–{}", ys[i], ys[j]) } else { ys[i].to_string() });
+        i = j + 1;
+    }
+    parts.join(", ")
+}
+
+/// Шифр дела: «Ф.1049 Оп.5 Д.2369».
+pub fn cipher(c: &ArchCase) -> String {
+    [("Ф.", &c.fond), ("Оп.", &c.opis), ("Д.", &c.delo)].iter()
+        .filter_map(|(p, v)| nz(v).map(|v| format!("{p}{v}")))
+        .collect::<Vec<_>>().join(" ")
+}
+
+/// Название, которое составляет программа (спека, раздел В): место
+/// (село, без села — церковь), годы записей, разделы словами; записей нет —
+/// шифр; нет и шифра — «новое дело».
+pub fn auto_title(c: &ArchCase, years: &[YearCount]) -> String {
+    let place = nz(&c.village).or_else(|| nz(&c.church)).unwrap_or_else(|| "Дело".to_string());
+    let with_entries: Vec<&YearCount> = years.iter().filter(|y| y.births + y.marriages + y.deaths > 0).collect();
+    if with_entries.is_empty() {
+        let cipher = cipher(c);
+        return if cipher.is_empty() { format!("{place}, новое дело") } else { format!("{place}, {cipher}") };
+    }
+    let ys: Vec<i64> = with_entries.iter().filter_map(|y| y.year).collect();
+    let mut sections = Vec::new();
+    if with_entries.iter().any(|y| y.births > 0) { sections.push("рождения"); }
+    if with_entries.iter().any(|y| y.marriages > 0) { sections.push("браки"); }
+    if with_entries.iter().any(|y| y.deaths > 0) { sections.push("смерти"); }
+    let head = if ys.is_empty() { place } else { format!("{place} {}", years_text(&ys)) };
+    format!("{head}, {}", sections.join(", "))
+}
+
+/// Пересчитать названия дел, которые не правили руками.
+pub fn refresh_titles(conn: &Connection) -> Result<(), String> {
+    let counts = counts(conn)?;
+    let sql = statement("arch_set_title")?;
+    for c in all(conn)?.into_iter().filter(|c| !c.title_manual) {
+        let title = auto_title(&c, counts.get(&c.id).map(Vec::as_slice).unwrap_or(&[]));
+        if c.title.as_deref() != Some(title.as_str()) {
+            conn.execute(&sql, rusqlite::named_params! { ":id": c.id, ":title": title }).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// Список «Дела»: у одинаковых названий — номер дела в скобках (номера нет —
+/// номер дела в программе), чтобы их можно было различить.
+pub fn list(conn: &Connection) -> Result<Vec<CaseRow>, String> {
+    let counts = counts(conn)?;
+    let cases = all(conn)?;
+    let titles: Vec<String> = cases.iter().map(|c| {
+        nz(&c.title).unwrap_or_else(|| auto_title(c, counts.get(&c.id).map(Vec::as_slice).unwrap_or(&[])))
+    }).collect();
+    Ok(cases.into_iter().enumerate().map(|(i, c)| {
+        let same = titles.iter().filter(|x| **x == titles[i]).count() > 1;
+        let shown = if same {
+            format!("{} (д. {})", titles[i], nz(&c.delo).unwrap_or_else(|| c.id.to_string()))
+        } else {
+            titles[i].clone()
+        };
+        let years = counts.get(&c.id).cloned().unwrap_or_default();
+        let entries = years.iter().map(|y| y.births + y.marriages + y.deaths).sum();
+        CaseRow { case: c, shown, years, entries }
+    }).collect())
+}
+
+fn reqs_params(c: &ArchCase) -> [(&'static str, String); 8] {
+    [(":archive", t(&c.archive)), (":fond", t(&c.fond)), (":opis", t(&c.opis)), (":delo", t(&c.delo)),
+     (":church", t(&c.church)), (":village", t(&c.village)), (":uyezd", t(&c.uyezd)), (":guberniya", t(&c.guberniya))]
+}
+
+/// Другое дело с теми же реквизитами (номер дела не пуст), кроме `skip`.
+pub fn twin_of(conn: &Connection, c: &ArchCase, skip: i64) -> Result<Option<i64>, String> {
+    let p = reqs_params(c);
+    let mut params: Vec<(&str, &dyn rusqlite::ToSql)> = p.iter().map(|(k, v)| (*k, v as &dyn rusqlite::ToSql)).collect();
+    params.push((":skip", &skip));
+    conn.query_row(&statement("arch_find_reqs")?, params.as_slice(), |r| r.get(0))
+        .optional().map_err(|e| e.to_string())
+}
+
+fn insert(conn: &Connection, c: &ArchCase) -> Result<i64, String> {
+    let manual = nz(&c.title).is_some() && c.title_manual;
+    conn.execute(&statement("arch_insert")?, rusqlite::named_params! {
+        ":archive": nz(&c.archive), ":fond": nz(&c.fond), ":opis": nz(&c.opis), ":delo": nz(&c.delo),
+        ":church": nz(&c.church), ":village": nz(&c.village), ":uyezd": nz(&c.uyezd), ":guberniya": nz(&c.guberniya),
+        ":title": if manual { nz(&c.title) } else { None }, ":title_manual": manual as i64,
+    }).map_err(|e| e.to_string())?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Дела года без архивного дела получают его (спека, раздел Е, п. 26 и
+/// инвариант п. 33): дело с теми же реквизитами и непустым номером — есть,
+/// к нему; нет — новое. Дело года без номера — всегда отдельным делом: шифр
+/// неизвестен, склеивать нельзя (у Романа 13 таких лет). Возвращает число
+/// дел года, получивших дело. Без своей транзакции.
+pub fn attach(conn: &Connection) -> Result<usize, String> {
+    let mut stmt = conn.prepare(&statement("arch_orphans")?).map_err(|e| e.to_string())?;
+    let orphans: Vec<ArchCase> = stmt.query_map([], |r| Ok(ArchCase {
+        id: r.get(0)?, archive: r.get(2)?, fond: r.get(3)?, opis: r.get(4)?, delo: r.get(5)?,
+        church: r.get(6)?, village: r.get(7)?, uyezd: r.get(8)?, guberniya: r.get(9)?, ..Default::default()
+    })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    drop(stmt);
+    let set = statement("arch_set_case")?;
+    for row in &orphans {
+        let arch = match twin_of(conn, row, 0)? {
+            Some(a) => a,
+            None => insert(conn, &ArchCase { id: 0, title: None, title_manual: false, ..row.clone() })?,
+        };
+        conn.execute(&set, rusqlite::named_params! { ":arch": arch, ":id": row.id }).map_err(|e| e.to_string())?;
+    }
+    if !orphans.is_empty() {
+        refresh_titles(conn)?;
+    }
+    Ok(orphans.len())
+}
+
+/// Сколько дел года ждут архивного дела — переход нужен (и копия перед ним).
+pub fn orphans(conn: &Connection) -> Result<usize, String> {
+    let mut stmt = conn.prepare(&statement("arch_orphans")?).map_err(|e| e.to_string())?;
+    let n = stmt.query_map([], |_| Ok(())).map_err(|e| e.to_string())?.count();
+    Ok(n)
+}
+
+/// Итог «Создать» / «Исправить».
+#[derive(Serialize, Debug, Default)]
+pub struct Saved {
+    /// Номер дела (после объединения — того, с которым объединили).
+    pub id: i64,
+    /// Такое дело уже есть: номер и название — окно спросит «Объединить?»;
+    /// ничего не сохранено.
+    pub twin: Option<i64>,
+    pub twin_title: Option<String>,
+}
+
+/// «Новое дело» (id = 0) и «Исправить». Реквизиты — во все дела года дела.
+/// Реквизиты как у другого дела (номер не пуст) — без `merge` ничего не
+/// меняется и возвращается `twin`; с `merge` дела года переходят к тому делу,
+/// дела одного года сливаются (`merge_twin_cases`), это дело удаляется.
+/// Копию прихода перед объединением делает вызывающий. Без своей транзакции.
+pub fn save(conn: &Connection, c: &ArchCase, merge: bool) -> Result<Saved, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    if let Some(twin) = twin_of(conn, c, c.id)? {
+        if !merge || c.id == 0 {
+            let title = list(conn)?.into_iter().find(|r| r.case.id == twin).map(|r| r.shown);
+            return Ok(Saved { id: c.id, twin: Some(twin), twin_title: title });
+        }
+        conn.execute(&statement("arch_move")?, rusqlite::named_params! { ":id": c.id, ":keep": twin }).map_err(e)?;
+        conn.execute(&statement("arch_drop")?, rusqlite::named_params! { ":id": c.id }).map_err(e)?;
+        conn.execute(&statement("arch_spread")?, rusqlite::named_params! { ":id": twin }).map_err(e)?;
+        crate::records::merge_twin_cases(conn)?;
+        refresh_titles(conn)?;
+        return Ok(Saved { id: twin, ..Default::default() });
+    }
+    let manual = c.title_manual && nz(&c.title).is_some();
+    let id = if c.id == 0 {
+        insert(conn, c)?
+    } else {
+        conn.execute(&statement("arch_update")?, rusqlite::named_params! {
+            ":id": c.id, ":archive": nz(&c.archive), ":fond": nz(&c.fond), ":opis": nz(&c.opis), ":delo": nz(&c.delo),
+            ":church": nz(&c.church), ":village": nz(&c.village), ":uyezd": nz(&c.uyezd), ":guberniya": nz(&c.guberniya),
+            ":title": if manual { nz(&c.title) } else { None }, ":title_manual": manual as i64,
+        }).map_err(e)?;
+        conn.execute(&statement("arch_spread")?, rusqlite::named_params! { ":id": c.id }).map_err(e)?;
+        c.id
+    };
+    // Архив, церковь, уезд, губерния — в справочники, как прежнее «Сохранить».
+    let key: String = conn.query_row(&statement("arch_common_key")?, [], |r| r.get::<_, Option<String>>(0))
+        .optional().map_err(e)?.flatten().unwrap_or_default();
+    for (kind, value) in [("archive", nz(&c.archive)), ("church", nz(&c.church)),
+                          ("uyezd", nz(&c.uyezd)), ("guberniya", nz(&c.guberniya))] {
+        if let Some(v) = value {
+            crate::records::remember(conn, kind, &v, 0, &key)?;
+        }
+    }
+    refresh_titles(conn)?;
+    Ok(Saved { id, ..Default::default() })
+}
+
+/// Удалить дело без записей. Возвращает, удалено ли.
+pub fn delete(conn: &Connection, id: i64) -> Result<bool, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let n: i64 = conn.query_row(&statement("arch_entries")?, rusqlite::named_params! { ":id": id }, |r| r.get(0)).map_err(e)?;
+    if n > 0 {
+        return Ok(false);
+    }
+    conn.execute(&statement("arch_drop_years")?, rusqlite::named_params! { ":id": id }).map_err(e)?;
+    Ok(conn.execute(&statement("arch_drop")?, rusqlite::named_params! { ":id": id }).map_err(e)? > 0)
+}
+
+/// Дело года внутри дела `arch` для записи года `year` (None — без года: в
+/// дело года последнего года дела). Нет — заводится с реквизитами дела.
+pub fn year_case(conn: &Connection, arch: i64, year: Option<i64>) -> Result<i64, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    if by_id(conn, arch)?.is_none() {
+        return Err(format!("дело № {arch} не найдено — выберите дело над формой"));
+    }
+    let found: Option<i64> = match year {
+        Some(_) => conn.query_row(&statement("arch_year_case")?, rusqlite::named_params! { ":arch": arch, ":year": year },
+                                  |r| r.get(0)).optional().map_err(e)?,
+        None => conn.query_row(&statement("arch_latest_case")?, rusqlite::named_params! { ":arch": arch },
+                               |r| r.get(0)).optional().map_err(e)?,
+    };
+    if let Some(id) = found {
+        return Ok(id);
+    }
+    let key: String = conn.query_row(&statement("arch_common_key")?, [], |r| r.get::<_, Option<String>>(0))
+        .optional().map_err(e)?.flatten()
+        .unwrap_or_else(|| {
+            let c = by_id(conn, arch).ok().flatten().unwrap_or_default();
+            format!("{}|{}|{}|{}", t(&c.church), t(&c.village), t(&c.uyezd), t(&c.guberniya))
+        });
+    conn.execute(&statement("arch_new_year_case")?, rusqlite::named_params! { ":arch": arch, ":year": year, ":parish_key": key })
+        .map_err(e)?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Архивное дело дела года.
+pub fn of_year_case(conn: &Connection, case_id: i64) -> Result<Option<i64>, String> {
+    conn.query_row(&statement("arch_of_case")?, rusqlite::named_params! { ":id": case_id }, |r| r.get(0))
+        .optional().map_err(|e| e.to_string()).map(Option::flatten)
+}
+
+/// Дело вкладки по умолчанию (спека п. 13): дело последней записи раздела,
+/// нет записей — последнее созданное дело.
+pub fn default_for_section(conn: &Connection, section: i64) -> Result<Option<i64>, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let last: Option<i64> = conn.query_row(&statement("arch_last_of_section")?, rusqlite::named_params! { ":section": section },
+                                           |r| r.get(0)).optional().map_err(e)?;
+    if last.is_some() {
+        return Ok(last);
+    }
+    conn.query_row(&statement("arch_last_created")?, [], |r| r.get(0)).optional().map_err(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../../../db/schema.sql")).unwrap();
+        conn
+    }
+
+    fn case_year(conn: &Connection, id: i64, year: Option<i64>, delo: Option<&str>, village: &str) {
+        conn.execute("INSERT INTO mk_case (id, fond, opis, delo, village, year, parish_key) VALUES (?1, '1', '2', ?2, ?3, ?4, 'k')",
+                     rusqlite::params![id, delo, village, year]).unwrap();
+    }
+
+    fn entry(conn: &Connection, case_id: i64, section: i64) {
+        conn.execute("INSERT INTO entry (case_id, section) VALUES (?1, ?2)", rusqlite::params![case_id, section]).unwrap();
+    }
+
+    #[test]
+    fn years_and_titles() {
+        assert_eq!(years_text(&[1858]), "1858");
+        assert_eq!(years_text(&[1800, 1799]), "1799–1800");
+        assert_eq!(years_text(&[1799, 1801, 1802, 1803]), "1799, 1801–1803");
+        let c = ArchCase { village: Some("Горелое".into()), fond: Some("1049".into()), opis: Some("5".into()),
+                           delo: Some("2369".into()), ..Default::default() };
+        assert_eq!(auto_title(&c, &[]), "Горелое, Ф.1049 Оп.5 Д.2369");
+        let y = |year, b, m, d| YearCount { year: Some(year), births: b, marriages: m, deaths: d };
+        assert_eq!(auto_title(&c, &[y(1858, 3, 1, 2)]), "Горелое 1858, рождения, браки, смерти");
+        assert_eq!(auto_title(&c, &[y(1908, 3, 0, 0), y(1909, 1, 0, 0)]), "Горелое 1908–1909, рождения");
+        assert_eq!(auto_title(&ArchCase { church: Some("Никольская".into()), ..Default::default() }, &[]), "Никольская, новое дело");
+    }
+
+    /// Переход (спека п. 26): одинаковые реквизиты с номером — одно дело,
+    /// без номера — каждый год отдельно; второй проход ничего не делает.
+    #[test]
+    fn attach_groups_by_cipher() {
+        let conn = base();
+        case_year(&conn, 1, Some(1914), Some("8694"), "Горелое");
+        case_year(&conn, 2, Some(1915), Some("8694"), "Горелое");
+        case_year(&conn, 3, Some(1886), None, "Борисоглебское");
+        case_year(&conn, 4, Some(1887), None, "Борисоглебское");
+        entry(&conn, 1, 1);
+        entry(&conn, 2, 3);
+        entry(&conn, 3, 1);
+        assert_eq!(orphans(&conn).unwrap(), 4);
+        assert_eq!(attach(&conn).unwrap(), 4);
+        assert_eq!(orphans(&conn).unwrap(), 0);
+        assert_eq!(attach(&conn).unwrap(), 0);
+        let rows = list(&conn).unwrap();
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        let titles: Vec<&str> = rows.iter().map(|r| r.shown.as_str()).collect();
+        assert!(titles.contains(&"Горелое 1914–1915, рождения, смерти"), "{titles:?}");
+        assert!(titles.contains(&"Борисоглебское 1886, рождения"), "{titles:?}");
+        assert!(titles.contains(&"Борисоглебское, Ф.1 Оп.2"), "{titles:?}");
+    }
+
+    /// Новое дело, запись в него любого года — в его дело года; ручное
+    /// название не пересчитывается, стёртое — снова считается.
+    #[test]
+    fn create_year_case_and_titles() {
+        let conn = base();
+        let id = save(&conn, &ArchCase { village: Some("Горелое".into()), delo: Some("1".into()), ..Default::default() }, false).unwrap().id;
+        let a = year_case(&conn, id, Some(1858)).unwrap();
+        assert_eq!(year_case(&conn, id, Some(1858)).unwrap(), a, "дело года одно");
+        let b = year_case(&conn, id, Some(1859)).unwrap();
+        assert_ne!(a, b);
+        entry(&conn, a, 1);
+        entry(&conn, b, 1);
+        refresh_titles(&conn).unwrap();
+        assert_eq!(list(&conn).unwrap()[0].shown, "Горелое 1858–1859, рождения");
+        let mut c = by_id(&conn, id).unwrap().unwrap();
+        c.title = Some("Моё дело".into());
+        c.title_manual = true;
+        save(&conn, &c, false).unwrap();
+        entry(&conn, b, 3);
+        refresh_titles(&conn).unwrap();
+        assert_eq!(list(&conn).unwrap()[0].shown, "Моё дело");
+        c.title = None;
+        c.title_manual = false;
+        save(&conn, &c, false).unwrap();
+        assert_eq!(list(&conn).unwrap()[0].shown, "Горелое 1858–1859, рождения, смерти");
+        assert_eq!(of_year_case(&conn, a).unwrap(), Some(id));
+        assert_eq!(default_for_section(&conn, 3).unwrap(), Some(id));
+    }
+
+    /// «Исправить» шифр как у другого дела — вопрос; «объединить» — одно дело,
+    /// дела одного года слиты; пустое дело удаляется, с записями — нет.
+    #[test]
+    fn twin_merge_and_delete() {
+        let conn = base();
+        let a = save(&conn, &ArchCase { village: Some("Горелое".into()), delo: Some("1".into()), ..Default::default() }, false).unwrap().id;
+        let b = save(&conn, &ArchCase { village: Some("Горелое".into()), delo: Some("2".into()), ..Default::default() }, false).unwrap().id;
+        let ya = year_case(&conn, a, Some(1858)).unwrap();
+        let yb = year_case(&conn, b, Some(1858)).unwrap();
+        entry(&conn, ya, 1);
+        entry(&conn, yb, 3);
+        let mut c = by_id(&conn, b).unwrap().unwrap();
+        c.delo = Some("1".into());
+        let asked = save(&conn, &c, false).unwrap();
+        assert_eq!(asked.twin, Some(a));
+        assert_eq!(by_id(&conn, b).unwrap().unwrap().delo.as_deref(), Some("2"), "без согласия ничего не меняется");
+        let done = save(&conn, &c, true).unwrap();
+        assert_eq!(done.id, a);
+        assert!(by_id(&conn, b).unwrap().is_none());
+        let n: i64 = conn.query_row("SELECT count(*) FROM mk_case WHERE arch_id = ?1", [a], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "дела 1858 года слиты");
+        let empty = save(&conn, &ArchCase { village: Some("Пусто".into()), ..Default::default() }, false).unwrap().id;
+        year_case(&conn, empty, Some(1900)).unwrap();
+        assert!(delete(&conn, empty).unwrap());
+        assert!(!delete(&conn, a).unwrap(), "дело с записями не удаляется");
+    }
+
+    /// Дела без номера не склеиваются и не считаются «таким же делом».
+    #[test]
+    fn no_cipher_no_twin() {
+        let conn = base();
+        let a = save(&conn, &ArchCase { village: Some("Село".into()), ..Default::default() }, false).unwrap();
+        let b = save(&conn, &ArchCase { village: Some("Село".into()), ..Default::default() }, false).unwrap();
+        assert!(a.twin.is_none() && b.twin.is_none() && a.id != b.id);
+        let rows = list(&conn).unwrap();
+        assert!(rows[0].shown.ends_with(&format!("(д. {})", a.id)), "{rows:?}");
+    }
+}

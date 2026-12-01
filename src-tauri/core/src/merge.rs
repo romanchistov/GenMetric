@@ -969,6 +969,8 @@ fn merge_in_tx(conn: &Connection, src: &Connection, uid: &str, _file: &str) -> R
             report.cases_new.retain(|l| l != label);
         }
     }
+    // Новые дела помощника — архивными делами (схема 15, спека п. 31).
+    crate::cases::attach(conn)?;
 
     // Слиты раньше, а у помощника их больше нет.
     {

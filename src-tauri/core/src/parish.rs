@@ -319,7 +319,9 @@ pub fn open(dir: &Path, bundled: &Path, id: i64) -> Result<Opened, String> {
         }
         conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
         match crate::cases::attach(&conn) {
-            Ok(_) => conn.execute_batch("COMMIT").map_err(|e| e.to_string()),
+            // COMMIT не прошёл — транзакцию закрыть, иначе каждое следующее
+            // BEGIN (сохранение записи) падало бы до перезапуска (ревьюер 01.12.2026).
+            Ok(_) => conn.execute_batch("COMMIT").map_err(|e| { let _ = conn.execute_batch("ROLLBACK"); e.to_string() }),
             Err(e) => { let _ = conn.execute_batch("ROLLBACK"); Err(e) }
         }
     })()
@@ -1022,6 +1024,51 @@ mod tests {
     /// Объединение пунктов во всех приходах (ответ Романа 5.3, 03.11.2026):
     /// объединили в первом — второй при открытии переводит свои записи, а
     /// сверка и повторное открытие ушедший пункт не возвращают.
+    /// Переход на архивные дела при открытии прихода (схема 15, ревьюер
+    /// 01.12.2026: прежде тесты звали `cases::attach` напрямую, без копии и
+    /// транзакции `open`): копия «-до-дел-», дел года без дела нет, записи и
+    /// их дела года не тронуты, папка года — у дела; повторное открытие — без
+    /// новой копии и без изменений.
+    #[test]
+    fn open_moves_old_base_to_arch_cases() {
+        let Some(seed) = seed() else {
+            crate::seed_missing("тест перехода пропущен");
+            return;
+        };
+        let dir = temp_dir("arch");
+        let first = open_current(&dir, &seed).unwrap();
+        first.conn.execute_batch(
+            "INSERT INTO mk_case (id, year, village, updated_at) VALUES (1, 1858, 'Горелое', datetime('now')),
+                                                                      (2, 1859, 'Горелое', datetime('now'));
+             INSERT INTO entry (id, case_id, section, scan_file) VALUES (1, 1, 1, 'лист 1.jpg'), (2, 2, 3, 'лист 9.jpg');
+             INSERT INTO setting (key, value) VALUES ('scan_dir_1858', 'C:\\сканы\\1858');").unwrap();
+        let path = first.path.clone();
+        drop(first);
+        let copies = || -> usize {
+            std::fs::read_dir(path.parent().unwrap()).unwrap().filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(crate::db::CASES_MARK)).count()
+        };
+        let snap = |c: &Connection| -> Vec<(i64, i64, String)> {
+            let mut st = c.prepare("SELECT id, case_id, scan_file FROM entry ORDER BY id").unwrap();
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+        };
+        let opened = open(&dir, &seed, 1).unwrap();
+        assert!(opened.warning.is_none(), "{:?}", opened.warning);
+        assert_eq!(copies(), 1, "копия «-до-дел-» перед переходом");
+        assert_eq!(crate::cases::orphans(&opened.conn).unwrap(), 0, "все дела года — в делах");
+        assert_eq!(snap(&opened.conn), vec![(1, 1, "лист 1.jpg".into()), (2, 2, "лист 9.jpg".into())], "записи не тронуты");
+        let arch: i64 = opened.conn.query_row("SELECT arch_id FROM mk_case WHERE id = 1", [], |r| r.get(0)).unwrap();
+        let other: i64 = opened.conn.query_row("SELECT arch_id FROM mk_case WHERE id = 2", [], |r| r.get(0)).unwrap();
+        assert_ne!(arch, other, "без номера дела — каждый год своим делом");
+        assert_eq!(setting_get(&opened.conn, &format!("scan_dir_case_{arch}")).unwrap().as_deref(), Some("C:\\сканы\\1858"));
+        drop(opened);
+        let again = open(&dir, &seed, 1).unwrap();
+        assert_eq!(copies(), 1, "второе открытие — без новой копии");
+        assert_eq!(again.conn.query_row("SELECT count(*) FROM arch_case", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        drop(again);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn merge_reaches_other_parish() {
         let Some(seed) = seed() else {

@@ -408,6 +408,12 @@ INSERT INTO temp.m_used SELECT DISTINCT 'archive', lower(trim(archive)) FROM mai
 INSERT INTO temp.m_used SELECT DISTINCT 'church', lower(trim(church)) FROM main.mk_case WHERE trim(coalesce(church, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'uyezd', lower(trim(uyezd)) FROM main.mk_case WHERE trim(coalesce(uyezd, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'guberniya', lower(trim(guberniya)) FROM main.mk_case WHERE trim(coalesce(guberniya, '')) <> '';
+-- Архивные дела (схема 15): у нового дела до первой записи дел года нет —
+-- его архив, церковь, уезд и губерния заняты им (ревьюер 01.12.2026).
+INSERT INTO temp.m_used SELECT DISTINCT 'archive', lower(trim(archive)) FROM main.arch_case WHERE trim(coalesce(archive, '')) <> '';
+INSERT INTO temp.m_used SELECT DISTINCT 'church', lower(trim(church)) FROM main.arch_case WHERE trim(coalesce(church, '')) <> '';
+INSERT INTO temp.m_used SELECT DISTINCT 'uyezd', lower(trim(uyezd)) FROM main.arch_case WHERE trim(coalesce(uyezd, '')) <> '';
+INSERT INTO temp.m_used SELECT DISTINCT 'guberniya', lower(trim(guberniya)) FROM main.arch_case WHERE trim(coalesce(guberniya, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'uyezd', lower(trim(uyezd)) FROM main.place WHERE trim(coalesce(uyezd, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'guberniya', lower(trim(guberniya)) FROM main.place WHERE trim(coalesce(guberniya, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'volost', lower(trim(volost)) FROM main.place WHERE trim(coalesce(volost, '')) <> '';

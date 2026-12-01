@@ -196,7 +196,46 @@ fn insert(conn: &Connection, c: &ArchCase) -> Result<i64, String> {
         ":church": nz(&c.church), ":village": nz(&c.village), ":uyezd": nz(&c.uyezd), ":guberniya": nz(&c.guberniya),
         ":title": if manual { nz(&c.title) } else { None }, ":title_manual": manual as i64,
     }).map_err(|e| e.to_string())?;
-    Ok(conn.last_insert_rowid())
+    let id = conn.last_insert_rowid();
+    // Номер мог быть у удалённого дела — его настройки новому не достаются.
+    forget(conn, id)?;
+    Ok(id)
+}
+
+/// Настройки дела (папка сканов, места вкладок, дело вкладки) — прочь.
+fn forget(conn: &Connection, id: i64) -> Result<(), String> {
+    conn.execute(&statement("arch_forget")?, rusqlite::named_params! { ":id": id }).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Объединение: папка сканов уходящего дела `from` — делу `keep`, если у
+/// него своей нет (с видом листов и местами вкладок); папки разные — слова
+/// для окна: ссылки «скан» перенесённых записей могут не открыться.
+fn merge_scans(conn: &Connection, from: i64, keep: i64) -> Result<Option<String>, String> {
+    use crate::parish::{setting_get, setting_set};
+    let dir = |id: i64| -> Result<Option<String>, String> {
+        Ok(setting_get(conn, &format!("scan_dir_case_{id}"))?.filter(|d| !d.trim().is_empty()))
+    };
+    let (Some(mine), kept) = (dir(from)?, dir(keep)?) else { return Ok(None) };
+    match kept {
+        None => {
+            setting_set(conn, &format!("scan_dir_case_{keep}"), &mine)?;
+            for base in ["scan_kind_case_", "scan_last_case_", "scan_last_pdf_case_"] {
+                for tail in ["", "_1", "_2", "_3"] {
+                    if base == "scan_kind_case_" && !tail.is_empty() {
+                        continue;
+                    }
+                    if let Some(v) = setting_get(conn, &format!("{base}{from}{tail}"))?.filter(|v| !v.is_empty()) {
+                        setting_set(conn, &format!("{base}{keep}{tail}"), &v)?;
+                    }
+                }
+            }
+            Ok(None)
+        }
+        Some(k) if k.trim() == mine.trim() => Ok(None),
+        Some(k) => Ok(Some(format!(
+            "сканы перенесённых записей лежали в папке «{mine}», а у дела — папка «{k}»: если ссылка «скан» не откроет лист, выберите папку дела заново (вкладка «Дела» → «Исправить» → «Папка сканов…»)"))),
+    }
 }
 
 /// Дела года без архивного дела получают его (спека, раздел Е, п. 26 и
@@ -205,6 +244,17 @@ fn insert(conn: &Connection, c: &ArchCase) -> Result<i64, String> {
 /// неизвестен, склеивать нельзя (у Романа 13 таких лет). Возвращает число
 /// дел года, получивших дело. Без своей транзакции.
 pub fn attach(conn: &Connection) -> Result<usize, String> {
+    attach_with(conn, true)
+}
+
+/// То же после импорта и слияния: новые дела папок лет прихода не получают —
+/// дела пришли из файла, наши старые папки лет к ним не относятся (ревьюер
+/// 01.12.2026). Папки лет переносит только переход при открытии прихода.
+pub fn attach_new(conn: &Connection) -> Result<usize, String> {
+    attach_with(conn, false)
+}
+
+fn attach_with(conn: &Connection, adopt: bool) -> Result<usize, String> {
     let mut stmt = conn.prepare(&statement("arch_orphans")?).map_err(|e| e.to_string())?;
     let orphans: Vec<ArchCase> = stmt.query_map([], |r| Ok(ArchCase {
         id: r.get(0)?, archive: r.get(2)?, fond: r.get(3)?, opis: r.get(4)?, delo: r.get(5)?,
@@ -224,8 +274,10 @@ pub fn attach(conn: &Connection) -> Result<usize, String> {
         };
         conn.execute(&set, rusqlite::named_params! { ":arch": arch, ":id": row.id }).map_err(|e| e.to_string())?;
     }
-    for a in created {
-        adopt_scan_dirs(conn, a)?;
+    if adopt {
+        for a in created {
+            adopt_scan_dirs(conn, a)?;
+        }
     }
     if !orphans.is_empty() {
         refresh_titles(conn)?;
@@ -328,6 +380,8 @@ pub struct Saved {
     /// ничего не сохранено.
     pub twin: Option<i64>,
     pub twin_title: Option<String>,
+    /// Объединение: у дел разные папки сканов — что сказать человеку.
+    pub scan_note: Option<String>,
 }
 
 /// «Новое дело» (id = 0) и «Исправить». Реквизиты — во все дела года дела.
@@ -340,14 +394,16 @@ pub fn save(conn: &Connection, c: &ArchCase, merge: bool) -> Result<Saved, Strin
     if let Some(twin) = twin_of(conn, c, c.id)? {
         if !merge || c.id == 0 {
             let title = list(conn)?.into_iter().find(|r| r.case.id == twin).map(|r| r.shown);
-            return Ok(Saved { id: c.id, twin: Some(twin), twin_title: title });
+            return Ok(Saved { id: c.id, twin: Some(twin), twin_title: title, ..Default::default() });
         }
+        let scan_note = merge_scans(conn, c.id, twin)?;
         conn.execute(&statement("arch_move")?, rusqlite::named_params! { ":id": c.id, ":keep": twin }).map_err(e)?;
         conn.execute(&statement("arch_drop")?, rusqlite::named_params! { ":id": c.id }).map_err(e)?;
+        forget(conn, c.id)?;
         conn.execute(&statement("arch_spread")?, rusqlite::named_params! { ":id": twin }).map_err(e)?;
         crate::records::merge_twin_cases(conn)?;
         refresh_titles(conn)?;
-        return Ok(Saved { id: twin, ..Default::default() });
+        return Ok(Saved { id: twin, scan_note, ..Default::default() });
     }
     let manual = c.title_manual && nz(&c.title).is_some();
     let id = if c.id == 0 {
@@ -382,7 +438,9 @@ pub fn delete(conn: &Connection, id: i64) -> Result<bool, String> {
         return Ok(false);
     }
     conn.execute(&statement("arch_drop_years")?, rusqlite::named_params! { ":id": id }).map_err(e)?;
-    Ok(conn.execute(&statement("arch_drop")?, rusqlite::named_params! { ":id": id }).map_err(e)? > 0)
+    let gone = conn.execute(&statement("arch_drop")?, rusqlite::named_params! { ":id": id }).map_err(e)? > 0;
+    forget(conn, id)?;
+    Ok(gone)
 }
 
 /// Дело года внутри дела `arch` для записи года `year` (None — без года: в
@@ -527,6 +585,10 @@ mod tests {
         let yb = year_case(&conn, b, Some(1858)).unwrap();
         entry(&conn, ya, 1);
         entry(&conn, yb, 3);
+        // Папка — только у уходящего дела: при объединении она переходит.
+        crate::parish::setting_set(&conn, &format!("scan_dir_case_{b}"), "/сканы/д2").unwrap();
+        crate::parish::setting_set(&conn, &format!("scan_last_case_{b}_1"), "лист 7.jpg").unwrap();
+        crate::parish::setting_set(&conn, "tab_case_1", &b.to_string()).unwrap();
         let mut c = by_id(&conn, b).unwrap().unwrap();
         c.delo = Some("1".into());
         let asked = save(&conn, &c, false).unwrap();
@@ -537,9 +599,29 @@ mod tests {
         assert!(by_id(&conn, b).unwrap().is_none());
         let n: i64 = conn.query_row("SELECT count(*) FROM mk_case WHERE arch_id = ?1", [a], |r| r.get(0)).unwrap();
         assert_eq!(n, 1, "дела 1858 года слиты");
+        let get = |k: String| crate::parish::setting_get(&conn, &k).unwrap();
+        assert_eq!(get(format!("scan_dir_case_{a}")).as_deref(), Some("/сканы/д2"), "папка ушедшего дела — оставленному");
+        assert_eq!(get(format!("scan_last_case_{a}_1")).as_deref(), Some("лист 7.jpg"));
+        assert_eq!(done.scan_note, None);
+        assert_eq!(get(format!("scan_dir_case_{b}")), None, "настройки ушедшего дела убраны");
+        assert_eq!(get("tab_case_1".into()), None, "вкладка на ушедшем деле — без дела");
         let empty = save(&conn, &ArchCase { village: Some("Пусто".into()), ..Default::default() }, false).unwrap().id;
         year_case(&conn, empty, Some(1900)).unwrap();
+        crate::parish::setting_set(&conn, &format!("scan_dir_case_{empty}"), "/чужая").unwrap();
+        crate::parish::setting_set(&conn, &format!("scan_last_case_{empty}_2"), "лист 1.jpg").unwrap();
         assert!(delete(&conn, empty).unwrap());
+        // Номер без AUTOINCREMENT достаётся новому делу — без папки удалённого.
+        let fresh = save(&conn, &ArchCase { village: Some("Новое".into()), ..Default::default() }, false).unwrap().id;
+        assert_eq!(fresh, empty, "номер переиспользован — случай проверяющего");
+        assert_eq!(get(format!("scan_dir_case_{fresh}")), None, "новое дело чужой папки не получило");
+        assert_eq!(get(format!("scan_last_case_{fresh}_2")), None);
+        // Разные папки при объединении — слова для окна.
+        let d = save(&conn, &ArchCase { village: Some("Горелое".into()), delo: Some("3".into()), ..Default::default() }, false).unwrap().id;
+        crate::parish::setting_set(&conn, &format!("scan_dir_case_{d}"), "/сканы/д3").unwrap();
+        let mut c3 = by_id(&conn, d).unwrap().unwrap();
+        c3.delo = Some("1".into());
+        let note = save(&conn, &c3, true).unwrap().scan_note.unwrap_or_default();
+        assert!(note.contains("/сканы/д3") && note.contains("/сканы/д2"), "{note}");
         assert!(!delete(&conn, a).unwrap(), "дело с записями не удаляется");
     }
 

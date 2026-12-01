@@ -388,6 +388,15 @@ DELETE FROM mk_case
 -- @arch_drop
 DELETE FROM arch_case WHERE id = :id;
 
+-- @arch_forget
+-- Настройки дела :id — папка, вид листов, места вкладок, дело вкладки —
+-- уходят вместе с делом: номер без AUTOINCREMENT достанется следующему
+-- новому делу, и оно получило бы чужую папку (проверяющий 01.12.2026).
+DELETE FROM setting
+ WHERE key GLOB ('scan_*case_' || :id)
+    OR key GLOB ('scan_*case_' || :id || '_*')
+    OR (key GLOB 'tab_case_*' AND value = CAST(:id AS TEXT));
+
 -- @arch_move
 -- Объединение дел: дела года :id переходят к :keep.
 UPDATE mk_case SET arch_id = :keep WHERE arch_id = :id;

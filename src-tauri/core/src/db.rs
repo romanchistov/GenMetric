@@ -28,6 +28,9 @@ pub const TAKE_MARK: &str = "-до-правок-помощника-";
 pub const MOTHER_SURNAME_MARK: &str = "-до-фамилий-младенцев-";
 /// Копия перед переходом на архивные дела (схема 15) и перед объединением дел.
 pub const CASES_MARK: &str = "-до-дел-";
+/// Копия прихода перед «Объединить» дела (схема 15). Своя метка: уборка
+/// пяти последних не должна стереть копию перед переходом (ревьюер 01.12.2026).
+pub const CASES_JOIN_MARK: &str = "-до-объединения-дел-";
 /// Сколько копий одной метки остаётся рядом с файлом (п. 123, 04.11.2026):
 /// копии перед объединением и очисткой копились без уборки.
 pub const KEEP_COPIES: usize = 5;
@@ -36,7 +39,7 @@ pub const KEEP_COPIES: usize = 5;
 pub fn is_backup(name: &str) -> bool {
     name.contains(BACKUP_MARK) || name.contains(MERGE_MARK) || name.contains(CLEANUP_MARK) || name.contains(WIVES_MARK)
         || name.contains(JOIN_MARK) || name.contains(REPLACE_MARK) || name.contains(TAKE_MARK)
-        || name.contains(MOTHER_SURNAME_MARK) || name.contains(CASES_MARK)
+        || name.contains(MOTHER_SURNAME_MARK) || name.contains(CASES_MARK) || name.contains(CASES_JOIN_MARK)
 }
 
 /// Оставить `keep` последних копий файла `db_path` с меткой `mark` (по
@@ -183,7 +186,8 @@ pub fn backup_marked(conn: &Connection, db_path: &Path, mark: &str) -> Result<st
     }
     std::fs::copy(db_path, &target)?;
     // Уборка старых копий не должна отменять то, ради чего копия делалась.
-    if mark != BACKUP_MARK {
+    // Копия перед переходом на архивные дела — одна на приход, навсегда.
+    if mark != BACKUP_MARK && mark != CASES_MARK {
         let _ = prune_copies(db_path, mark, KEEP_COPIES);
     }
     Ok(target)
@@ -301,6 +305,7 @@ mod prune_tests {
         assert!(is_backup("2-Жары-до-фамилий-жён-1.sqlite"));
         assert!(is_backup("2-Жары-до-фамилий-младенцев-1.sqlite"), "ревьюер 30.11.2026");
         assert!(is_backup("2-Жары-до-дел-1.sqlite"), "архивные дела 01.12.2026");
+        assert!(is_backup("2-Жары-до-объединения-дел-1.sqlite"), "объединение дел 01.12.2026");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

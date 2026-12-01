@@ -166,7 +166,13 @@ fn used(conn: &Connection) -> Result<Used, String> {
         }
     }
     {
-        let mut stmt = conn.prepare("SELECT archive, church, village, uyezd, guberniya FROM mk_case").map_err(s)?;
+        // Архивные дела (схема 15) — тоже: у нового дела до первой записи
+        // дел года нет, а его село и архив заняты (ревьюер 01.12.2026).
+        // Файл другого прихода может быть схемы 14 — без таблицы дел.
+        let arch: bool = conn.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'arch_case'", [], |r| r.get(0)).map_err(s)?;
+        let mut stmt = conn.prepare(&format!("SELECT archive, church, village, uyezd, guberniya FROM mk_case{}",
+            if arch { " UNION ALL SELECT archive, church, village, uyezd, guberniya FROM arch_case" } else { "" })).map_err(s)?;
         let mut rows = stmt.query([]).map_err(s)?;
         while let Some(r) = rows.next().map_err(s)? {
             for (k, g) in [(0, "archive"), (1, "church"), (2, "place"), (3, "uyezd"), (4, "guberniya")] {
@@ -628,6 +634,21 @@ mod tests {
 
     fn num(conn: &Connection, sql: &str) -> i64 {
         conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    /// Новое архивное дело (схема 15) без записей: его архив и церковь заняты
+    /// — дел года ещё нет (ревьюер 01.12.2026).
+    #[test]
+    fn arch_case_counts_as_used() {
+        let conn = base();
+        conn.execute_batch(
+            "INSERT INTO lookup (kind, value, value_norm, origin) VALUES ('archive', 'ГА Новой обл.', 'га новой обл.', 'user'),
+                                                                      ('archive', 'ГА Ничья', 'га ничья', 'user');
+             INSERT INTO arch_case (archive, village) VALUES ('ГА Новой обл.', 'Бухарино');").unwrap();
+        let found = find(&conn, Some(&[])).unwrap();
+        let shown: Vec<&str> = found.iter().map(|u| u.value.as_str()).collect();
+        assert!(shown.contains(&"ГА Ничья"), "{shown:?}");
+        assert!(!shown.contains(&"ГА Новой обл."), "архив нового дела предложен: {shown:?}");
     }
 
     #[test]

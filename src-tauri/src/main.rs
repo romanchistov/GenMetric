@@ -948,7 +948,7 @@ fn arch_save(app: State<App>, case: genmetric_core::cases::ArchCase, merge: Opti
     let merge = merge.unwrap_or(false);
     with_conn_shared(&app, "Сохранение дела", |conn| {
         if merge {
-            genmetric_core::db::backup_marked(conn, std::path::Path::new(&db_path), genmetric_core::db::CASES_MARK)
+            genmetric_core::db::backup_marked(conn, std::path::Path::new(&db_path), genmetric_core::db::CASES_JOIN_MARK)
                 .map_err(|e| format!("копия прихода не сделана, дела не объединены: {e}"))?;
         }
         conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
@@ -2636,11 +2636,14 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
             let rows = st.query_map(rusqlite::named_params! { ":arch": a }, |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
             rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
         })?;
-        let same = with_conn(&app, "Папка сканов", |conn| Ok(parish::setting_get(conn, &dir_key)?.as_deref() == Some(dir.as_str())))?;
-        if !files.is_empty() && !same {
+        // Своей папки у дела ещё нет (первая папка; после перехода сканы
+        // лежат в папках лет) — менять нечего, проверка не нужна: иначе общую
+        // папку лет было бы не выбрать (проверяющий и ревьюер 01.12.2026).
+        let before = with_conn(&app, "Папка сканов", |conn| Ok(parish::setting_get(conn, &dir_key)?.filter(|d| !d.trim().is_empty())))?;
+        if let Some(before) = before.filter(|b| *b != dir && !files.is_empty()) {
             let found = files.iter().filter(|f| genmetric_core::scans::sheet_file(Path::new(&dir), f).is_ok_and(|p| p.is_file())).count();
             if found == 0 {
-                return Err(fail(format!("у записей дела сканы ({}) из другой папки, в «{dir}» не найдено ни одного — папка не изменена", files.len())));
+                return Err(fail(format!("Сканов у записей дела — {}, они из папки «{before}»; в «{dir}» не найдено ни одного. Папка не изменена.", files.len())));
             }
             if found < files.len() && force != Some(true) {
                 return Ok(ScanState { confirm: Some(format!("В «{dir}» найдено {found} из {} сканов записей дела. Остальные записи останутся без скана, пока их файлы не появятся в этой папке.", files.len())),

@@ -2334,7 +2334,9 @@ def incident_20261104_ochistka_spravochnikov_i_dolg():
           "data-merge-rows" in card and "data-merge-twin" in card and 'fn place_rows(' in read("src-tauri/src/main.rs"))
     db = read("src-tauri/core/src/db.rs")
     check("п. 123: копии перед объединением и очисткой — не больше пяти; копии перед обновлением не трогаются",
-          "pub const KEEP_COPIES: usize = 5;" in db and "if mark != BACKUP_MARK {" in db
+          "pub const KEEP_COPIES: usize = 5;" in db
+          # С 01.12.2026 не трогается и копия перед переходом на архивные дела.
+          and "if mark != BACKUP_MARK && mark != CASES_MARK {" in db
           and "fn keeps_last_copies_of_one_mark()" in db)
 
 
@@ -3041,7 +3043,9 @@ def incident_20261130_papka_ushla_k_chuzhomu_godu():
     check("кнопка папки на «Делах» называет дело", "<ScanCaseBlock caseTitle=" in read("src/App.tsx")
           and "дела «${caseTitle}»…" in read("src/scan.tsx"))
     check("смена папки дела — мягкая проверка по сканам записей",
-          "не найдено ни одного — папка не изменена" in main and 'statement("arch_scan_files")' in main)
+          "не найдено ни одного. Папка не изменена." in main
+          # Первая папка дела (своей ещё нет) — без проверки (проверяющий 01.12.2026).
+          and ".filter(|b| *b != dir && !files.is_empty())" in main and 'statement("arch_scan_files")' in main)
     check("новый год дела папку не спрашивает и не передаёт — она одна у дела",
           "if arch.is_some() {\n        return Ok(false);\n    }" in main)
     check("поведение держат тесты крейта", "fn scan_dirs_follow_case()" in read("src-tauri/core/src/cases.rs")

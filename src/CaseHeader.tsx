@@ -313,7 +313,7 @@ function CaseDialog({ initial, onClose, onDone }: {
     setBusy(true);
     try {
       const title = (c.title ?? "").trim();
-      const done = await invoke<{ id: number; twin: number | null; twin_title: string | null }>("arch_save", {
+      const done = await invoke<{ id: number; twin: number | null; twin_title: string | null; scan_note: string | null }>("arch_save", {
         // Название поправлено руками — только если оно не пустое и не то, что
         // составила программа (спека п. 11: стёртое — снова считает программа).
         case: { ...c, title: title || null, title_manual: title !== "" && (initial.title_manual || title !== (initial.title ?? "").trim()) },
@@ -333,6 +333,8 @@ function CaseDialog({ initial, onClose, onDone }: {
       // Дело сохранено, папка — нет (мягкая проверка отказала): отказ с
       // объяснением — жёлтой полосой, после onDone (тот гасит прежние полосы).
       if (refused) warn("Папка сканов дела не изменена", refused);
+      // Объединили дела с разными папками сканов — сказать, где были сканы.
+      else if (done.scan_note) warn("Дела объединены — проверьте папку сканов", done.scan_note);
     } catch (e) {
       report(created ? "Не удалось создать дело" : "Не удалось сохранить дело", e);
     } finally {
@@ -394,7 +396,14 @@ function CaseDialog({ initial, onClose, onDone }: {
                onChange={(e) => setC((prev) => ({ ...prev, title: e.target.value }))} />
       </div>
       <p className="hint">Так дело видно над формой. Пустое — программа составит сама и будет обновлять.</p>
-      {twin !== null ? (
+      {twin !== null && created ? (
+        // Новое дело с шифром существующего — заводить второе такое же
+        // незачем, объединять нечего (проверяющий 01.12.2026: кнопка молчала).
+        <div className="refused" data-case-twin>
+          Такое дело уже есть: «{twin}». Новое не заведено — выберите это дело над формой.{" "}
+          <button type="button" className="toggle small" onClick={() => setTwin(null)}>Понятно</button>
+        </div>
+      ) : twin !== null ? (
         <div className="refused" data-case-twin>
           Такое дело уже есть: «{twin}». Объединить? Записи этого дела перейдут в него, перед этим программа сделает
           копию прихода.{" "}

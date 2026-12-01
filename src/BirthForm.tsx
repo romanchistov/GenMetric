@@ -1027,6 +1027,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   };
   type EntryFull = {
   scan_file?: string | null;
+  /** Архивное дело записи (схема 15). */
+  arch?: number | null;
     id: number; page: string | null; no_male: number | null; no_female: number | null;
     event_day: number | null; event_month: number | null; event_year: number | null;
     rite_day: number | null; rite_month: number | null; rite_year: number | null;
@@ -1094,7 +1096,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
       setEditingId(e.id);
       // После того как запись встала в форму: при ошибке выше «свой» файл
       // остался бы от записи, которая так и не открылась.
-      entryScan.opened(e.scan_file ?? null, e.rite_year ?? e.event_year ?? null);
+      entryScan.opened(e.scan_file ?? null, e.rite_year ?? e.event_year ?? null, e.arch ?? null);
       window.scrollTo({ top: 0 });
       // В день рождения, а не в «Счёт»: счёт теперь вне обхода клавишами.
       dayField.current?.focus();

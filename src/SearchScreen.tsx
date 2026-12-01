@@ -543,7 +543,7 @@ export default function SearchScreen({ active, request, onOpenEntry, onBack, bac
                         <button type="button" className="linkish" data-open={e.entry_id}
                                 onClick={() => onOpenEntry(e.section, e.entry_id)}>Открыть</button>
                         {/* Разворот записи — не открывая её саму. */}
-                        <ScanLink file={e.scan_file} year={e.book_year ?? null} />
+                        <ScanLink file={e.scan_file} year={e.book_year ?? null} arch={e.book_arch ?? null} />
                       </td>
                     </tr>
                   );

@@ -131,6 +131,8 @@ pub struct Event {
     pub scan_file: Option<String>,
     /// Год книги записи (её дело): папка сканов — у дела.
     pub book_year: Option<i64>,
+    /// Архивное дело записи (схема 15): скан — из папки её дела.
+    pub book_arch: Option<i64>,
     /// Сама персона в этой записи.
     pub me: Mention,
     /// Остальные люди записи, кроме причта, — в порядке записи.
@@ -186,6 +188,7 @@ struct Row {
     entry_note: Option<String>,
     scan_file: Option<String>,
     book_year: Option<i64>,
+    book_arch: Option<i64>,
     /// Ключ персоны и слова, по которым её находят, — считаются один раз при
     /// чтении: поиск идёт на каждую набранную букву.
     key: String,
@@ -406,6 +409,7 @@ fn load(conn: &Connection) -> Result<Vec<Row>, String> {
                 marriage_order: blank(r.get(18)?),
                 kinship: blank(r.get(19)?),
                 kin_of: blank(r.get(31)?),
+                book_arch: r.get(32)?,
                 note: blank(r.get(20)?),
                 section: r.get(21)?,
                 year: r.get(22)?,
@@ -801,7 +805,7 @@ pub fn dossier_in(index: &Index, key: &str, place: &str, f: &Filter) -> Dossier 
         events.push(Event {
             entry_id: me.entry_id, section: me.section,
             year: me.year, day: me.day, month: me.month,
-            page: me.page.clone(), note: me.entry_note.clone(), scan_file: me.scan_file.clone(), book_year: me.book_year,
+            page: me.page.clone(), note: me.entry_note.clone(), scan_file: me.scan_file.clone(), book_year: me.book_year, book_arch: me.book_arch,
             me: me.mention(&index.persons), others,
         });
     }

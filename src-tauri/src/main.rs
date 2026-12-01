@@ -2122,6 +2122,8 @@ struct EntryFull {
     rite_year: Option<i64>,
     note: Option<String>,
     scan_file: Option<String>,
+    /// Архивное дело записи (схема 15) — скан из папки её дела.
+    arch: Option<i64>,
     persons: Vec<MentionOut>,
 }
 
@@ -2137,7 +2139,7 @@ fn entry_load(app: State<App>, id: i64) -> Result<EntryFull, String> {
                     id: r.get(0)?, page: r.get(1)?, no_male: r.get(2)?, no_female: r.get(3)?,
                     event_day: r.get(4)?, event_month: r.get(5)?, event_year: r.get(6)?,
                     rite_day: r.get(7)?, rite_month: r.get(8)?, rite_year: r.get(9)?,
-                    note: r.get(10)?, scan_file: r.get(11)?, persons: Vec::new(),
+                    note: r.get(10)?, scan_file: r.get(11)?, arch: r.get(12)?, persons: Vec::new(),
                 })
             })
             .map_err(|e| e.to_string())?;

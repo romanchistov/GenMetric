@@ -1367,8 +1367,9 @@ def incident_20261010_skany_ryadom_s_formoj():
     check("новая запись получает разворот только из папки дела своего года; ссылка «скан» — из папки года записи",
           "if (!on || (year !== null && formYear !== year)) return null;" in scan
           and "if (!base) return file;" in scan
-          and "if (entryYear !== year) {" in scan
-          and 'if (entryYear !== null) visit(name, entryYear, "edit");' in scan
+          # С 01.12.2026 (схема 15) — и запись другого дела: папка её дела.
+          and "if (entryYear !== year || otherCase) {" in scan
+          and 'if (entryYear !== null) visit(name, entryYear, "edit", otherCase ? entryArch : null);' in scan
           # Свой год во время показа чужого — из отложенной папки вкладки.
           and 'if (fromBase(name, away === "edit" ? "edit" : "link")) return "ok";' in scan
           # «нет файла» — папкой вкладки, не показанного года (п. 20).
@@ -1392,7 +1393,8 @@ def incident_20261010_skany_ryadom_s_formoj():
           and statements.count("e.scan_file") - statements.count("instr(lower(e.scan_file), '.pdf#')")
               # С 01.12.2026 — сканы записей дела для мягкой проверки (+2).
               - statements.count("substr(e.scan_file") == 13
-          and "note, scan_file\n  FROM entry" in statements)
+          # С 01.12.2026 — и архивное дело записи (скан из папки её дела).
+          and "note, scan_file,\n       (SELECT arch_id FROM mk_case WHERE mk_case.id = entry.case_id) AS arch\n  FROM entry" in statements)
     main_rs = read("src-tauri/src/main.rs")
     conf = read("src-tauri/tauri.conf.json")
     check("окно получает доступ только к выбранной папке: в конфигурации список путей пуст, папку разрешает Rust",
@@ -2849,12 +2851,14 @@ def incident_20261124_skan_zapisi_drugogo_goda():
     откладывается (`visitBase`) и возвращается «к набору». Стенд — s92.
     """
     scan = strip_comments(read("src/scan.tsx"))
-    i = scan.find("show: (name, entryYear) => {")
-    check("ссылка «скан» записи другого года — папка её года, а не отказ",
-          0 <= i and ('if (entryYear === null || year === null) return "другое дело";' + chr(10)
-                      + '          visit(name, entryYear, away === "edit" ? "edit" : "link");' + chr(10)
-                      + '          return "ok";') in scan[i:i + 600]
-          and 'invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: archRef.current })' in scan)
+    # С 01.12.2026 (схема 15) — и запись другого дела: папка её дела (стенд s119, шаг 5).
+    i = scan.find("show: (name, entryYear, entryArch) => {")
+    check("ссылка «скан» записи другого года или дела — папка её дела, а не отказ",
+          0 <= i and ('if (entryYear === null || (year === null && !otherCase)) return "другое дело";' + chr(10)
+                      + '          visit(name, entryYear, away === "edit" ? "edit" : "link", otherCase ? entryArch : null);' + chr(10)
+                      + '          return "ok";') in scan[i:i + 700]
+          and 'invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: arch ?? archRef.current })' in scan
+          and "arch={e.book_arch ?? null}" in read("src/SearchScreen.tsx"))
     check("место набора отложено и возвращается «к набору»; новая запись чужой лист не получает",
           "const base = visitBase.current;" in scan
           # Пока показан чужой год, новая запись получает лист места набора.

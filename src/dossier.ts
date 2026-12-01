@@ -52,6 +52,8 @@ export type DossierEvent = {
   scan_file?: string | null;
   /** Год книги записи (её дело): папка сканов — у дела. */
   book_year?: number | null;
+  /** Архивное дело записи (схема 15): скан — из папки её дела. */
+  book_arch?: number | null;
   me: Mention;
   others: Mention[];
 };

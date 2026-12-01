@@ -1121,8 +1121,11 @@ SELECT e.id, e.page, e.no_male, e.no_female,
 
 -- @entry_get
 -- Запись целиком — для правки уже сохранённого (заказчик 22.09.2026).
+-- arch — архивное дело записи (схема 15): скан записи другого дела окно
+-- показывает из папки её дела.
 SELECT id, page, no_male, no_female, event_day, event_month, event_year,
-       rite_day, rite_month, rite_year, note, scan_file
+       rite_day, rite_month, rite_year, note, scan_file,
+       (SELECT arch_id FROM mk_case WHERE mk_case.id = entry.case_id) AS arch
   FROM entry
  WHERE id = :id;
 
@@ -2795,7 +2798,9 @@ SELECT m.id, m.entry_id, m.role_code, m.sort_order,
        -- при чтении (спека 2026-10-15-semya-celikom, п. 2.3 и 2.5).
        m.maiden_surname, c.village AS case_village,
        -- Чей родственник (схема 14, задача 7): «восприемника №2».
-       m.kin_of
+       m.kin_of,
+       -- Архивное дело записи (схема 15): папка её скана — у дела.
+       c.arch_id AS book_arch
   FROM person_mention m
   JOIN entry e ON e.id = m.entry_id
   LEFT JOIN mk_case c ON c.id = e.case_id

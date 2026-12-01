@@ -86,15 +86,17 @@ type Scan = {
    * к нему возвращает кнопка «к набору». Год — год книги записи: папка у
    * каждого дела своя, и одноимённый файл чужого дела показывать нельзя.
    */
-  show: (name: string, year: number | null) => "ok" | "нет файла" | "другое дело" | "сказано";
+  show: (name: string, year: number | null, arch?: number | null) => "ok" | "нет файла" | "другое дело" | "сказано";
   /** Системное окно выбора папки. */
   pickDir: () => void;
   /** Новый год: открыть выбор папки, если у этого года её нет. */
   askDir: (year: number, from?: number | null) => void;
   /** Файл для новой записи года `year`: открытый разворот, если блок включён и папка — этого дела. */
   current: (year: number | null) => string | null;
-  /** Запись открыта на правку: показать её разворот, запомнив место набора. */
-  peek: (name: string | null, year: number | null) => void;
+  /** Запись открыта на правку: показать её разворот, запомнив место набора.
+   *  `arch` — дело записи: запись другого дела (из «Поиска», списка на
+   *  сверку) показывается из папки своего дела, как запись другого года. */
+  peek: (name: string | null, year: number | null, arch?: number | null) => void;
   /** Вернуться к развороту, на котором шёл набор. */
   back: () => void;
   /** Показан не тот разворот, на котором шёл набор: запись на правке или ссылка «скан». */
@@ -490,17 +492,17 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     return true;
   }, [endVisit]);
 
-  const visit = useCallback((name: string, y: number, mode: "edit" | "link") => {
+  const visit = useCallback((name: string, y: number, mode: "edit" | "link", arch?: number | null) => {
     const mine = ++visitSeq.current;
-    invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: archRef.current })
+    invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: arch ?? archRef.current })
       .then((s) => {
         if (mine !== visitSeq.current) return;
         // Запись на правке, а её листа не показать — чужой лист прежнего
         // показа не остаётся (проверяющий 24.11.2026).
         if (!s.dir) {
           if (mode === "edit") endVisit();
-          if (mode === "link") warn(`Папка сканов ${y} года не выбрана`,
-            `у записи — «${sheetLabel(name)}»; папку года выбирают на вкладке с этим годом кнопкой «папка…»`);
+          if (mode === "link") warn("Папка сканов дела записи не выбрана",
+            `у записи — «${sheetLabel(name)}»; папку дела выбирают на вкладке «Дела»: «Исправить» → «Папка сканов…»`);
           return;
         }
         let shown = s;
@@ -640,11 +642,13 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
           turnListeners.current.forEach((fn) => fn(by, { from: at, to, files: state.files, typed: true }));
         }
       },
-      show: (name, entryYear) => {
-        // Запись другого года — её папка, если выбрана (задача 10).
-        if (entryYear !== year) {
-          if (entryYear === null || year === null) return "другое дело";
-          visit(name, entryYear, away === "edit" ? "edit" : "link");
+      show: (name, entryYear, entryArch) => {
+        // Запись другого года — её папка, если выбрана (задача 10); запись
+        // другого дела (досье «Поиска», схема 15) — папка её дела.
+        const otherCase = entryArch != null && archRef.current != null && entryArch !== archRef.current;
+        if (entryYear !== year || otherCase) {
+          if (entryYear === null || (year === null && !otherCase)) return "другое дело";
+          visit(name, entryYear, away === "edit" ? "edit" : "link", otherCase ? entryArch : null);
           return "ok";
         }
         if (visitBase.current) {
@@ -678,10 +682,13 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         if (!base) return file;
         return base.state.missing ? null : base.state.files[Math.min(base.index, Math.max(0, base.state.files.length - 1))] ?? null;
       },
-      peek: (name, entryYear) => {
+      peek: (name, entryYear, entryArch) => {
         if (!name) return;
-        if (entryYear !== year) {
-          if (entryYear !== null) visit(name, entryYear, "edit");
+        // Запись другого дела — папка её дела (схема 15): папка вкладки чужая,
+        // а лист с тем же именем в ней — чужой лист.
+        const otherCase = entryArch != null && archRef.current != null && entryArch !== archRef.current;
+        if (entryYear !== year || otherCase) {
+          if (entryYear !== null) visit(name, entryYear, "edit", otherCase ? entryArch : null);
           else endVisit();
           return;
         }
@@ -1002,11 +1009,11 @@ export function useEntryScan(editing: boolean, year: number | null,
         </div>
       );
     },
-    /** Запись поднята в форму; `entryYear` — год её книги. */
-    opened(file: string | null, entryYear: number | null) {
+    /** Запись поднята в форму; `entryYear` — год её книги, `entryArch` — её дело. */
+    opened(file: string | null, entryYear: number | null, entryArch?: number | null) {
       setOwn(file);
       setRebind(false);
-      scan.peek(file, entryYear);
+      scan.peek(file, entryYear, entryArch);
     },
     /** Правка сохранена или отменена. */
     closed() {
@@ -1027,14 +1034,14 @@ export function useEntryScan(editing: boolean, year: number | null,
 }
 
 /** Ссылка в строке списка «Набрано» и в досье: показать разворот записи. */
-export function ScanLink({ file, year }: { file: string | null | undefined; year: number | null }) {
+export function ScanLink({ file, year, arch }: { file: string | null | undefined; year: number | null; arch?: number | null }) {
   const scan = useScan();
   if (!file) return null;
   return (
     <button type="button" className="linkish scanlink" data-scan-link={file} title={`Показать скан: ${sheetLabel(file)}`}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
-              const got = scan.show(file, year);
+              const got = scan.show(file, year, arch);
               if (got === "ok") { if (!scan.on) scan.setOn(true); return; }
               if (got === "сказано") return;
               if (got === "другое дело") warn("Скан — в папке другого дела",

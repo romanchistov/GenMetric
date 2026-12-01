@@ -124,6 +124,8 @@ type MentionOut = {
 };
 type EntryFull = {
   scan_file?: string | null;
+  /** Архивное дело записи (схема 15). */
+  arch?: number | null;
   id: number; page: string | null; no_male: number | null; event_day: number | null;
   event_month: number | null; event_year: number | null; note: string | null; persons: MentionOut[];
 };
@@ -561,7 +563,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
       setEditingId(e.id);
       // После того как запись встала в форму: при ошибке выше «свой» файл
       // остался бы от записи, которая так и не открылась.
-      entryScan.opened(e.scan_file ?? null, e.event_year ?? null);
+      entryScan.opened(e.scan_file ?? null, e.event_year ?? null, e.arch ?? null);
       window.scrollTo({ top: 0 });
       // В день венчания, а не в «Счёт»: счёт вне обхода клавишами.
       dayField.current?.focus();

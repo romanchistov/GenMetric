@@ -2997,6 +2997,24 @@ def incident_20261130_zhena_s_devichej_familiej():
           "wifeWithHusbandSurname(" in read("scripts/test_names.mjs"))
 
 
+def incident_20261130_flazhki_ochistki_obrezany():
+    """Олег 30.11.2026 (ответ на 1.0.3, з. 2; Бэклог р. 3 п. 55): в окне
+    «Неиспользуемые значения» при длинном списке две полосы прокрутки, флажки
+    «некрасиво сдвигаются влево, как будто обрезаны». Список прокручивался
+    сам (своя высота от экрана), и всё окно — тоже; флажок стоял вплотную к
+    краю прокрутки.
+
+    Защита: окно со списком — колонка, как «Приходы»; прокрутка — только у
+    списка, у флажков — отступ от края. Стенд — _стенд/s117.mjs.
+    """
+    css = read("src/styles.css")
+    check("окно очистки со списком — колонка, список забирает остаток высоты",
+          '.modal[data-modal="cleanup"]:has(> .cleanuplist) { display: flex; flex-direction: column; }' in css
+          and '.modal[data-modal="cleanup"]:has(> .cleanuplist) > .cleanuplist { flex: 0 1 auto;' in css)
+    i = css.find(".cleanuplist {")
+    check("у списка очистки — отступ слева под флажки", i >= 0 and "padding-left" in css[i:css.find("}", i)])
+
+
 def incident_20261130_chelovek_iz_np_ne_v_podskazke():
     """Роман 30.11.2026 (Бэклог р. 3 п. 60): известный человек не
     предлагался по имени, только после первой буквы отчества. На одно имя
@@ -3256,6 +3274,7 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261130_flazhki_ochistki_obrezany,
     incident_20261130_chelovek_iz_np_ne_v_podskazke,
     incident_20261130_maks_v_podskazke,
     incident_20261130_soglasie_familio_pomnitsya,

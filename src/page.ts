@@ -136,6 +136,17 @@ export function panStep(repeat: boolean, heldMs: number): number {
 }
 
 /**
+ * Во сколько раз меняется масштаб скана Alt+плюс / Alt+минус (п. 50):
+ * нажатие — заметный шаг, повтор удержанной клавиши — мелкий и ровный.
+ */
+export const ZOOM_TAP = 1.25;
+export const ZOOM_CRAWL = 1.05;
+export function zoomFactor(dir: -1 | 1, repeat: boolean): number {
+  const f = repeat ? ZOOM_CRAWL : ZOOM_TAP;
+  return dir > 0 ? f : 1 / f;
+}
+
+/**
  * Лист PDF (спринт 2 от 03.11.2026): каждая страница PDF — отдельный лист
  * блока скана, в записи он хранится как «имя.pdf#12» (`scans::split_sheet`
  * в крейте — правишь одно, правь другое). Знак «#» в имени обычного файла

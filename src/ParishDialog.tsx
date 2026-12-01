@@ -209,6 +209,10 @@ export default function ParishDialog({ onClose }: { onClose: () => void }) {
 
   /** Выбранный приход: выбранный руками, иначе открытый, иначе первый. */
   const sel = rows.find((r) => r.id === picked) ?? rows.find((r) => r.current) ?? rows[0];
+  // Панель под строкой внизу списка не должна прятаться за краем прокрутки.
+  useEffect(() => {
+    document.querySelector('.modal[data-modal="parish"] [data-parish-panel]')?.scrollIntoView?.({ block: "nearest" });
+  }, [sel?.id, mode]);
 
   /** Выбор другого прихода закрывает начатое удаление и переименование. */
   function choose(id: number) {
@@ -547,11 +551,11 @@ export default function ParishDialog({ onClose }: { onClose: () => void }) {
             Каждый приход — отдельный файл со своими записями. Справочники населённых
             пунктов и званий — общие. Открыт один приход; при смене окно перечитается.
           </p>
-          {/* Строка — только выбор и сведения; действия — одной панелью под
-              списком (Роман 19.11.2026). Радиогруппа: щелчок по строке и
+          {/* Строка — только выбор и сведения (Роман 19.11.2026); действия —
+              панелью под выбранной строкой (п. 52). Радиогруппа: щелчок по строке и
               стрелки ↑/↓ выбирают приход. */}
           <div className="parishlist" role="radiogroup" aria-label="Приходы" data-parish-list>
-            {rows.map((r) => (
+            {rows.flatMap((r) => [
               <label key={r.id} data-parish-row={r.id}
                      className={"parishitem" + (sel?.id === r.id ? " picked" : "") + (r.current ? " current" : "")}>
                 <input type="radio" name="parish-pick" checked={sel?.id === r.id} disabled={busy !== null}
@@ -564,11 +568,13 @@ export default function ParishDialog({ onClose }: { onClose: () => void }) {
                     {r.source_name ? ` · из ${r.source_name}` : ""}
                   </span>
                 </span>
-              </label>
-            ))}
-          </div>
-          {sel && (
-            <div className="parishpanel" data-parish-panel>
+              </label>,
+              // Панель выбранного прихода — сразу под его строкой, кнопки как
+              // нижние, в два ряда (Олег и Роман 30.11.2026, п. 52: «долго
+              // глазами искал кнопку открыть»; «меню выбранного прихода
+              // выплывало под самим выбранным приходом»).
+              sel?.id === r.id && (
+            <div key="panel" className="parishpanel" data-parish-panel>
               {deleting?.id === sel.id ? (
                 <p data-parish-confirm>
                   Удалить «{sel.name}»{sel.entries ? ` (записей: ${sel.entries})` : ""}? Приход уйдёт из перечня;
@@ -594,20 +600,19 @@ export default function ParishDialog({ onClose }: { onClose: () => void }) {
                 </div>
               ) : (
                 <>
-                  <p className="parishpicked">Выбран: <b>{sel.name}</b>{sel.missing ? " — файл не найден" : ""}</p>
-                  <div className="parishactions">
+                  <div className="parishactions parishbuttons">
                     {!sel.current && (
-                      <button type="button" className="toggle small" disabled={sel.missing || busy !== null} data-parish-open-button
+                      <button type="button" className="toggle" disabled={sel.missing || busy !== null} data-parish-open-button
                               onClick={() => void open(sel.id)}>
                         Открыть
                       </button>
                     )}
-                    <button type="button" className="toggle small" disabled={sel.missing || busy !== null} data-parish-export-button
+                    <button type="button" className="toggle" disabled={sel.missing || busy !== null} data-parish-export-button
                             title="Сохранить копию прихода — например, на Рабочий стол, чтобы переслать помощнику"
                             onClick={() => void exportCopy(sel)}>
                       Сохранить копию…
                     </button>
-                    <button type="button" className="toggle small" disabled={busy !== null} data-parish-rename-button
+                    <button type="button" className="toggle" disabled={busy !== null} data-parish-rename-button
                             title="Переименовать приход" onClick={() => { setNotice(null); setDeleting(null); setRenaming({ id: sel.id, name: sel.name }); }}>
                       Переименовать
                     </button>
@@ -615,7 +620,7 @@ export default function ParishDialog({ onClose }: { onClose: () => void }) {
                         кнопка есть и у них — нажатие объясняет почему (Роман
                         03.11.2026: «причину программа не сообщает, просто
                         отсутствует кнопка удаления»). Справа, отдельно. */}
-                    <button type="button" className="toggle small parishdelete" disabled={busy !== null} data-parish-delete-button
+                    <button type="button" className="toggle parishdelete" disabled={busy !== null} data-parish-delete-button
                             title={sel.current ? "Открытый приход не удаляется" : sel.id === 1 ? "Первый приход программы не удаляется" : "Убрать приход из перечня"}
                             onClick={() => {
                               setNotice(null); setRenaming(null);
@@ -629,7 +634,9 @@ export default function ParishDialog({ onClose }: { onClose: () => void }) {
                 </>
               )}
             </div>
-          )}
+              ),
+            ])}
+          </div>
           <input ref={filePick} type="file" hidden data-import-file
                  accept=".xlsm,.xlsx,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                  onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); }} />

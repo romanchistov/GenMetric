@@ -73,6 +73,11 @@ export default function AliasesBlock() {
   return (
     <div className="cleanupblock" data-aliases>
       <h2 className="sub-h2">Запомненные написания имён и отчеств</h2>
+      {/* Свёрнуто, пока не нужно (Олег 30.11.2026, п. 54: «скрыть по
+          умолчанию, раскрывать при необходимости (как сделано с делами на
+          вкладке "Дело")»). */}
+      <details data-aliases-fold>
+      <summary>{all ? `Показать: ${all.length}` : "Показать"}</summary>
       <p className="hint">
         Что вы выбрали в окне «Какому имени соответствует…»: программа помнит это и больше не спрашивает.
         «Изменить» — выбрать другое слово, «Удалить» — при следующем наборе программа спросит снова.
@@ -113,6 +118,7 @@ export default function AliasesBlock() {
           </table>
         </>
       )}
+      </details>
       {note && <p className="hint" data-aliases-note>{note}</p>}
       {editing && (
         <NameResolve

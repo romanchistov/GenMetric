@@ -731,7 +731,7 @@ h2.savedhead { display: flex; align-items: baseline; justify-content: space-betw
 .parishlist { display: flex; flex-direction: column; gap: 0.15em; margin: 0 0 0.6em; overflow-y: auto; }
 /* Прокрутка — только у списка (Нинель и Роман 24.11.2026: при 12+
    приходах было две — у списка и у всего окна). Окно со списком — колонка:
-   шапка, панель «Выбран: …» и кнопки своей высоты, список забирает остаток
+   шапка и кнопки своей высоты, список забирает остаток
    высоты окна. Окно само прокручивается, только если и при списке в шесть
    строк шрифта всё не помещается (очень маленький экран). */
 .modal[data-modal="parish"]:has(> .parishlist) { display: flex; flex-direction: column; }
@@ -754,9 +754,15 @@ h2.savedhead { display: flex; align-items: baseline; justify-content: space-betw
 .parishitem.picked { background: #dceaf7; box-shadow: inset 0.1875em 0 0 var(--accent), inset 0 0 0 0.0625em #9fbad6; }
 .parishitem input[type="radio"] { flex: none; width: auto; margin: 0.25em 0 0; }
 .parishitem .fieldhint { display: block; }
-/* Панель действий выбранного прихода — под списком, кнопки словами. */
-.parishpanel { margin: 0 0 0.6em; padding: 0.5em 0.45em; background: #f1f6fb; border: 0.0625em solid #c9d9ea; border-radius: 0.5em; }
-.parishpanel .parishpicked { margin: 0 0 0.45em; }
+/* Панель действий выбранного прихода — сразу под его строкой, вплотную
+   (п. 52, 30.11.2026); кнопки — как нижние кнопки окна, по две в ряд. */
+.parishpanel { flex: none; margin: -0.15em 0 0.3em; padding: 0.45em; background: #f1f6fb; border: 0.0625em solid #c9d9ea;
+               border-top: none; border-radius: 0 0 0.5em 0.5em; }
+.parishitem.picked:has(+ .parishpanel) { border-radius: 0.4em 0.4em 0 0; }
+.parishactions.parishbuttons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.4em; }
+/* Крупный шрифт и узкая форма рядом со сканом: надпись переносится внутри
+   кнопки, а не вылезает за рамку (стенд s83). */
+.parishbuttons button.toggle { min-width: 0; white-space: normal; }
 .parishpanel [data-parish-confirm] { margin: 0; }
 .parishactions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em; }
 .parishactions button.toggle.small { padding: 0.15em 0.4em; }
@@ -766,7 +772,7 @@ h2.savedhead { display: flex; align-items: baseline; justify-content: space-betw
    прижата вправо: при крупном шрифте или узкой форме (скан рядом) кнопки
    переносятся, и прижатая «Удалить» оставляла пустоту слева (Роман
    19.11.2026: «кривое расположение»); ряд идёт слева направо без пустот. */
-.parishactions .parishdelete { margin-left: 0.45em; }
+.parishactions:not(.parishbuttons) .parishdelete { margin-left: 0.45em; }
 /* Окно чуть шире общего (34em), когда есть место; обычно его ширину держит
    колонка формы (~470 точек) — под неё и рассчитаны кнопки панели. */
 .modal[data-modal="parish"] { max-width: 38em; }
@@ -1290,7 +1296,13 @@ body.withscan .overlay { right: auto; width: var(--formw); }
 .scanwait { margin: auto; color: var(--muted); }
 
 /* Очистка справочников (04.11.2026): список с отметками, прокручивается. */
-.cleanuplist { max-height: calc(100vh - 16em); overflow-y: auto; margin-bottom: 0.5em; }
+.cleanuplist { max-height: calc(100vh - 16em); overflow-y: auto; margin-bottom: 0.5em; padding-left: 0.2em; }
+/* Одна прокрутка — у списка (Олег 30.11.2026, п. 55: при двух полосах
+   флажки «некрасиво сдвигаются влево, как будто обрезаны»). Окно — колонка,
+   как «Приходы»: текст и кнопки своей высоты, список — остаток. */
+.modal[data-modal="cleanup"]:has(> .cleanuplist) { display: flex; flex-direction: column; }
+.modal[data-modal="cleanup"]:has(> .cleanuplist) > * { flex-shrink: 0; }
+.modal[data-modal="cleanup"]:has(> .cleanuplist) > .cleanuplist { flex: 0 1 auto; min-height: 6em; max-height: none; }
 .cleanuphead { font-size: 0.9rem; margin: 0.6em 0 0.2em; }
 .cleanupitem { display: block; font-size: 0.85rem; padding: 0.1em 0; }
 /* Флажок — в строке со значением: общее правило полей растягивает input на всю ширину. */

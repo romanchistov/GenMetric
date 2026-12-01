@@ -1,6 +1,7 @@
 // Проверка шага по номеру страницы (src/page.ts). Запуск:
 //     node --experimental-strip-types scripts/test_page.mjs
-import { knownPages, pageForSheet, stepPage, normalizePage, pageOverflow, turnPage, panStep, PAN_TAP, PAN_CRAWL, pdfPage, sheetLabel, viaRust } from "../src/page.ts";
+import { knownPages, pageForSheet, stepPage, normalizePage, pageOverflow, turnPage, panStep, PAN_TAP, PAN_CRAWL, pdfPage, sheetLabel, viaRust, zoomFactor } from "../src/page.ts";
+import { zoomStep } from "../src/keys.ts";
 
 let ok = 0, fail = 0;
 function check(title, got, want) {
@@ -67,6 +68,14 @@ check("через полсекунды — ещё медленнее корот�
 check("шаг растёт с удержанием", panStep(true, 1000) > panStep(true, 500), true);
 check("к полутора секундам — полный шаг", panStep(true, 1500), PAN_TAP);
 check("дальше не растёт", panStep(true, 9000), PAN_TAP);
+// п. 50 (Олег 30.11.2026): Alt+плюс / Alt+минус — масштаб скана.
+const k = (code, alt = true, ctrl = false) => zoomStep({ code, altKey: alt, ctrlKey: ctrl, metaKey: false });
+check("Alt+плюс цифровой клавиатуры — крупнее", k("NumpadAdd"), 1);
+check("Alt+минус цифровой клавиатуры — мельче", k("NumpadSubtract"), -1);
+check("Alt+«=» и Alt+«-» основного ряда — так же", [k("Equal"), k("Minus")].join(), "1,-1");
+check("без Alt и с Ctrl — не масштаб", [k("NumpadAdd", false), k("NumpadAdd", true, true)].join(), "0,0");
+check("крупнее и мельче — взаимно обратны", Math.abs(zoomFactor(1, false) * zoomFactor(-1, false) - 1) < 1e-9, true);
+check("удержание — шаг мельче нажатия", zoomFactor(1, true) < zoomFactor(1, false) && zoomFactor(1, true) > 1, true);
 
 console.log("\nЛисты PDF и TIFF — спринт 2 от 03.11.2026");
 check("лист PDF — «имя.pdf · стр. 12»", sheetLabel("Ф627 МК 1875г.pdf#12"), "Ф627 МК 1875г.pdf · стр. 12");

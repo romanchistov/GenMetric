@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { NEXT_SHEET_KEY, PAN_KEY, PREV_SHEET_KEY, sheetStep } from "./keys";
+import { NEXT_SHEET_KEY, PAN_KEY, PREV_SHEET_KEY, ZOOM_KEY, sheetStep, zoomStep } from "./keys";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { report, warn } from "./errors";
 import ErrorBar from "./ErrorBar";
 import { focusNextField } from "./focus";
-import { pageForSheet, panStep, pdfPage, sheetLabel, viaRust } from "./page";
+import { pageForSheet, panStep, pdfPage, sheetLabel, viaRust, zoomFactor } from "./page";
 import { listen, send, type ScanAct, type ScanSync, type ScanView } from "./scanlink";
 
 /**
@@ -1029,6 +1029,14 @@ function panView(dx: number, dy: number, now = false) {
   v.viewport.applyConstraints(now);
 }
 
+/** Крупнее или мельче вокруг середины блока (п. 50). */
+function zoomView(factor: number, now = false) {
+  const { viewer: v } = live;
+  if (!v) return;
+  v.viewport.zoomBy(factor, undefined, now);
+  v.viewport.applyConstraints(now);
+}
+
 /** Лист виден по ширине целиком — двигать вбок нечего (долг п. 58): тогда
  *  Alt+← и Alt+→ остаются полю («±1» в числовом, переход по словам на Mac). */
 function fitsWidth(): boolean {
@@ -1333,6 +1341,7 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
               <span>{NEXT_SHEET_KEY} — следующий разворот</span>
               <span>{PREV_SHEET_KEY} — предыдущий разворот</span>
               <span>{PAN_KEY} — двигать лист (удержание — быстрее)</span>
+              <span>{ZOOM_KEY} — крупнее и мельче</span>
               <span>номер разворота — щёлкните по числу, наберите, Enter</span>
               <span>колесо мыши — крупнее и мельче, перетаскивание — двигать</span>
             </span>
@@ -1424,6 +1433,16 @@ export function ScanShell({ children }: { children: React.ReactNode }) {
         return;
       }
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      // Alt+плюс / Alt+минус — крупнее и мельче (п. 50).
+      const zoom = zoomStep(e);
+      if (zoom !== 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        const factor = zoomFactor(zoom, e.repeat);
+        if (remote) send("scan", "scan-zoom", { factor, now: e.repeat });
+        else zoomView(factor, e.repeat);
+        return;
+      }
       // Alt+стрелки двигают увеличенный лист (Роман 12.10.2026: «не снимать
       // руки с клавиатуры при чтении документа»). Стрелка — куда идёт
       // взгляд: Alt+↓ показывает то, что ниже. Числовое поле при видимом
@@ -1492,7 +1511,7 @@ export function ScanCaseBlock() {
         {scan.dir
           ? <>Сканы этого дела: <span className="mono">{scan.dir}</span>{scan.missing ? " — папка сейчас не открывается" : `, ${sheetCount(scan)}`}. </>
           : "Сканы дела — файлы JPG, PNG, TIFF или PDF в одной папке. Папку можно и перетащить мышью на окно программы. "}
-        Листать, не уходя из поля: {NEXT_SHEET_KEY} и {PREV_SHEET_KEY}; двигать лист — {PAN_KEY} (и когда скан в
+        Листать, не уходя из поля: {NEXT_SHEET_KEY} и {PREV_SHEET_KEY}; двигать лист — {PAN_KEY}, крупнее и мельче — {ZOOM_KEY} (и когда скан в
         отдельном окне). Запись запоминает разворот, с которого набрана.
       </p>
     </div>
@@ -1512,6 +1531,7 @@ export function ScanWindow() {
     return listen<ScanSync>("scan-sync", setSync, () => send("main", "scan-act", { kind: "ready" } satisfies ScanAct));
   }, []);
   useEffect(() => listen<{ dx: number; dy: number; now: boolean }>("scan-pan", (p) => panView(p.dx, p.dy, p.now)), []);
+  useEffect(() => listen<{ factor: number; now: boolean }>("scan-zoom", (p) => zoomView(p.factor, p.now)), []);
   useEffect(() => {
     const act = (a: ScanAct) => send("main", "scan-act", a);
     const held = { key: "", since: 0 };
@@ -1530,6 +1550,12 @@ export function ScanWindow() {
         return;
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const zoom = zoomStep(e);
+        if (zoom !== 0 && live.viewer) {
+          e.preventDefault();
+          zoomView(zoomFactor(zoom, e.repeat), e.repeat);
+          return;
+        }
         const pan = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key];
         if (pan && live.viewer) {
           e.preventDefault();

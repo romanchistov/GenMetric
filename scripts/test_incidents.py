@@ -2536,7 +2536,7 @@ def incident_20261019_oshibki_svyazej():
     # набором.
     check("переход на вкладку не замораживает листание (свой лист у вкладки); Alt+PageDown набором не считается",
           'if (visible && !shown) freeze(true);' not in scan and "if (e.altKey || e.ctrlKey || e.metaKey) return;" in scan
-          and 'invoke<ScanFiles>("scan_state", { year, section })' in scan)
+          and 'invoke<ScanFiles>("scan_state", { year, section, arch })' in scan)
     check("блок скана изначально включён, выключенный руками — нет", 'if (v !== "0") setOnState(true);' in scan)
     check("новый год на любой форме — дело года, все формы с чистого листа, окно папки; дальний пустой год (опечатка) — нет",
           # С 01.12.2026 — годы внутри дела вкладки (схема 15).
@@ -2797,15 +2797,15 @@ def incident_20261124_skan_po_vkladkam():
           'keys.push(format!("scan_last_{y}_{s}"));' in main and "fn scan_inherit(" in main)
     scan = strip_comments(read("src/scan.tsx"))
     check("окно скана читает и запоминает место видимой вкладки",
-          'invoke<ScanFiles>("scan_state", { year, section })' in scan
-          and 'invoke("scan_remember", { year, file, section: sect })' in scan)
+          'invoke<ScanFiles>("scan_state", { year, section, arch })' in scan
+          and 'invoke("scan_remember", { year, file, section: sect, arch: archRef.current })' in scan)
     check("показ записи (peek) переживает смену вкладки; лист перед сменой запоминается сразу (ревьюер 24.11.2026)",
           "const keep = s.dir === dirRef.current ? peeked.current : null;" in scan
           and "const pend = pendingRemember.current;" in scan
           # Второй круг ревью: вперёд и сразу назад — ожидание отменено.
           and "return () => { window.clearTimeout(timer); pendingRemember.current = null; };" in scan)
     check("новый год без своей папки — папка прежнего, без окна выбора",
-          'invoke<boolean>("scan_inherit", { from, to })' in scan and "askDir(y, was)" in read("src/newyear.ts"))
+          'invoke<boolean>("scan_inherit", { from, to, arch: archRef.current })' in scan and "askDir(y, was)" in read("src/newyear.ts"))
 
 
 
@@ -2834,7 +2834,7 @@ def incident_20261124_skan_god_vkladki():
     scan = strip_comments(read("src/scan.tsx"))
     i = scan.find("const year = loadedYear.current ?? null;")
     check("лист запоминается под показанным годом (loadedYear), смена года его не теряет",
-          0 <= i < scan.find("pendingRemember.current = { year, section: sect, file };", i)
+          0 <= i < scan.find("pendingRemember.current = { year, section: sect, file, arch: archRef.current };", i)
           and "}, [file]);" in scan[i:i + 1500])
 
 
@@ -2854,7 +2854,7 @@ def incident_20261124_skan_zapisi_drugogo_goda():
           0 <= i and ('if (entryYear === null || year === null) return "другое дело";' + chr(10)
                       + '          visit(name, entryYear, away === "edit" ? "edit" : "link");' + chr(10)
                       + '          return "ok";') in scan[i:i + 600]
-          and 'invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true })' in scan)
+          and 'invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: archRef.current })' in scan)
     check("место набора отложено и возвращается «к набору»; новая запись чужой лист не получает",
           "const base = visitBase.current;" in scan
           # Пока показан чужой год, новая запись получает лист места набора.
@@ -3014,6 +3014,34 @@ def incident_20261130_zhena_s_devichej_familiej():
           "wifeWithHusbandSurname(wife.iof, hint.iof)" in birth)
     check("правило закреплено проверкой имён",
           "wifeWithHusbandSurname(" in read("scripts/test_names.mjs"))
+
+
+def incident_20261130_papka_ushla_k_chuzhomu_godu():
+    """Олег 30.11.2026 (ответ на 1.0.4, переписка с Романом): «привязалась
+    папка 1859ого к 1858 году. Не открываются в ней сканы»; «назад вернуть
+    папку сканов для 1858 я не могу». Папка сканов была настройкой года, а на
+    экране «Дело» года нет — кнопка «Папка сканов» отдавала папку году
+    последней открытой вкладки.
+
+    Защита (схема 15, спека 2026-12-01-dela-arhivnye, Д): папка — у архивного
+    дела (ключ «case_<номер>»), одна на все его годы; блок скана знает дело
+    вкладки; кнопка на «Делах» называет дело, к которому привяжется папка;
+    смена папки дела — мягкая проверка по файлам записей. Тесты крейта
+    `scan_dirs_follow_case`, `nested_subdirs`; стенд s119.
+    """
+    main = read("src-tauri/src/main.rs")
+    check("ключ настроек скана — дело, а не год", 'Some(a) => format!("case_{a}"),' in main
+          and "let slot = scan_slot(year, arch);" in main)
+    check("блок скана получает дело вкладки", "arch={scanSection !== null ? tabArch[scanSection as 1 | 2 | 3] ?? null : null}" in read("src/App.tsx")
+          and 'invoke<ScanFiles>("scan_state", { year, section, arch })' in read("src/scan.tsx"))
+    check("кнопка папки на «Делах» называет дело", "<ScanCaseBlock caseTitle=" in read("src/App.tsx")
+          and "дела «${caseTitle}»…" in read("src/scan.tsx"))
+    check("смена папки дела — мягкая проверка по сканам записей",
+          "не найдено ни одного — папка не изменена" in main and 'statement("arch_scan_files")' in main)
+    check("новый год дела папку не спрашивает и не передаёт — она одна у дела",
+          "if arch.is_some() {\n        return Ok(false);\n    }" in main)
+    check("поведение держат тесты крейта", "fn scan_dirs_follow_case()" in read("src-tauri/core/src/cases.rs")
+          and "fn nested_subdirs()" in read("src-tauri/core/src/scans.rs"))
 
 
 def incident_20261130_delo_zavodilos_molcha():
@@ -3320,6 +3348,7 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261130_papka_ushla_k_chuzhomu_godu,
     incident_20261130_delo_zavodilos_molcha,
     incident_20261130_flazhki_ochistki_obrezany,
     incident_20261130_chelovek_iz_np_ne_v_podskazke,

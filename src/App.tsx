@@ -354,7 +354,9 @@ export default function App() {
   }
 
   return (
-    <ScanProvider year={scanYear} section={scanSection} ready={!!startup && !startup.error}>
+    <ScanProvider year={scanYear} section={scanSection}
+                  arch={scanSection !== null ? tabArch[scanSection as 1 | 2 | 3] ?? null : null}
+                  ready={!!startup && !startup.error}>
     <ScanShell>
     <div className={screen === "search" ? "app wide" : "app"}>
       <ErrorBar />
@@ -432,7 +434,7 @@ export default function App() {
                           и поручителем. {FIND_KEY} из блока персоны при наборе ищет сразу её.
                         </p>
                       </div>
-                      <ScanCaseBlock />
+                      <ScanCaseBlock caseTitle={archs?.find((r) => r.case.id === tabArch[(lastFormSection.current ?? 1) as 1 | 2 | 3])?.shown ?? null} />
                       <OneColumn on={oneColumn} onToggle={toggleOneColumn} />
                     </>} />
       </div>

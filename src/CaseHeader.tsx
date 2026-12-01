@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Suggest from "./Suggest";
 import { focusNextField } from "./focus";
-import { dismissWarn, report } from "./errors";
+import { dismissWarn, report, warn } from "./errors";
 import { dirtyForms } from "./dirty";
 import ExportPanel from "./ExportPanel";
 import ParishDialog from "./ParishDialog";
@@ -198,6 +198,42 @@ function CaseDialog({ initial, onClose, onDone }: {
   const [busy, setBusy] = useState(false);
   const [twin, setTwin] = useState<string | null>(null);
   const created = initial.id === 0;
+  // Папка сканов дела (сессия 2, спека п. 5, 19, 22): выбранная, прежняя и
+  // подсказка — вложенная папка с номером дела в имени.
+  const [dir, setDir] = useState<string | null>(null);
+  const [dirWas, setDirWas] = useState<string | null>(null);
+  const [suggest, setSuggest] = useState<string | null>(null);
+  useEffect(() => {
+    if (created) return;
+    invoke<string | null>("get_setting", { key: `scan_dir_case_${initial.id}` })
+      .then((d) => { setDir(d || null); setDirWas(d || null); })
+      .catch((e) => report("Не удалось прочитать папку сканов дела", e));
+  }, [created, initial.id]);
+  async function pickDir() {
+    try {
+      // Системное окно роботу стенда и e2e недоступно — путь даёт подмена.
+      const hook = (window as unknown as { __pickScanDir?: () => string | null }).__pickScanDir;
+      const got = hook ? (() => { const p = hook(); return p ? { path: p, suggest: null } : null; })()
+        : await invoke<{ path: string; suggest: string | null } | null>("arch_pick_dir", { delo: c.delo });
+      if (!got) return;
+      setDir(got.path);
+      setSuggest(got.suggest && got.suggest !== got.path ? got.suggest : null);
+    } catch (e) {
+      report("Не удалось выбрать папку сканов", e);
+    }
+  }
+  /** Папка выбрана — дело её получает (с мягкой проверкой). false — не сменили. */
+  async function applyDir(id: number): Promise<boolean> {
+    if (!dir || dir === dirWas) return true;
+    let s = await invoke<{ confirm?: string | null; dir: string | null }>("arch_set_dir", { arch: id, path: dir });
+    if (s.confirm) {
+      if (!window.confirm(`${s.confirm}\n\nСменить папку дела всё равно?`)) return false;
+      s = await invoke("arch_set_dir", { arch: id, path: dir, force: true });
+    }
+    // Блок скана показывает это дело — пусть перечитает папку.
+    window.dispatchEvent(new Event("scan-reload"));
+    return true;
+  }
   usePlaceRenamed((oldName, newName) =>
     setC((prev) => ((prev.village ?? "").trim() === oldName ? { ...prev, village: newName } : prev)));
   const set = (k: keyof ArchCase) => (v: string) => setC((prev) => ({ ...prev, [k]: v === "" ? null : v }));
@@ -287,7 +323,16 @@ function CaseDialog({ initial, onClose, onDone }: {
         setTwin(done.twin_title ?? "");
         return;
       }
+      let refused: string | null = null;
+      try {
+        await applyDir(done.id);
+      } catch (e) {
+        refused = String(e).replace(/^Error: /, "");
+      }
       onDone(done.id, created);
+      // Дело сохранено, папка — нет (мягкая проверка отказала): отказ с
+      // объяснением — жёлтой полосой, после onDone (тот гасит прежние полосы).
+      if (refused) warn("Папка сканов дела не изменена", refused);
     } catch (e) {
       report(created ? "Не удалось создать дело" : "Не удалось сохранить дело", e);
     } finally {
@@ -302,6 +347,20 @@ function CaseDialog({ initial, onClose, onDone }: {
           ? "Как на обложке дела. Годы и разделы (рождения, браки, смерти) у дела любые — их ставит форма."
           : "Изменится у всех записей этого дела."}
       </p>
+      {/* Папка — первой: скан открывается рядом, реквизиты вписываются по нему
+          (Олег 30.11: «а как я их вобью, не открыв картинки?»). */}
+      <div className="row casedir">
+        <button type="button" className="toggle" data-case-dir onClick={() => void pickDir()}>
+          {dir ? "Другая папка сканов…" : "Папка сканов…"}
+        </button>
+        <span className="fieldhint mono" data-case-dir-path>{dir ?? "можно выбрать и позже"}</span>
+      </div>
+      {suggest && (
+        <p className="hint" data-case-dir-suggest>
+          Похоже, это папка дела: <span className="mono">{suggest}</span>{" "}
+          <button type="button" className="linkish" onClick={() => { setDir(suggest); setSuggest(null); }}>Взять</button>
+        </p>
+      )}
       <Suggest label="Архив" kind="archive" browse value={c.archive ?? ""} onChange={set("archive")} />
       <div className="row fod">
         {text("Фонд", "fond")}

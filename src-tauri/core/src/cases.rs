@@ -563,7 +563,8 @@ mod tests {
         assert_eq!(orphans(&conn).unwrap(), 0);
         println!("дел года получили дело: {n}; записей {}", before.len());
         for r in list(&conn).unwrap() {
-            println!("  {} — {} · записей {}", r.shown, cipher(&r.case), r.entries);
+            let dir = crate::parish::setting_get(&conn, &format!("scan_dir_case_{}", r.case.id)).unwrap().unwrap_or_default();
+            println!("  {} — {} · записей {} · папка «{dir}»", r.shown, cipher(&r.case), r.entries);
         }
     }
 

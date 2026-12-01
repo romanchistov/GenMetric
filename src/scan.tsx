@@ -28,7 +28,11 @@ import { listen, send, type ScanAct, type ScanSync, type ScanView } from "./scan
  *  папке есть и картинки, и PDF (иначе null); `other` — листы другого вида;
  *  `bad` — листы, которые программа показать не может, и почему. */
 type ScanFiles = { dir: string | null; files: string[]; sep: string; missing: string | null; open: string | null;
-                   kind: SheetKind | null; other: string[]; bad: Record<string, string> };
+                   kind: SheetKind | null; other: string[]; bad: Record<string, string>;
+                   /** Вложенные папки папки дела и показанная (схема 15, п. 20). */
+                   subs?: string[]; sub?: string;
+                   /** Мягкая проверка смены папки дела: вопрос (п. 22). */
+                   confirm?: string | null };
 export type SheetKind = "images" | "pdf";
 
 /** Адрес листа для окна: JPG и PNG — с диска (протокол `asset`), страницы
@@ -56,6 +60,11 @@ type Scan = {
   kind: SheetKind | null;
   /** Показать картинки или листы PDF (выбор помнится по году дела). */
   setKind: (kind: SheetKind) => void;
+  /** Вложенные папки папки дела со сканами, показанная ("" — сама папка
+   *  дела) и выбор другой (схема 15, спека 2026-12-01-dela-arhivnye, п. 20). */
+  subs?: string[];
+  sub?: string;
+  setSub?: (sub: string) => void;
   /** Листы, которые программа показать не может, и почему. */
   bad: Record<string, string>;
   /** Папка выбрана, но не читается, — что сказать человеку. */
@@ -121,7 +130,11 @@ const FORM_MIN = 380;
 
 /** `section` — видимая вкладка (1 рождения, 2 браки, 3 смерти): у каждой
  *  вкладки свой лист в папке года (задача 3, Роман 24.11.2026). */
-export function ScanProvider({ year, section, ready, children }: { year: number | null; section: number | null; ready: boolean; children: React.ReactNode }) {
+export function ScanProvider({ year, section, arch, ready, children }: { year: number | null; section: number | null;
+  /** Архивное дело вкладки (схема 15): папка и места скана — у дела. */
+  arch: number | null; ready: boolean; children: React.ReactNode }) {
+  const archRef = useRef(arch);
+  archRef.current = arch;
   const [on, setOnState] = useState(false);
   const [state, setState] = useState<ScanFiles>(EMPTY);
   const [index, setIndex] = useState(0);
@@ -155,7 +168,7 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
    *  двигает (лист — ещё прежней вкладки). */
   const loading = useRef(false);
   /** Запоминание, которое ждёт своих 0,6 с: смена вкладки делает его сразу. */
-  const pendingRemember = useRef<{ year: number | null; section: number | null; file: string } | null>(null);
+  const pendingRemember = useRef<{ year: number | null; section: number | null; file: string; arch: number | null } | null>(null);
   /** Задача 10: показан скан записи другого года — место набора (папка и лист
    *  вкладки) отложено здесь; смена вкладки кладёт сюда место новой вкладки. */
   const visitBase = useRef<{ state: ScanFiles; index: number } | null>(null);
@@ -214,6 +227,12 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
   /** Год, для которого спросить папку, если её нет (`askDir`), и год, чья
    *  папка уже прочитана. */
   const askFor = useRef<number | null>(null);
+  // Папку дела сменили в окне «Новое дело» / «Исправить» (схема 15) — перечитать.
+  useEffect(() => {
+    const on = () => setReloadDir((n) => n + 1);
+    window.addEventListener("scan-reload", on);
+    return () => window.removeEventListener("scan-reload", on);
+  }, []);
   const loadedYear = useRef<number | null | undefined>(undefined);
   const pickRef = useRef<() => void>(() => {});
   useEffect(() => {
@@ -225,11 +244,11 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
     if (pend) {
       pendingRemember.current = null;
       remembered.current = `${pend.year}|${pend.section}|${pend.file}`;
-      invoke("scan_remember", { year: pend.year, file: pend.file, section: pend.section })
+      invoke("scan_remember", { year: pend.year, file: pend.file, section: pend.section, arch: pend.arch })
         .catch((e) => report("Открытый скан не запомнен", e));
     }
     loading.current = true;
-    invoke<ScanFiles>("scan_state", { year, section })
+    invoke<ScanFiles>("scan_state", { year, section, arch })
       .then((s) => {
         if (mine !== loadSeq.current) return;
         loading.current = false;
@@ -267,7 +286,7 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
             const from = askFrom.current;
             const to = year;
             if (from !== null && to !== null) {
-              invoke<boolean>("scan_inherit", { from, to })
+              invoke<boolean>("scan_inherit", { from, to, arch: archRef.current })
                 .then((given) => {
                   if (!given) { pickRef.current(); return; }
                   warn(`Сканы ${to} года — из той же папки, что у ${from}`,
@@ -282,7 +301,7 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
         }
       })
       .catch((e) => { loading.current = false; report("Не удалось прочитать папку сканов", e); });
-  }, [year, section, ready, apply, reloadDir]);
+  }, [year, section, arch, ready, apply, reloadDir]);
 
   // Окно: блок включён — узкое окно расширяется, выключен — возвращается.
   // Скан отдельным окном — блока нет, окно программы как без скана.
@@ -362,10 +381,18 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
     // даёт подмена `window.__pickScanDir`; дальше всё настоящее.
     const hook = (window as unknown as { __pickScanDir?: () => string | null }).__pickScanDir;
     const asked = hook
-      ? Promise.resolve(hook()).then((path) => (path ? invoke<ScanFiles>("scan_set_dir", { year, path, section }) : null))
-      : invoke<ScanFiles | null>("scan_pick_dir", { year, section });
+      ? Promise.resolve(hook()).then((path) => (path ? invoke<ScanFiles>("scan_set_dir", { year, path, section, arch: archRef.current }) : null))
+      : invoke<ScanFiles | null>("scan_pick_dir", { year, section, arch: archRef.current });
     asked
-      .then((s) => { if (s && mine === loadSeq.current) { loadedFor(year, section); chosen(s); } })
+      .then(async (s) => {
+        // Мягкая проверка (спека п. 22): в новой папке нашлась только часть
+        // сканов записей дела — спросить; согласие — сменить всё равно.
+        if (s?.confirm) {
+          if (!s.dir || !window.confirm(`${s.confirm}\n\nСменить папку дела всё равно?`)) return;
+          s = await invoke<ScanFiles>("scan_set_dir", { year, path: s.dir, section, arch: archRef.current, force: true });
+        }
+        if (s && mine === loadSeq.current) { loadedFor(year, section); chosen(s); }
+      })
       .catch((e) => report("Не удалось открыть папку сканов", e));
   }, [chosen, loadedFor]);
 
@@ -398,7 +425,7 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
     const dropped = (path: string) => {
       const mine = ++loadSeq.current;
       const year = yearRef.current, section = sectionRef.current;
-      invoke<ScanFiles>("scan_set_dir", { year, path, dropped: true, section })
+      invoke<ScanFiles>("scan_set_dir", { year, path, dropped: true, section, arch: archRef.current })
         .then((s) => {
           if (mine !== loadSeq.current) return;
           // Ничего не изменилось и открывать нечего — бросили не скан.
@@ -465,7 +492,7 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
 
   const visit = useCallback((name: string, y: number, mode: "edit" | "link") => {
     const mine = ++visitSeq.current;
-    invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true })
+    invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: archRef.current })
       .then((s) => {
         if (mine !== visitSeq.current) return;
         // Запись на правке, а её листа не показать — чужой лист прежнего
@@ -536,11 +563,11 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
     }
     // Отметка «запомнено» — только когда запись ушла: отменённое ожидание
     // (пролистали дальше, открыли запись) не должно считаться сделанным.
-    pendingRemember.current = { year, section: sect, file };
+    pendingRemember.current = { year, section: sect, file, arch: archRef.current };
     const timer = window.setTimeout(() => {
       pendingRemember.current = null;
       remembered.current = `${year}|${sect}|${file}`;
-      invoke("scan_remember", { year, file, section: sect }).catch((e) => report("Открытый скан не запомнен", e));
+      invoke("scan_remember", { year, file, section: sect, arch: archRef.current }).catch((e) => report("Открытый скан не запомнен", e));
     }, 600);
     // Лист сменился раньше 0,6 с — его ожидание отменено (ревьюер 24.11.2026:
     // вперёд и сразу назад — запоминался лист, с которого ушли).
@@ -567,7 +594,7 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
       setAway(null);
       if (heldFlipped.current && state.kind) {
         heldFlipped.current = false;
-        invoke("scan_remember_kind", { year, kind: state.kind })
+        invoke("scan_remember_kind", { year, kind: state.kind, arch: archRef.current })
           .catch((e) => report("Вид сканов не запомнен", e));
       }
     };
@@ -684,10 +711,19 @@ export function ScanProvider({ year, section, ready, children }: { year: number 
       },
       kind: state.kind,
       bad: state.bad,
+      subs: state.subs ?? [],
+      sub: state.sub ?? "",
+      setSub: (sub) => {
+        const mine = ++loadSeq.current;
+        const section = sectionRef.current;
+        invoke<ScanFiles>("scan_set_sub", { year, section, arch: archRef.current, sub })
+          .then((s) => { if (mine === loadSeq.current) { loadedFor(year, section); apply(s); } })
+          .catch((e) => report("Не удалось открыть папку", e));
+      },
       setKind: (kind) => {
         const mine = ++loadSeq.current;
         const section = sectionRef.current;
-        invoke<ScanFiles>("scan_set_kind", { year, kind, section })
+        invoke<ScanFiles>("scan_set_kind", { year, kind, section, arch: archRef.current })
           .then((s) => { if (mine === loadSeq.current) { loadedFor(year, section); apply(s); } })
           .catch((e) => report("Не удалось переключить вид сканов", e));
       },
@@ -1321,6 +1357,14 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
             <span className="long">{scan.keepPlace ? "то же место" : "к верху"}</span>
             <span className="short" aria-hidden>{scan.keepPlace ? "⇔" : "⤒"}</span>
           </button>
+          {/* Вложенные папки папки дела (по годам, разделам…) — у вкладки своя. */}
+          {(scan.subs?.length ?? 0) > 0 && scan.setSub && (
+            <select className="scansub" data-scan-sub value={scan.sub ?? ""} title="Папка внутри папки дела"
+                    onChange={(e) => scan.setSub?.(e.target.value)}>
+              <option value="">(папка дела)</option>
+              {scan.subs!.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+          )}
           <button type="button" className="toggle small" data-scan-dir {...keep} onClick={scan.pickDir}
                   title={scan.dir ? `Папка: ${scan.dir}` : "Выбрать папку со сканами дела"}><span className="long">папка…</span><span className="short" aria-hidden>📁</span></button>
           {!windowed && (
@@ -1490,7 +1534,12 @@ export function ScanShell({ children }: { children: React.ReactNode }) {
 }
 
 /** Блок на экране «Дело»: включить скан и выбрать папку этого дела. */
-export function ScanCaseBlock() {
+export function ScanCaseBlock({ caseTitle }: {
+  /** Дело, чья папка выбирается (дело вкладки, где работали последней; схема
+   *  15): на кнопке — его название (Олег 30.11.2026: папка 1859 года ушла к
+   *  1858 — на «Деле» не было видно, к чему она привяжется). */
+  caseTitle?: string | null;
+}) {
   const scan = useScan();
   return (
     <div className="findblock scanblock">
@@ -1505,7 +1554,7 @@ export function ScanCaseBlock() {
         {scan.on && scan.detached ? "Спрятать окно скана" : "Скан отдельным окном"}
       </button>{" "}
       <button type="button" className="toggle" data-scan-pick onClick={scan.pickDir}>
-        {scan.dir ? "Сменить папку сканов…" : "Папка сканов дела…"}
+        {scan.dir ? "Сменить папку сканов" : "Папка сканов"}{caseTitle ? ` дела «${caseTitle}»…` : " дела…"}
       </button>
       <p className="hint">
         {scan.dir

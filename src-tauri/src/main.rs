@@ -2642,7 +2642,8 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
             }
             if found < files.len() && force != Some(true) {
                 return Ok(ScanState { confirm: Some(format!("В «{dir}» найдено {found} из {} сканов записей дела. Остальные записи останутся без скана, пока их файлы не появятся в этой папке.", files.len())),
-                                      ..scan_empty(None, None) });
+                                      // Папка — окну, чтобы оно могло спросить и повторить с `force`.
+                                      ..scan_empty(Some(dir.clone()), None) });
             }
         }
     }

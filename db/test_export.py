@@ -648,6 +648,18 @@ def main() -> int:
         db.execute("UPDATE entry SET scan_file = 'лист #3.jpg' WHERE id = ?", (first[0],))
         check("скан: «#» в имени картинки — не страница PDF",
               list(scan_of()) == ["лист #3.jpg", "/Users/r/сканы/дело 18/лист #3.jpg"], str(scan_of()))
+        # Схема 15 (01.12.2026): папка — у архивного дела, лист — во вложенной
+        # папке («Рождения/лист 12.jpg»); у дела папки нет — папка года.
+        db.execute("INSERT INTO arch_case (id, village) VALUES (77, 'Тест')")
+        db.execute("UPDATE mk_case SET arch_id = 77 WHERE id = (SELECT case_id FROM entry WHERE id = ?)", (first[0],))
+        db.execute("UPDATE entry SET scan_file = 'Рождения/лист 12.jpg' WHERE id = ?", (first[0],))
+        check("скан: у дела папки нет — папка года (запасной путь перехода)",
+              scan_of()[1] == "/Users/r/сканы/дело 18/Рождения/лист 12.jpg", str(scan_of()))
+        db.execute("INSERT OR REPLACE INTO setting (key, value) VALUES ('scan_dir_case_77', 'D:\Горелое')")
+        check("скан: папка дела и вложенная папка — разделителем папки",
+              scan_of()[1] == "D:\Горелое\Рождения\лист 12.jpg", str(scan_of()))
+        db.execute("UPDATE mk_case SET arch_id = NULL WHERE arch_id = 77")
+        db.execute("DELETE FROM arch_case WHERE id = 77")
         db.execute("UPDATE entry SET scan_file = 'лист 12.jpg' WHERE id = ?", (first[0],))
         check("скан: у записи без файла обе колонки пусты",
               all(list(x[55:]) == [None, None] for x in rows(db, sql, "excel_births") if x[0] != 1))

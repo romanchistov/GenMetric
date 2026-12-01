@@ -1145,6 +1145,10 @@ def pdf_tiff_scans(driver, root, scan_attr):
     check("TIFF показан в окне (Rust перекодировал его в PNG)",
           wait_until(lambda: scan_attr("data-scan-loaded") == "лист 0.tif", 20) and not scan_attr("data-scan-problem"),
           f"показан: {scan_attr('data-scan-loaded')!r}, беда: {scan_attr('data-scan-problem')!r} | {error_details(driver)}")
+    # Папка принята — копия листа записи больше не нужна: дальше запись на
+    # правке должна открыться без своего листа («привязать к открытому»), а
+    # в картинках — один TIFF, как до схемы 15.
+    (folder / "лист 1.jpg").unlink()
     driver.execute_script("document.querySelector('[data-scan-kind-set=pdf]').click();")
     check("«PDF» — три листа PDF, первый — «дело 1897.pdf#1»",
           wait_until(lambda: scan_attr("data-scan-count") == "3" and scan_attr("data-scan-file") == "дело 1897.pdf#1", 15),
@@ -1243,15 +1247,17 @@ def pdf_tiff_scans(driver, root, scan_attr):
         "  note: null, uncertain: null, persons: [P('child', 10, 'Тест', null, null, 'М', null), father, mother]});"
         "const place = 'Заборье (Нежитино)';"
         "(async () => {"
+        # Схема 15: запись из окна — только в выбранное дело (без дела — отказ).
+        "  const arch = (await call('arch_list', {}))[0].case.id;"
         "  const ids = [];"
         "  const keep = (r) => { ids.push(r.id); return r; };"
         "  let got, failed = null;"
         "  try {"
-        "  keep(await call('entry_save', {entry: birth(91, 5, P('father', 20, 'Аким', 'Карпов', 'Тестов', 'М', place),"
+        "  keep(await call('entry_save', {arch, entry: birth(91, 5, P('father', 20, 'Аким', 'Карпов', 'Тестов', 'М', place),"
         "    P('mother', 30, 'Анна', 'Петрова', null, 'Ж', place))}));"
-        "  keep(await call('entry_save', {entry: birth(90, 3, P('father', 20, 'Аким', 'Карпов', 'Тестов', 'М', place),"
+        "  keep(await call('entry_save', {arch, entry: birth(90, 3, P('father', 20, 'Аким', 'Карпов', 'Тестов', 'М', place),"
         "    P('mother', 30, 'Дарья', 'Ильина', null, 'Ж', place))}));"
-        "  keep(await call('entry_save', {entry: birth(92, 9, P('father', 20, 'Савва', 'Ильин', 'Тестов', 'М', place),"
+        "  keep(await call('entry_save', {arch, entry: birth(92, 9, P('father', 20, 'Савва', 'Ильин', 'Тестов', 'М', place),"
         "    P('mother', 30, 'Ксения', 'Ивановна', null, 'Ж', place))}));"
         "  const two = await call('suggest_person', {prefix: 'Аким Карпов Тестов', limit: 6, gender: 'М', preferInfant: false,"
         "    keepWifeRank: false, wives: true});"

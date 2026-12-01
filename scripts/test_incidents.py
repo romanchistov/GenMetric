@@ -734,8 +734,9 @@ def incident_20261002_odno_delo_na_vse_gody():
     forms = [strip_comments(read(f"src/{f}")) for f in ("BirthForm.tsx", "MarriageForm.tsx", "DeathForm.tsx")]
     check("формы не решают, к какому делу запись, и напоминают о новом годе",
           all("new_case_year" in t and "caseId: mkCase.id" not in t for t in forms))
+    # С 01.12.2026 (схема 15) — архивные дела: «Дела» и «Исправить» в окне.
     check("экран «Дело» показывает дела прихода и даёт исправить реквизиты дела (задача 16)",
-          '"case_list"' in read("src/CaseHeader.tsx") and '"case_fix"' in read("src/CaseHeader.tsx"))
+          '"arch_list"' in read("src/CaseHeader.tsx") and "data-case-fix={r.case.id}" in read("src/CaseHeader.tsx"))
     check("поведение проверено: test_entry, test_upgrade, test_export",
           "9г. Дело — на год книги" in read("db/test_entry.py")
           and "дело на год: у 1896 и 1897 годов" in read("db/test_upgrade.py")
@@ -772,8 +773,9 @@ def incident_20261003_otvet_na_prihody():
     check("три ветки сохранения дела проверены тестом крейта", "fn case_free_order" in read("src-tauri/core/src/records.rs"))
     ch = read("src/CaseHeader.tsx")
     # С 23.11.2026 (задача 16, Роман): «из вкладки дело убрать год».
-    check("года на экране «Дело» нет: реквизиты — текущие",
-          'label="Год книги"' not in ch and '"case_reqs_save"' in ch)
+    # С 01.12.2026 (схема 15): реквизиты — у архивного дела, год — у записи.
+    check("года на экране «Дело» нет: реквизиты — у дела, год — в формах",
+          'label="Год книги"' not in ch and '"arch_save"' in ch)
     blocks = dict(re.findall(r"-- @(\w+)\n(.*?)(?=\n-- @|\Z)", read("db/statements.sql"), re.S))
     inf = strip_comments(blocks.get("infant_suggest", ""))
     check("подсказка младенца: окно 4 года (с 14.10, было 2), деревня, имя родителя",
@@ -1168,9 +1170,9 @@ def incident_20261008_chistaya_postavka():
     check("«законная жена его» вне поля матери — по званию мужа",
           'hint.rank = Some(genmetric_core::records::wife_rank(rank.as_deref()).to_string());' in main_rs
           and "keepWifeRank" in read("src/BirthForm.tsx").split('title="Мать"', 1)[-1][:500])
-    check("версия схемы 14 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
-          "12 — объединённые пункты, 13 — слияние приходов, 14 — «чей родственник»)",
-          "SCHEMA_VERSION = 14" in build and "SCHEMA_VERSION: i64 = 14" in read("src-tauri/core/src/db.rs"))
+    check("версия схемы 15 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
+          "12 — объединённые пункты, 13 — слияние приходов, 14 — «чей родственник», 15 — архивные дела)",
+          "SCHEMA_VERSION = 15" in build and "SCHEMA_VERSION: i64 = 15" in read("src-tauri/core/src/db.rs"))
 
 
 def incident_20261009_otvet_na_sborku_08_10():
@@ -1654,8 +1656,10 @@ def incident_20261016_oshibki_i_dovodka():
     case = read("src/CaseHeader.tsx")
     # С 23.11.2026 (задача 16) года на «Деле» нет: «Сохранить» год окна не
     # двигает — папка сканов не может уйти в чужой год.
+    # С 01.12.2026 (схема 15) год формы — из дела вкладки (последний год с
+    # записями раздела), «Дела» года форм не трогают вовсе.
     check("«Сохранить» на «Деле» год окна не меняет (папка сканов — своего года)",
-          "onWorkYear" not in case and "year: prev?.year ?? c.year" in read("src/App.tsx"))
+          "onWorkYear" not in case and "year: startYear(row, section)" in read("src/App.tsx"))
     check("обрывок со звёздочками не открывает сверку имени и по Enter при открытом списке",
           "if (maskFragment(text)) return;" in read("src/IofField.tsx"))
     check("у нового пункта курсор — в «Тип», окно отдаёт data-autofocus первым",
@@ -2310,11 +2314,13 @@ def incident_20261104_ochistka_spravochnikov_i_dolg():
     check("очистка: частое (×5+) не отмечено по умолчанию, флажок — в строке",
           "const OFTEN = 5;" in block and '.cleanupitem input[type="checkbox"]' in read("src/styles.css"))
     ch = read("src/CaseHeader.tsx")
-    check("п. 120: щелчок дошёл до кнопки или карточку закрыло объединение — второго сохранения нет",
-          "saveAfterCard.current = false; void save();" in ch and "void fillFromVillage(kept, false).then(villageCardClosed);" in ch)
-    check("п. 120: щелчок «Сохранить дело», отданный карточке села, — дело сохраняется после неё",
-          "saveAfterCard.current = performance.now() - savePressed.current < 1000;" in ch
-          and "if (saveNow > 0) void save();" in ch)
+    # С 01.12.2026 реквизиты — в окне «Новое дело» / «Исправить» (схема 15):
+    # карточка села открывается в нём при уходе из «Село»; дело сохраняет
+    # только «Создать»/«Сохранить» окна — второго сохранения нет.
+    check("п. 120: окно дела — неизвестное село открывает карточку при уходе из поля",
+          "setVillageCard({ name, similar: r.similar, defaults:" in ch and "onLeave={(v, related, typed) => void leaveVillage(v, related, typed)}" in ch)
+    check("п. 120: дело сохраняет одна кнопка окна, карточка села сохранения не запускает",
+          "data-case-save onClick={() => void save(false)}" in ch and "saveAfterCard" not in ch)
     card = read("src/PlaceCard.tsx")
     check("пп. 121–122: окно объединения предупреждает о нескольких строках названия и о тёзках",
           "data-merge-rows" in card and "data-merge-twin" in card and 'fn place_rows(' in read("src-tauri/src/main.rs"))
@@ -2371,9 +2377,10 @@ def incident_20261103_otvet_romana_na_sborku_03_11():
     scan = read("src/scan.tsx")
     # Находки ревьюера 03.11.2026 (до выкладки).
     # С 06.11.2026: дела ещё нет (новый приход) — поля пустеют (стенд s75).
-    check("«Очистить» очищает и «Дело» (перечитывает реквизиты; без дела — пустые поля), а не только формы записей",
-          # С 23.11.2026 (задача 16) — перечитывает текущие реквизиты.
-          'setClearer("Дело", () => load());' in read("src/CaseHeader.tsx") and "setC(EMPTY);" in read("src/CaseHeader.tsx"))
+    # С 01.12.2026 (схема 15) на «Делах» нет полей реквизитов — нечего
+    # очищать и нечего терять: реквизиты правятся в окне дела.
+    check("«Очистить» в окне «Приходы»: на «Делах» нет несохранённых полей (реквизиты — в окне дела)",
+          'setDirty("Дело"' not in read("src/CaseHeader.tsx") and "function CaseDialog(" in read("src/CaseHeader.tsx"))
     # С 13.11.2026 (п. 143): и на трёх буквах — «Мар» не встаёт над «Марией».
     check("«Марк» + Enter не даёт «Маркел»: словарное слово не поднимается только при наборе до трёх букв",
           "(typedNorm.length > 3 || used(sexed[exactFound]) || !sexed.some(used))" in iof)
@@ -2526,7 +2533,9 @@ def incident_20261019_oshibki_svyazej():
           and 'invoke<ScanFiles>("scan_state", { year, section })' in scan)
     check("блок скана изначально включён, выключенный руками — нет", 'if (v !== "0") setOnState(true);' in scan)
     check("новый год на любой форме — дело года, все формы с чистого листа, окно папки; дальний пустой год (опечатка) — нет",
-          'invoke<{ case: Case | null; fresh: boolean; typo: boolean; sections: number[] }>("case_open_year", { year })' in read("src/App.tsx")
+          # С 01.12.2026 — годы внутри дела вкладки (схема 15).
+          'invoke<{ case: Case | null; fresh: boolean; typo: boolean; sections: number[] }>("case_open_year",' in read("src/App.tsx")
+          and "{ year, arch: tabArch[section] ?? null }" in read("src/App.tsx")
           and "if fresh && !has_case && before == 0 {" in read("src-tauri/src/main.rs") and "if last.is_none() {" in read("src-tauri/src/main.rs") and "scanCtx.askDir" in read("src/MarriageForm.tsx")
           and "fn case_open_year(" in read("src-tauri/src/main.rs"))
     # С 23.11.2026 (задача 16) смена года дело не заводит вовсе — убирать при
@@ -2710,19 +2719,22 @@ def incident_20261120_fod_u_vseh_zapisej_goda():
     реквизитов дела не трогает (`case_spread_key` — без архива); стенд s88.
     """
     main = strip_comments(read("src-tauri/src/main.rs"))
-    check("запись из окна — в дело «год + текущие реквизиты»",
-          "genmetric_core::records::save_entry_window(conn, &entry, reqs.as_ref())" in main)
+    # С 01.12.2026 (схема 15, спека 2026-12-01-dela-arhivnye) дело — архивное:
+    # запись — в дело года выбранного дела вкладки; ФОД по разделам — разные дела.
+    check("запись из окна — в дело года выбранного архивного дела (схема 15)",
+          "genmetric_core::records::save_entry_window(conn, &entry, arch)" in main)
     blocks = dict(re.findall(r"-- @(\w+)\n(.*?)(?=\n-- @|\Z)", read("db/statements.sql"), re.S))
     check("«Сохранить» реквизиты набранные дела не меняет (ключ и индексатор — да, архив — нет)",
           "archive" not in strip_comments(blocks.get("case_spread_key", "")) and "parish_key" in blocks.get("case_spread_key", ""))
     records = strip_comments(read("src-tauri/core/src/records.rs"))
     i = records.find("pub fn save_entry_window(")
-    check("текущие реквизиты закреплены до выбора дела (ревьюер 23.11.2026: «изменить» у последней записи сдвигал их)",
-          i >= 0 and 0 <= records.find("let current = ensure_reqs(conn)?;", i) < records.find("case_for_reqs(", i + 10)
-          and "genmetric_core::records::ensure_reqs(conn)" in main)
+    # С 01.12.2026 текущих реквизитов нет: «изменить» у записи — выбор другого
+    # дела; новое архивное дело само не заводится (без дела — отказ).
+    check("новая запись без выбранного дела — отказ, а не новое дело (схема 15)",
+          i >= 0 and '"не выбрано дело — выберите его над формой"' in records[i:i + 3000])
     check("поведение держит тест крейта",
-          "fn window_cases_by_reqs()" in read("src-tauri/core/src/records.rs")
-          and "fn reqs_pinned_on_old_base()" in read("src-tauri/core/src/records.rs"))
+          "fn window_by_arch()" in read("src-tauri/core/src/records.rs")
+          and "fn old_base_attach_then_window()" in read("src-tauri/core/src/records.rs"))
 
 
 def incident_20261120_sliyanie_skrytye_otlichiya():
@@ -2995,6 +3007,33 @@ def incident_20261130_zhena_s_devichej_familiej():
           "wifeWithHusbandSurname(wife.iof, hint.iof)" in birth)
     check("правило закреплено проверкой имён",
           "wifeWithHusbandSurname(" in read("scripts/test_names.mjs"))
+
+
+def incident_20261130_delo_zavodilos_molcha():
+    """Олег 30.11.2026 (ответ на 1.0.4, переписка с Романом): «ну почему он не
+    спросит, а сразу сохраняет? Ещё одно дело создал видимо»; выбрать, в
+    какое дело набирать, было негде — дело вычислялось из года и «текущих
+    реквизитов», новое заводилось при сохранении записи. Роман 01.12.2026:
+    дело — архивное дело, «100% согласен и это единственно правильный путь».
+
+    Защита (схема 15, спека 2026-12-01-dela-arhivnye): запись из окна — только
+    в выбранное архивное дело (без него — отказ), дело года внутри него;
+    напоминаний «Первая запись … года» нет — нечему; над каждой формой видно
+    «Дело: …». Тесты крейта `window_by_arch`, `cases::tests`; стенд s118.
+    """
+    rec = strip_comments(read("src-tauri/core/src/records.rs"))
+    i = rec.find("pub fn save_entry_window(")
+    body = rec[i:rec.find("pub fn save_entry(", i)]
+    check("сохранение из окна не заводит дела по реквизитам — только дело года внутри выбранного",
+          i >= 0 and "case_for_reqs(" not in body and "crate::cases::year_case(conn, a, year)" in body)
+    forms = [strip_comments(read(f"src/{f}")) for f in ("BirthForm.tsx", "MarriageForm.tsx", "DeathForm.tsx")]
+    check("формы шлют дело вкладки и не напоминают о «новом деле»",
+          all("arch: editingId !== null ? reqsEdit : mkCase.id" in t and "Первая запись" not in t for t in forms))
+    app = read("src/App.tsx")
+    check("над каждой формой — строка «Дело: …»", app.count("<CaseLine section=") == 3
+          and "<b data-case-title>" in read("src/cases.tsx"))
+    check("поведение держат тесты крейта", "fn window_by_arch()" in read("src-tauri/core/src/records.rs")
+          and "fn attach_groups_by_cipher()" in read("src-tauri/core/src/cases.rs"))
 
 
 def incident_20261130_flazhki_ochistki_obrezany():
@@ -3274,6 +3313,7 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261130_delo_zavodilos_molcha,
     incident_20261130_flazhki_ochistki_obrezany,
     incident_20261130_chelovek_iz_np_ne_v_podskazke,
     incident_20261130_maks_v_podskazke,

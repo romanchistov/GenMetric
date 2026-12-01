@@ -456,6 +456,30 @@ mod tests {
         assert!(!delete(&conn, a).unwrap(), "дело с записями не удаляется");
     }
 
+    /// Переход на настоящей копии (спека, критерий 11):
+    /// GENMETRIC_CASES_DB=/копия.sqlite cargo test -p genmetric-core cases_real -- --ignored --nocapture
+    /// Копия обновляется до схемы 15 и переводится; записи по делам года —
+    /// те же, ни одна запись не тронута.
+    #[test]
+    #[ignore]
+    fn cases_real() {
+        let Ok(path) = std::env::var("GENMETRIC_CASES_DB") else { return };
+        let seed = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
+        let conn = crate::db::open_database(&seed, std::path::Path::new(&path)).expect("обновление прошло");
+        let snapshot = |c: &Connection| -> Vec<(i64, i64, String)> {
+            let mut st = c.prepare("SELECT e.id, e.case_id, coalesce(e.scan_file, '') FROM entry e ORDER BY e.id").unwrap();
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+        };
+        let before = snapshot(&conn);
+        let n = attach(&conn).unwrap();
+        assert_eq!(before, snapshot(&conn), "записи и их дела года не тронуты");
+        assert_eq!(orphans(&conn).unwrap(), 0);
+        println!("дел года получили дело: {n}; записей {}", before.len());
+        for r in list(&conn).unwrap() {
+            println!("  {} — {} · записей {}", r.shown, cipher(&r.case), r.entries);
+        }
+    }
+
     /// Дела без номера не склеиваются и не считаются «таким же делом».
     #[test]
     fn no_cipher_no_twin() {

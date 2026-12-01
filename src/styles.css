@@ -1392,3 +1392,15 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
   margin: 0.2em 0 0.3em; padding: 0.2em 0.5em; font-size: 0.82rem; background: #fff7d6; border-left: 0.2em solid #e0b400;
   border-radius: 4px;
 }
+
+/* Вкладка «Дела» (схема 15, 01.12.2026): дело — строкой с годами. */
+.archlist { display: flex; flex-direction: column; gap: 0.5em; margin: 0.4em 0 0.8em; }
+.archrow { padding: 0.45em 0.6em; border: 0.0625em solid #dfe6ee; border-radius: 0.4em; }
+.archhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.8em; justify-content: space-between; }
+.archbtns { display: inline-flex; gap: 0.8em; }
+.archyear { font-size: 0.85rem; padding-left: 1em; }
+/* Строка «Дело:» над формой — всегда видна (Роман 01.12.2026). */
+.caseline { display: flex; align-items: center; gap: 0.4em; margin: 0 0 0.4em; font-size: 0.9rem; }
+.caseline select { flex: 1 1 auto; min-width: 0; width: auto; font: inherit; }
+.caseline-label { color: var(--muted); }
+.caselist-pick { display: flex; flex-direction: column; gap: 0.15em; max-height: calc(100vh - 16em); overflow-y: auto; }

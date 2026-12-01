@@ -5,6 +5,7 @@ import ErrorBar from "./ErrorBar";
 import FontScale from "./FontScale";
 import OneColumn, { useOneColumn } from "./OneColumn";
 import CaseHeader, { type Case } from "./CaseHeader";
+import { type ArchRow, CaseLine, startYear, tabKey } from "./cases";
 import BirthForm from "./BirthForm";
 import MarriageForm from "./MarriageForm";
 import DeathForm from "./DeathForm";
@@ -65,7 +66,47 @@ export default function App() {
     return () => window.removeEventListener("parish-renamed", on);
   }, []);
   const [lookups, setLookups] = useState<LookupSize[]>([]);
-  const [mkCase, setMkCase] = useState<Case | null>(null);
+  // Архивные дела прихода (схема 15) и дело каждой вкладки (спека п. 12–13):
+  // у «Рождений», «Браков» и «Смертей» своё, помнится настройкой прихода.
+  const [archs, setArchs] = useState<ArchRow[] | null>(null);
+  const [tabArch, setTabArch] = useState<Partial<Record<1 | 2 | 3, number>>>({});
+  useEffect(() => {
+    if (!archs) return;
+    let alive = true;
+    void (async () => {
+      const next: Partial<Record<1 | 2 | 3, number>> = {};
+      for (const s of [1, 2, 3] as const) {
+        const known = (id: number | null | undefined) => id != null && archs.some((r) => r.case.id === id);
+        if (known(tabArch[s])) { next[s] = tabArch[s]; continue; }
+        try {
+          const saved = await invoke<string | null>("get_setting", { key: tabKey(s) });
+          const id = saved ? Number(saved) : null;
+          if (known(id)) { next[s] = id!; continue; }
+          const def = await invoke<number | null>("arch_default", { section: s });
+          if (known(def)) next[s] = def!;
+          else if (archs.length) next[s] = archs[archs.length - 1].case.id;
+        } catch (e) {
+          report("Не удалось прочитать дело вкладки", e);
+        }
+      }
+      if (alive && [1, 2, 3].some((s) => next[s as 1] !== tabArch[s as 1])) setTabArch(next);
+    })();
+    return () => { alive = false; };
+  }, [archs]);
+  function chooseArch(section: 1 | 2 | 3, id: number) {
+    setTabArch((p) => ({ ...p, [section]: id }));
+    void invoke("set_setting", { key: tabKey(section), value: String(id) })
+      .catch((e) => report("Не удалось запомнить дело вкладки", e));
+  }
+  /** Дело вкладки для формы: реквизиты дела, год — с которого начинать. */
+  function caseFor(section: 1 | 2 | 3): Case | null {
+    const row = archs?.find((r) => r.case.id === tabArch[section]);
+    if (!row) return null;
+    const c = row.case;
+    return { id: c.id, archive: c.archive, fond: c.fond, opis: c.opis, delo: c.delo, church: c.church,
+             village: c.village, uyezd: c.uyezd, guberniya: c.guberniya, year: startYear(row, section), indexer: null };
+  }
+  const hasCases = (archs?.length ?? 0) > 0;
   // Дело — на год книги (02.10.2026): запись другого года уводит работу в
   // дело этого года, и экран «Дело» перечитывается.
   const [caseReload, setCaseReload] = useState(0);
@@ -95,7 +136,8 @@ export default function App() {
    *  правило «все формы встают на новый год» (19.10.2026) снято. */
   async function newYear(year: number, from: number | null, section: 1 | 2 | 3): Promise<boolean> {
     try {
-      const r = await invoke<{ case: Case | null; fresh: boolean; typo: boolean; sections: number[] }>("case_open_year", { year });
+      const r = await invoke<{ case: Case | null; fresh: boolean; typo: boolean; sections: number[] }>("case_open_year",
+                                                                                                         { year, arch: tabArch[section] ?? null });
       if (!r.case) {
         // Год без записей, но не следующий за набранным, — похоже на опечатку:
         // дело не заводится, формы не трогаются. Молча — нельзя: у Романа
@@ -113,7 +155,6 @@ export default function App() {
       if (!r.fresh && !back && !(from !== null && year === from + 1)) return false;
       // Окно уже на этом годе (пустое дело, заведённое до перезапуска), а
       // форма — на прежнем: форма всё равно встаёт на него (Роман 20.10.2026).
-      setMkCase(r.case);
       const freshSections = [1, 2, 3].filter((k) => (r.sections?.[k - 1] ?? 0) === 0);
       setWorkYear((prev) => ({ year, fresh: r.fresh, freshSections, section, n: (prev?.n ?? 0) + 1 }));
       lastMove.current[section] = r.fresh && from !== null ? { from, to: year } : null;
@@ -146,7 +187,7 @@ export default function App() {
   const [formYears, setFormYears] = useState<Partial<Record<1 | 2 | 3, number>>>({});
   const formYear = useCallback((section: 1 | 2 | 3, year: number) =>
     setFormYears((p) => (p[section] === year ? p : { ...p, [section]: year })), []);
-  const scanYear = (scanSection !== null ? formYears[scanSection as 1 | 2 | 3] : undefined) ?? mkCase?.year ?? null;
+  const scanYear = (scanSection !== null ? formYears[scanSection as 1 | 2 | 3] : undefined) ?? null;
 
   // --- Экран «Поиск» (Роман 03.10 и 09.10.2026) ---
   // Открывается кнопкой на «Деле» и Ctrl+F из любого места. Из блока персоны
@@ -326,29 +367,29 @@ export default function App() {
             во всплывающей подписи «ⓘ». */}
         <nav className="tabs">
           <button className={screen === "case" ? "on" : ""} onClick={() => setScreen("case")}>
-            Дело
+            Дела
           </button>
           <button
             className={screen === "births" ? "on" : ""}
             onClick={() => setScreen("births")}
-            disabled={!mkCase}
-            title={mkCase ? "" : "Сначала заполните дело"}
+            disabled={!hasCases}
+            title={hasCases ? "" : "Сначала создайте дело на вкладке «Дела»"}
           >
             Рождения
           </button>
           <button
             className={screen === "marriages" ? "on" : ""}
             onClick={() => setScreen("marriages")}
-            disabled={!mkCase}
-            title={mkCase ? "" : "Сначала заполните дело"}
+            disabled={!hasCases}
+            title={hasCases ? "" : "Сначала создайте дело на вкладке «Дела»"}
           >
             Браки
           </button>
           <button
             className={screen === "deaths" ? "on" : ""}
             onClick={() => setScreen("deaths")}
-            disabled={!mkCase}
-            title={mkCase ? "" : "Сначала заполните дело"}
+            disabled={!hasCases}
+            title={hasCases ? "" : "Сначала создайте дело на вкладке «Дела»"}
           >
             Смерти
           </button>
@@ -371,7 +412,13 @@ export default function App() {
         <CaseHeader reload={caseReload} parishName={startup?.parish_name ?? ""}
                     // Текущие реквизиты (задача 16): год окна — свой, его
                     // реквизиты не меняют; первое чтение даёт год последней работы.
-                    onSaved={(c) => setMkCase((prev) => ({ ...c, id: prev?.id ?? c.id, year: prev?.year ?? c.year }))}
+                    onCases={setArchs}
+                    onCreated={(id) => {
+                      // Новое дело — вкладке, где работали последней (спека п. 5).
+                      const s = (lastFormSection.current ?? 1) as 1 | 2 | 3;
+                      chooseArch(s, id);
+                      return `Вкладка «${["", "Рождения", "Браки", "Смерти"][s]}» встала на него; на других вкладках его можно выбрать в строке «Дело:» над формой.`;
+                    }}
                     onOpenEntry={openEntry}
                     viewBlock={<>
                       {/* Кнопка поиска — здесь, а не в верхней строке окна: она
@@ -408,16 +455,27 @@ export default function App() {
       </div>
       {/* Причт общий для всех разделов (27.09.2026) — clergy.tsx. Формы
           браков и смертей (25.09, 27.09) так же не размонтируются. */}
-      {mkCase && (
+      {hasCases && archs && (
         <ClergyProvider>
+          {/* Над каждой формой — её дело (спека п. 12); смена дела — форма
+              заново, как при смене года (key). */}
           <div hidden={screen !== "births"}>
-            <BirthForm mkCase={mkCase} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 1)} onYear={formYear} />
+            {/* Дело вкладки ещё не прочитано (только что создано) — форма
+                появится, когда список дел его покажет. */}
+            {caseFor(1) && <CaseLine section={1} rows={archs} value={tabArch[1]!} onChange={(id) => chooseArch(1, id)} />}
+            {caseFor(1) && <BirthForm key={`b${tabArch[1]}`} mkCase={caseFor(1)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 1)} onYear={formYear} />}
           </div>
           <div hidden={screen !== "marriages"}>
-            <MarriageForm mkCase={mkCase} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 2)} onYear={formYear} />
+            {/* Дело вкладки ещё не прочитано (только что создано) — форма
+                появится, когда список дел его покажет. */}
+            {caseFor(2) && <CaseLine section={2} rows={archs} value={tabArch[2]!} onChange={(id) => chooseArch(2, id)} />}
+            {caseFor(2) && <MarriageForm key={`m${tabArch[2]}`} mkCase={caseFor(2)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 2)} onYear={formYear} />}
           </div>
           <div hidden={screen !== "deaths"}>
-            <DeathForm mkCase={mkCase} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 3)} onYear={formYear} />
+            {/* Дело вкладки ещё не прочитано (только что создано) — форма
+                появится, когда список дел его покажет. */}
+            {caseFor(3) && <CaseLine section={3} rows={archs} value={tabArch[3]!} onChange={(id) => chooseArch(3, id)} />}
+            {caseFor(3) && <DeathForm key={`d${tabArch[3]}`} mkCase={caseFor(3)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 3)} onYear={formYear} />}
           </div>
         </ClergyProvider>
       )}
@@ -557,7 +615,7 @@ export default function App() {
       {(screen === "case" || screen === "about") && (
         <footer>
           Записи сохраняются в базу на вашем компьютере. Выгрузка в Familio
-          и Excel — на экране «Дело», файлы ложатся в «Документы/GenMetric».
+          и Excel — на вкладке «Дела», файлы ложатся в «Документы/GenMetric».
         </footer>
       )}
     </div>

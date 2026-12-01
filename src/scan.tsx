@@ -1330,8 +1330,8 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
             </button>
           )}
           <button type="button" className="toggle small" data-scan-hide {...keep} onClick={() => scan.setOn(false)}
-                  title={windowed ? "Спрятать скан (как крестик окна); вернуть — кнопкой на экране «Дело»"
-                    : "Убрать скан; вернуть — кнопкой на экране «Дело»"}><span className="long">скрыть</span><span className="short" aria-hidden>✕</span></button>
+                  title={windowed ? "Спрятать скан (как крестик окна); вернуть — кнопкой на вкладке «Дела»"
+                    : "Убрать скан; вернуть — кнопкой на вкладке «Дела»"}><span className="long">скрыть</span><span className="short" aria-hidden>✕</span></button>
           {/* Шпаргалка клавиш — у правого края, вдали от стрелок листания:
               наведение по пути к ним её не открывает (Роман 12.11.2026). */}
           <span className="scankeys" data-scan-keys tabIndex={-1} aria-label="Клавиши скана">

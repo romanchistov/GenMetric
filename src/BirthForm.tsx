@@ -1,7 +1,6 @@
 import DeleteEntry from "./DeleteEntry";
 import { FormNew, FormYear } from "./formyear";
-import EntryReqs, { reqsText } from "./EntryReqs";
-import type { Case } from "./CaseHeader";
+import { EntryCase } from "./cases";
 import { SAVE_KEY } from "./keys";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScanLink, useEntryScan, useScan } from "./scan";
@@ -304,7 +303,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   }, [year, editingId, onYear]);
   /** Реквизиты записи на правке, изменённые «изменить» (задача 16): уходят
    *  в `entry_save` как `reqs`. Другая запись или конец правки — сброс. */
-  const [reqsEdit, setReqsEdit] = useState<Case | null>(null);
+  const [reqsEdit, setReqsEdit] = useState<number | null>(null);
   useEffect(() => { setReqsEdit(null); }, [editingId]);
   // Где стояли до правки: страница, счёт, год, месяцы. После правки старой
   // записи форма возвращается сюда, а не к странице той записи.
@@ -372,7 +371,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // Восстановление места работы — один раз при открытии формы, по последней
   // записи раздела в приходе, какого бы года она ни была.
   useEffect(() => {
-    invoke<Brief[]>("entry_list", { section: 1, year: null, last: true })
+    invoke<Brief[]>("entry_list", { section: 1, year: null, last: true, arch: mkCase.id })
       .then((rows) => { if (rows[0]) resume(rows[0]); })
       .catch((e) => report("Не удалось узнать, на чём остановились", e));
   }, []);
@@ -381,7 +380,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   function refresh() {
     // Год набирают по цифре — ответ на прежний год отбрасывается.
     const mine = ++listSeq.current;
-    invoke<Brief[]>("entry_list", { section: 1, year, last: false })
+    invoke<Brief[]>("entry_list", { section: 1, year, last: false, arch: mkCase.id })
       .then((rows) => {
         if (mine !== listSeq.current) return;
         savedYear.current = year;
@@ -902,7 +901,9 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     try {
       const done = await invoke<{ id: number; case_id: number; new_case_year: number | null;
                                   fallback_case: boolean; fallback_year: number | null; year_other: string | null }>("entry_save", {
-        reqs: editingId !== null ? reqsEdit : null,
+        // Дело (схема 15): новая запись — дело вкладки, правка — своё или
+        // выбранное «изменить».
+        arch: editingId !== null ? reqsEdit : mkCase.id,
         entry: {
           scan_file: entryScan.forSave(),
           id: editingId,
@@ -924,18 +925,6 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
       });
       clergyState.bump();
       dismissWarn();
-      // Дело — на год книги: год встретился впервые — дело заведено копией
-      // прошлого, реквизиты надо проверить (спека 2026-10-02, п. 3.2).
-      // Только новой записи: правка с «изменить» тоже заводит дело, но
-      // текущие реквизиты в напоминании были бы не её (стенд s88).
-      if (done.new_case_year !== null && editingId === null && done.year_other !== null)
-        // У года уже было своё дело с другими реквизитами (ревьюер 23.11.2026):
-        // так бывает, когда вернулись к прежнему году и забыли его ФОД.
-        warn(`У ${done.new_case_year} года уже есть дело с другими реквизитами: ${done.year_other || "без ФОД"}`,
-             `эта запись легла в новое дело — ${reqsText(mkCase)}. Если это ошибка, откройте её из «Набрано» и нажмите «изменить», а для следующих записей верните реквизиты на экране «Дело»`);
-      else if (done.new_case_year !== null && editingId === null)
-        warn(`Первая запись ${done.new_case_year} года с этими реквизитами`,
-             `${reqsText(mkCase)} — если у этой книги другие фонд, опись или дело, измените их на экране «Дело» (у этой записи — «изменить» в правке)`);
       // Запись без года, а её дело убрано: легла в первое дело прихода — не молча.
       if (done.fallback_case)
         warn("Запись без года привязана к другому делу",
@@ -1221,7 +1210,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
           <b>Правка записи</b> — сохранённая запись открыта в форме. «Сохранить
           изменения» перепишет её; «Отменить» оставит как была.
           {entryScan.bar}
-          {editingId !== null && <EntryReqs entryId={editingId} value={reqsEdit} onChange={setReqsEdit} />}
+          {editingId !== null && <EntryCase entryId={editingId} value={reqsEdit} onChange={setReqsEdit} />}
           <button type="button" className="toggle" onClick={cancelEdit}>Отменить</button>
         </div>
       )}

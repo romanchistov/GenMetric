@@ -2287,11 +2287,27 @@ struct ScanState {
     missing: Option<String>,
     /// Файл, на котором остановились в прошлый раз, или тот, что перетащили.
     open: Option<String>,
+    /// Вложенные папки папки дела со сканами («1880/д.1555»; схема 15, спека
+    /// 2026-12-01-dela-arhivnye, п. 20) и показанная из них ("" — сама папка).
+    subs: Vec<String>,
+    sub: String,
+    /// Мягкая проверка при смене папки дела (п. 22): найдена часть сканов
+    /// записей — вопрос окну, папка не сменена (`force` — сменить всё равно).
+    confirm: Option<String>,
 }
 
-fn scan_keys(year: Option<i64>) -> (String, String) {
-    let y = year.map(|y| y.to_string()).unwrap_or_default();
-    (format!("scan_dir_{y}"), format!("scan_last_{y}"))
+/// Ключ настроек скана (схема 15, спека 2026-12-01-dela-arhivnye, Д): у
+/// архивного дела — «case_<номер>» (папка дела, места вкладок, вид листов);
+/// без дела — год, как до 01.12.2026.
+fn scan_slot(year: Option<i64>, arch: Option<i64>) -> String {
+    match arch {
+        Some(a) => format!("case_{a}"),
+        None => year.map(|y| y.to_string()).unwrap_or_default(),
+    }
+}
+
+fn scan_keys(slot: &str) -> (String, String) {
+    (format!("scan_dir_{slot}"), format!("scan_last_{slot}"))
 }
 
 /// Место в листах PDF помнится отдельно от места в картинках (проверяющий
@@ -2299,8 +2315,8 @@ fn scan_keys(year: Option<i64>) -> (String, String) {
 /// С 24.11.2026 (задача 3, замечание Романа 14 к сборке 19.10) место — у
 /// каждой вкладки: `section` — раздел (1 рождения, 2 браки, 3 смерти),
 /// ключ `scan_last_<год>_<раздел>`. Без раздела — общее место года, как раньше.
-fn scan_last_key(year: Option<i64>, file: &str, section: Option<i64>) -> String {
-    let y = year.map(|y| y.to_string()).unwrap_or_default();
+fn scan_last_key(slot: &str, file: &str, section: Option<i64>) -> String {
+    let y = slot;
     let s = section.map(|s| format!("_{s}")).unwrap_or_default();
     if genmetric_core::scans::split_sheet(file).1.is_some() { format!("scan_last_pdf_{y}{s}") } else { format!("scan_last_{y}{s}") }
 }
@@ -2308,8 +2324,8 @@ fn scan_last_key(year: Option<i64>, file: &str, section: Option<i64>) -> String 
 /// Места, на которых остановились: в картинках и в листах PDF. Своё место
 /// вкладки — первым; его нет (вкладку в этом году ещё не листали, настройки
 /// прежней версии) — общее место года.
-fn scan_lasts(conn: &Connection, year: Option<i64>, section: Option<i64>) -> Result<Vec<String>, String> {
-    let y = year.map(|y| y.to_string()).unwrap_or_default();
+fn scan_lasts(conn: &Connection, slot: &str, section: Option<i64>) -> Result<Vec<String>, String> {
+    let y = slot;
     let mut keys = Vec::new();
     if let Some(s) = section {
         keys.push(format!("scan_last_{y}_{s}"));
@@ -2323,32 +2339,54 @@ fn scan_lasts(conn: &Connection, year: Option<i64>, section: Option<i64>) -> Res
 }
 
 /// Вид листов в папке, где есть и картинки, и PDF: «images» или «pdf».
-fn scan_kind_key(year: Option<i64>) -> String {
-    format!("scan_kind_{}", year.map(|y| y.to_string()).unwrap_or_default())
+fn scan_kind_key(slot: &str) -> String {
+    format!("scan_kind_{slot}")
 }
 
 fn scan_empty(dir: Option<String>, missing: Option<String>) -> ScanState {
     ScanState { dir, files: Vec::new(), kind: None, other: Vec::new(), bad: Default::default(),
-                sep: std::path::MAIN_SEPARATOR.to_string(), missing, open: None }
+                sep: std::path::MAIN_SEPARATOR.to_string(), missing, open: None,
+                subs: Vec::new(), sub: String::new(), confirm: None }
 }
 
 /// Прочитать папку и разрешить окну её файлы — только её, без вложенных.
 /// Каждая страница PDF — отдельный лист. Есть в папке картинки — PDF не
 /// показываются (Роман 20.10, ответ 6.2: он распаковывает PDF в JPG «прямо
 /// в ту же самую папку»), пока человек не выбрал вид «PDF» (`kind`).
-fn scan_open_dir(handle: &tauri::AppHandle, log: &Path, dir: &str, open: Vec<String>, kind: Option<String>) -> ScanState {
+fn scan_open_dir(handle: &tauri::AppHandle, log: &Path, dir: &str, open: Vec<String>, kind: Option<String>,
+                 sub: Option<String>) -> ScanState {
     use genmetric_core::{pdf::Page, scans};
-    let names = match scans::list(Path::new(dir)) {
-        Ok(names) => names,
+    // Вложенные папки (схема 15, п. 20): показанная — названная окном, иначе
+    // папка первого запомненного места, иначе сама папка дела; в ней нет
+    // сканов, а во вложенных есть — первая вложенная.
+    if let Err(e) = std::fs::read_dir(dir) {
+        return scan_empty(Some(dir.to_string()), Some(format!("папка сканов не читается: {e}")));
+    }
+    let subs = scans::subdirs(Path::new(dir));
+    let known = |s: &str| s.is_empty() || subs.iter().any(|x| x == s);
+    let sub = sub.filter(|s| known(s))
+        .or_else(|| open.iter().map(|f| scans::sheet_sub(f).to_string()).find(|s| known(s)))
+        .unwrap_or_else(|| {
+            let root_empty = scans::list(Path::new(dir)).map(|l| l.is_empty()).unwrap_or(true);
+            if root_empty { subs.first().cloned().unwrap_or_default() } else { String::new() }
+        });
+    let here = scans::sub_path(Path::new(dir), &sub);
+    let prefix = if sub.is_empty() { String::new() } else { format!("{sub}/") };
+    let names = match scans::list(&here) {
+        Ok(names) => names.into_iter().map(|n| format!("{prefix}{n}")).collect::<Vec<_>>(),
         Err(e) => return scan_empty(Some(dir.to_string()), Some(e)),
     };
     let sheets = handle.state::<scanserve::Sheets>();
     sheets.allow(Path::new(dir));
+    // Протокол отдаёт файлы только разрешённых папок — каждая вложенная своя.
+    for s in &subs {
+        sheets.allow(&scans::sub_path(Path::new(dir), s));
+    }
     let images: Vec<String> = names.iter().filter(|n| scans::is_image(n)).cloned().collect();
     let mut pdf_sheets = Vec::new();
     let mut bad = std::collections::HashMap::new();
     for name in names.iter().filter(|n| scans::is_pdf(n)) {
-        match sheets.pdf_pages(&Path::new(dir).join(name)) {
+        match sheets.pdf_pages(&scans::sub_path(Path::new(dir), scans::split_sheet(name).0)) {
             Ok(pages) => for (k, page) in pages.iter().enumerate() {
                 let sheet = scans::sheet(name, k + 1);
                 if let Page::Unsupported(why) = page {
@@ -2368,7 +2406,12 @@ fn scan_open_dir(handle: &tauri::AppHandle, log: &Path, dir: &str, open: Vec<Str
     let both = !images.is_empty() && !pdf_sheets.is_empty();
     let pdf_shown = if both { kind.as_deref() == Some("pdf") } else { images.is_empty() };
     let (files, other) = if pdf_shown { (pdf_sheets, images) } else { (images, pdf_sheets) };
-    let allowed = handle.asset_protocol_scope().allow_directory(dir, false);
+    let mut allowed = handle.asset_protocol_scope().allow_directory(dir, false);
+    for s in &subs {
+        if allowed.is_ok() {
+            allowed = handle.asset_protocol_scope().allow_directory(scans::sub_path(Path::new(dir), s), false);
+        }
+    }
     ScanState {
         dir: Some(dir.to_string()),
         // Первое из запомненных мест, что есть среди показанных листов.
@@ -2379,6 +2422,9 @@ fn scan_open_dir(handle: &tauri::AppHandle, log: &Path, dir: &str, open: Vec<Str
         bad,
         sep: std::path::MAIN_SEPARATOR.to_string(),
         missing: allowed.err().map(|e| format!("программа не получила доступ к папке: {e}")),
+        subs,
+        sub,
+        confirm: None,
     }
 }
 
@@ -2388,48 +2434,78 @@ fn scan_open_dir(handle: &tauri::AppHandle, log: &Path, dir: &str, open: Vec<Str
 /// `scan_set_dir`, `scan_set_kind`): папка с PDF читается целиком при первом
 /// открытии — 55 МБ файла Романа не должны останавливать окно.
 #[tauri::command(async)]
-fn scan_state(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, section: Option<i64>, peek: Option<bool>) -> Result<ScanState, String> {
-    let (dir_key, _) = scan_keys(year);
+fn scan_state(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, section: Option<i64>, peek: Option<bool>,
+              arch: Option<i64>) -> Result<ScanState, String> {
+    let slot = scan_slot(year, arch);
+    let (dir_key, _) = scan_keys(&slot);
     let (dir, last, kind) = with_conn(&app, "Папка сканов", |conn| {
         let mut dir = parish::setting_get(conn, &dir_key)?.filter(|d| !d.trim().is_empty());
+        // У дела папки ещё нет (переход оставил папки лет, п. 27) — папка
+        // года записи, запасным путём и только для чтения.
+        if dir.is_none() && arch.is_some() && year.is_some() {
+            let legacy = scan_slot(year, None);
+            if let Some(d) = parish::setting_get(conn, &scan_keys(&legacy).0)?.filter(|d| !d.trim().is_empty()) {
+                return Ok((Some(d), scan_lasts(conn, &legacy, section)?, parish::setting_get(conn, &scan_kind_key(&legacy))?));
+            }
+        }
         // Папку выбрали, когда у дела ещё не было года (новое дело): теперь
         // год есть — она переходит к нему, а не теряется (проверяющий 10.10.2026).
-        if dir.is_none() && year.is_some() && peek != Some(true) {
-            let (loose_key, _) = scan_keys(None);
+        if dir.is_none() && arch.is_none() && year.is_some() && peek != Some(true) {
+            let (loose_key, _) = scan_keys("");
             if let Some(loose) = parish::setting_get(conn, &loose_key)?.filter(|d| !d.trim().is_empty()) {
                 parish::setting_set(conn, &dir_key, &loose)?;
                 parish::setting_set(conn, &loose_key, "")?;
                 dir = Some(loose);
             }
         }
-        Ok((dir, scan_lasts(conn, year, section)?, parish::setting_get(conn, &scan_kind_key(year))?))
+        Ok((dir, scan_lasts(conn, &slot, section)?, parish::setting_get(conn, &scan_kind_key(&slot))?))
     })?;
     Ok(match dir.filter(|d| !d.trim().is_empty()) {
-        Some(dir) => scan_open_dir(&handle, &app.log_path, &dir, last, kind),
+        Some(dir) => scan_open_dir(&handle, &app.log_path, &dir, last, kind, None),
         None => scan_empty(None, None),
     })
+}
+
+/// Показать вложенную папку папки дела (п. 20): вкладка помнит её через
+/// место — первый лист этой папки становится местом вкладки.
+#[tauri::command(async)]
+fn scan_set_sub(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, section: Option<i64>,
+                arch: Option<i64>, sub: String) -> Result<ScanState, String> {
+    let slot = scan_slot(year, arch);
+    let (dir, kind) = with_conn(&app, "Папка сканов", |conn| {
+        Ok((parish::setting_get(conn, &scan_keys(&slot).0)?.filter(|d| !d.trim().is_empty()),
+            parish::setting_get(conn, &scan_kind_key(&slot))?))
+    })?;
+    let Some(dir) = dir else { return Ok(scan_empty(None, None)) };
+    let state = scan_open_dir(&handle, &app.log_path, &dir, Vec::new(), kind, Some(sub));
+    if let Some(first) = state.files.first() {
+        let key = scan_last_key(&slot, first, section);
+        with_conn(&app, "Открытый скан", |conn| parish::setting_set(conn, &key, first))?;
+    }
+    Ok(ScanState { open: state.files.first().cloned(), ..state })
 }
 
 /// В папке и картинки, и PDF: показать «images» или «pdf». Выбор —
 /// настройка прихода по году дела, рядом с папкой.
 #[tauri::command(async)]
-fn scan_set_kind(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, kind: String, section: Option<i64>) -> Result<ScanState, String> {
+fn scan_set_kind(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, kind: String, section: Option<i64>,
+                 arch: Option<i64>) -> Result<ScanState, String> {
     if kind != "images" && kind != "pdf" {
         return Err(format!("Вид сканов «{kind}» неизвестен"));
     }
-    with_conn(&app, "Вид сканов", |conn| parish::setting_set(conn, &scan_kind_key(year), &kind))?;
-    scan_state(handle, app, year, section, None)
+    with_conn(&app, "Вид сканов", |conn| parish::setting_set(conn, &scan_kind_key(&scan_slot(year, arch)), &kind))?;
+    scan_state(handle, app, year, section, None, arch)
 }
 
 /// Запомнить вид листов, не перечитывая папку: вид уже показан окном
 /// (работают на листе другого вида, открытом по ссылке). Ключ настройки —
 /// только здесь, в `scan_kind_key` (долг п. 113: окно собирало его само).
 #[tauri::command]
-fn scan_remember_kind(app: State<App>, year: Option<i64>, kind: String) -> Result<(), String> {
+fn scan_remember_kind(app: State<App>, year: Option<i64>, kind: String, arch: Option<i64>) -> Result<(), String> {
     if kind != "images" && kind != "pdf" {
         return Err(format!("Вид сканов «{kind}» неизвестен"));
     }
-    with_conn(&app, "Вид сканов", |conn| parish::setting_set(conn, &scan_kind_key(year), &kind))
+    with_conn(&app, "Вид сканов", |conn| parish::setting_set(conn, &scan_kind_key(&scan_slot(year, arch)), &kind))
 }
 
 /// Системное окно «Выберите папку» и выбранная в нём папка. Окно открывает
@@ -2438,14 +2514,82 @@ fn scan_remember_kind(app: State<App>, year: Option<i64>, kind: String) -> Resul
 /// нам нужна только она сама (ревьюер 10.10.2026). None — человек передумал.
 /// async — не в главном потоке: окно выбора ждёт человека.
 #[tauri::command]
-async fn scan_pick_dir(handle: tauri::AppHandle, app: State<'_, App>, year: Option<i64>, section: Option<i64>)
-    -> Result<Option<ScanState>, String>
+async fn scan_pick_dir(handle: tauri::AppHandle, app: State<'_, App>, year: Option<i64>, section: Option<i64>,
+                       arch: Option<i64>) -> Result<Option<ScanState>, String>
 {
     use tauri_plugin_dialog::DialogExt;
-    let picked = handle.dialog().file().set_title("Папка со сканами дела").blocking_pick_folder();
+    // Окно выбора — рядом с папкой прошлого дела (спека п. 5, мысль Олега
+    // 01.12.2026 о «папке прихода»): обычно дела прихода лежат в одной папке.
+    let near = with_conn(&app, "Папка сканов", |conn| scan_dir_near(conn, arch))?;
+    let mut dialog = handle.dialog().file().set_title("Папка со сканами дела");
+    if let Some(d) = near {
+        dialog = dialog.set_directory(d);
+    }
+    let picked = dialog.blocking_pick_folder();
     let Some(folder) = picked else { return Ok(None) };
     let path = folder.into_path().map_err(|e| format!("Папка сканов: путь не прочитан ({e})"))?;
-    scan_set_dir(handle.clone(), app, year, path.to_string_lossy().to_string(), None, section).map(Some)
+    scan_set_dir(handle.clone(), app, year, path.to_string_lossy().to_string(), None, section, arch, None).map(Some)
+}
+
+/// Где открыть окно выбора папки: папка над папкой этого дела, иначе — над
+/// папкой последнего дела с папкой (если она есть на этом компьютере).
+fn scan_dir_near(conn: &Connection, arch: Option<i64>) -> Result<Option<PathBuf>, String> {
+    let mut ids: Vec<i64> = arch.into_iter().collect();
+    ids.extend(genmetric_core::cases::all(conn)?.iter().rev().map(|c| c.id));
+    for id in ids {
+        if let Some(d) = parish::setting_get(conn, &scan_keys(&scan_slot(None, Some(id))).0)?.filter(|d| !d.trim().is_empty()) {
+            if let Some(parent) = Path::new(&d).parent().filter(|p| p.is_dir()) {
+                return Ok(Some(parent.to_path_buf()));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Папка нового дела (окно «Новое дело», спека п. 5): папка, выбранная в
+/// системном окне (оно открывается рядом с папкой прошлого дела), и подсказка
+/// — вложенная папка выбранной, в имени которой стоит номер дела.
+#[derive(Serialize)]
+struct PickedCaseDir {
+    path: String,
+    suggest: Option<String>,
+}
+
+#[tauri::command]
+async fn arch_pick_dir(handle: tauri::AppHandle, app: State<'_, App>, delo: Option<String>) -> Result<Option<PickedCaseDir>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let near = with_conn(&app, "Папка сканов", |conn| scan_dir_near(conn, None))?;
+    let mut dialog = handle.dialog().file().set_title("Папка со сканами дела");
+    if let Some(d) = near {
+        dialog = dialog.set_directory(d);
+    }
+    let Some(folder) = dialog.blocking_pick_folder() else { return Ok(None) };
+    let path = folder.into_path().map_err(|e| format!("Папка сканов: путь не прочитан ({e})"))?;
+    let suggest = delo.as_deref().and_then(|d| case_dir_suggest(&path, d));
+    Ok(Some(PickedCaseDir { path: path.to_string_lossy().to_string(), suggest }))
+}
+
+/// Вложенная папка, в имени которой стоит номер дела («д.1555», «56-6-1555»):
+/// номер — отдельным числом, не частью другого.
+fn case_dir_suggest(dir: &Path, delo: &str) -> Option<String> {
+    let delo = delo.trim();
+    if delo.is_empty() {
+        return None;
+    }
+    let has = |name: &str| name.split(|c: char| !c.is_alphanumeric()).any(|w| {
+        w == delo || w.strip_prefix(['д', 'Д']).is_some_and(|r| r == delo)
+    });
+    std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .map(|e| e.path())
+        .find(|p| p.file_name().is_some_and(|n| has(&n.to_string_lossy())))
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+/// Папка дела из окна «Новое дело» / «Исправить»: с мягкой проверкой (п. 22).
+#[tauri::command(async)]
+fn arch_set_dir(handle: tauri::AppHandle, app: State<App>, arch: i64, path: String, force: Option<bool>) -> Result<ScanState, String> {
+    scan_set_dir(handle, app, None, path, None, None, Some(arch), force)
 }
 
 /// Выбрать папку сканов дела: путь к папке или к любому её файлу (так
@@ -2454,7 +2598,7 @@ async fn scan_pick_dir(handle: tauri::AppHandle, app: State<'_, App>, year: Opti
 /// на окно бросают и другое, и папка сканов от этого меняться не должна.
 #[tauri::command(async)]
 fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, path: String,
-                dropped: Option<bool>, section: Option<i64>) -> Result<ScanState, String>
+                dropped: Option<bool>, section: Option<i64>, arch: Option<i64>, force: Option<bool>) -> Result<ScanState, String>
 {
     let picked = Path::new(path.trim());
     let fail = |text: String| {
@@ -2467,7 +2611,7 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
         let name = picked.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         if !genmetric_core::scans::is_scan(&name) {
             if dropped == Some(true) {
-                return scan_state(handle, app, year, section, None);
+                return scan_state(handle, app, year, section, None, arch);
             }
             return Err(fail(format!("«{name}» — не скан: программа показывает файлы .jpg, .jpeg, .png, .tif и .pdf")));
         }
@@ -2479,14 +2623,36 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
         return Err(fail(format!("«{path}» — не папка и не файл")));
     };
     let dir = dir.to_string_lossy().to_string();
-    let (dir_key, _) = scan_keys(year);
+    let slot = scan_slot(year, arch);
+    let (dir_key, _) = scan_keys(&slot);
+    // Мягкая проверка (спека п. 22, Роман 01.12.2026): у записей дела уже
+    // есть сканы — их файлы должны найтись в новой папке. Ни одного — отказ;
+    // часть — вопрос окну (`force` — сменить всё равно).
+    if let Some(a) = arch {
+        let files = with_conn(&app, "Сканы записей дела", |conn| {
+            let mut st = conn.prepare(&statement("arch_scan_files")?).map_err(|e| e.to_string())?;
+            let rows = st.query_map(rusqlite::named_params! { ":arch": a }, |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+        })?;
+        let same = with_conn(&app, "Папка сканов", |conn| Ok(parish::setting_get(conn, &dir_key)?.as_deref() == Some(dir.as_str())))?;
+        if !files.is_empty() && !same {
+            let found = files.iter().filter(|f| genmetric_core::scans::sheet_file(Path::new(&dir), f).is_ok_and(|p| p.is_file())).count();
+            if found == 0 {
+                return Err(fail(format!("у записей дела сканы ({}) из другой папки, в «{dir}» не найдено ни одного — папка не изменена", files.len())));
+            }
+            if found < files.len() && force != Some(true) {
+                return Ok(ScanState { confirm: Some(format!("В «{dir}» найдено {found} из {} сканов записей дела. Остальные записи останутся без скана, пока их файлы не появятся в этой папке.", files.len())),
+                                      ..scan_empty(None, None) });
+            }
+        }
+    }
     let (last, kind) = with_conn(&app, "Папка сканов", |conn| {
         let before = parish::setting_get(conn, &dir_key)?;
         parish::setting_set(conn, &dir_key, &dir)?;
         // Другая папка — места вкладок года от прежней не годятся (ревьюер
         // 24.11.2026: после scan_inherit «Смерти» остались бы на листе 1799).
         if before.as_deref() != Some(dir.as_str()) {
-            let y = year.map(|y| y.to_string()).unwrap_or_default();
+            let y = slot.as_str();
             for base in ["scan_last_", "scan_last_pdf_"] {
                 for tail in ["_1", "_2", "_3"] {
                     parish::setting_set(conn, &format!("{base}{y}{tail}"), "")?;
@@ -2496,13 +2662,13 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
         // Перетащили файл — вид листов по нему: PDF или картинки.
         if let Some(f) = &file {
             let kind = if genmetric_core::scans::split_sheet(f).1.is_some() { "pdf" } else { "images" };
-            parish::setting_set(conn, &scan_kind_key(year), kind)?;
+            parish::setting_set(conn, &scan_kind_key(&slot), kind)?;
         }
-        let kind = parish::setting_get(conn, &scan_kind_key(year))?;
+        let kind = parish::setting_get(conn, &scan_kind_key(&slot))?;
         // Та же папка выбрана снова — место в ней остаётся.
-        Ok((if before.as_deref() == Some(dir.as_str()) { scan_lasts(conn, year, section)? } else { Vec::new() }, kind))
+        Ok((if before.as_deref() == Some(dir.as_str()) { scan_lasts(conn, &slot, section)? } else { Vec::new() }, kind))
     })?;
-    let state = scan_open_dir(&handle, &app.log_path, &dir, file.into_iter().chain(last).collect(), kind);
+    let state = scan_open_dir(&handle, &app.log_path, &dir, file.into_iter().chain(last).collect(), kind, None);
     if let Some(why) = &state.missing {
         write_log(&app.log_path, &format!("Папка сканов «{dir}»: {why}"));
     }
@@ -2514,17 +2680,21 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
 /// папка и кадр»): папка, вид листов и места года `from` становятся его.
 /// Ответ — передана ли папка (у `to` уже своя или у `from` нет — нет).
 #[tauri::command]
-fn scan_inherit(app: State<App>, from: i64, to: i64) -> Result<bool, String> {
+fn scan_inherit(app: State<App>, from: i64, to: i64, arch: Option<i64>) -> Result<bool, String> {
+    // У архивного дела папка одна на все годы (схема 15) — передавать нечего.
+    if arch.is_some() {
+        return Ok(false);
+    }
     with_conn(&app, "Папка сканов нового года", |conn| {
-        let (to_dir, _) = scan_keys(Some(to));
+        let (to_dir, _) = scan_keys(&to.to_string());
         if parish::setting_get(conn, &to_dir)?.is_some_and(|d| !d.trim().is_empty()) {
             return Ok(false);
         }
-        let (from_dir, _) = scan_keys(Some(from));
+        let (from_dir, _) = scan_keys(&from.to_string());
         let Some(dir) = parish::setting_get(conn, &from_dir)?.filter(|d| !d.trim().is_empty()) else { return Ok(false) };
         parish::setting_set(conn, &to_dir, &dir)?;
-        if let Some(kind) = parish::setting_get(conn, &scan_kind_key(Some(from)))? {
-            parish::setting_set(conn, &scan_kind_key(Some(to)), &kind)?;
+        if let Some(kind) = parish::setting_get(conn, &scan_kind_key(&from.to_string()))? {
+            parish::setting_set(conn, &scan_kind_key(&to.to_string()), &kind)?;
         }
         for base in ["scan_last_", "scan_last_pdf_"] {
             for tail in ["", "_1", "_2", "_3"] {
@@ -2539,8 +2709,9 @@ fn scan_inherit(app: State<App>, from: i64, to: i64) -> Result<bool, String> {
 
 /// Запомнить открытый разворот — после перезапуска блок покажет его же.
 #[tauri::command]
-fn scan_remember(app: State<App>, year: Option<i64>, file: String, section: Option<i64>) -> Result<(), String> {
-    let last_key = scan_last_key(year, &file, section);
+fn scan_remember(app: State<App>, year: Option<i64>, file: String, section: Option<i64>, arch: Option<i64>) -> Result<(), String> {
+    let slot = scan_slot(year, arch);
+    let last_key = scan_last_key(&slot, &file, section);
     // Листание — запись в базу прихода, а память поиска сверяется по счётчику
     // изменений соединения: каждое перелистывание заставляло бы перечитать все
     // упоминания прихода. Место скана упоминаний не меняет — память, свежая
@@ -2551,7 +2722,7 @@ fn scan_remember(app: State<App>, year: Option<i64>, file: String, section: Opti
         // И общее место года: вкладка, где в этом году ещё не листали,
         // начнёт с последнего открытого, а не с давнего (задача 3).
         if section.is_some() {
-            parish::setting_set(conn, &scan_last_key(year, &file, None), &file)?;
+            parish::setting_set(conn, &scan_last_key(&slot, &file, None), &file)?;
         }
         let after = genmetric_core::search::changes(conn)?;
         let mut cache = app.search.lock().unwrap_or_else(|e| e.into_inner());
@@ -3266,6 +3437,9 @@ fn main() {
             arch_delete,
             arch_default,
             entry_arch,
+            arch_pick_dir,
+            arch_set_dir,
+            scan_set_sub,
             case_reqs_get,
             case_reqs_save,
             case_list,

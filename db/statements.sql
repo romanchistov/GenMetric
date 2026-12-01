@@ -405,6 +405,21 @@ SELECT id FROM arch_case ORDER BY created_at DESC, id DESC LIMIT 1;
 -- Есть ли записи в приходе — копия перед переходом нужна только тогда.
 SELECT count(*) FROM entry;
 
+-- @arch_scan_files
+-- Сканы записей дела — мягкая проверка при смене папки дела (спека п. 22).
+SELECT DISTINCT e.scan_file FROM entry e JOIN mk_case c ON c.id = e.case_id
+ WHERE c.arch_id = :arch AND trim(coalesce(e.scan_file, '')) <> '';
+
+-- @arch_years_of
+SELECT DISTINCT year FROM mk_case WHERE arch_id = :arch AND year IS NOT NULL ORDER BY year;
+
+-- @arch_scan_prefix
+-- Переход (п. 27): папки лет одного дела — вложенные в общей папке дела; к
+-- скану записи года дописывается путь от папки дела до папки года.
+UPDATE entry SET scan_file = :prefix || scan_file
+ WHERE case_id IN (SELECT id FROM mk_case WHERE arch_id = :arch AND year = :year)
+   AND trim(coalesce(scan_file, '')) <> '' AND instr(scan_file, '/') = 0;
+
 -- @arch_common_key
 -- Ключ прихода для частот подсказок — общий для всех дел года.
 SELECT parish_key FROM mk_case WHERE coalesce(parish_key, '') <> '' ORDER BY id LIMIT 1;
@@ -2573,9 +2588,15 @@ SELECT c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c1
           FROM entry e WHERE e.id = x_row.entry_id),
        (SELECT rtrim(s.value, '/' || char(92))
                || CASE WHEN instr(s.value, char(92)) > 0 THEN char(92) ELSE '/' END
-               || CASE WHEN instr(lower(e.scan_file), '.pdf#') > 0 AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) GLOB '[1-9]*' AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) NOT GLOB '*[^0-9]*' THEN substr(e.scan_file, 1, instr(lower(e.scan_file), '.pdf#') + 3) ELSE e.scan_file END
+               -- Вложенная папка дела («Рождения/0012.jpg») — разделителем этой системы.
+               || replace(CASE WHEN instr(lower(e.scan_file), '.pdf#') > 0 AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) GLOB '[1-9]*' AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) NOT GLOB '*[^0-9]*' THEN substr(e.scan_file, 1, instr(lower(e.scan_file), '.pdf#') + 3) ELSE e.scan_file END,
+                          '/', CASE WHEN instr(s.value, char(92)) > 0 THEN char(92) ELSE '/' END)
           FROM entry e
-          JOIN setting s ON s.key = 'scan_dir_' || coalesce(e.rite_year, e.event_year, '')
+          -- Папка дела (схема 15), её нет — папка года (переход оставил папки лет).
+          JOIN setting s ON s.key = coalesce((SELECT 'scan_dir_case_' || c.arch_id FROM mk_case c
+                                               WHERE c.id = e.case_id AND EXISTS (SELECT 1 FROM setting t
+                                                 WHERE t.key = 'scan_dir_case_' || c.arch_id AND trim(t.value) <> '')),
+                                              'scan_dir_' || coalesce(e.rite_year, e.event_year, ''))
          WHERE e.id = x_row.entry_id AND e.scan_file IS NOT NULL AND trim(coalesce(s.value, '')) <> '')
   FROM x_row WHERE section = 1 ORDER BY c1;
 
@@ -2598,9 +2619,15 @@ SELECT c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c1
           FROM entry e WHERE e.id = x_row.entry_id),
        (SELECT rtrim(s.value, '/' || char(92))
                || CASE WHEN instr(s.value, char(92)) > 0 THEN char(92) ELSE '/' END
-               || CASE WHEN instr(lower(e.scan_file), '.pdf#') > 0 AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) GLOB '[1-9]*' AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) NOT GLOB '*[^0-9]*' THEN substr(e.scan_file, 1, instr(lower(e.scan_file), '.pdf#') + 3) ELSE e.scan_file END
+               -- Вложенная папка дела («Рождения/0012.jpg») — разделителем этой системы.
+               || replace(CASE WHEN instr(lower(e.scan_file), '.pdf#') > 0 AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) GLOB '[1-9]*' AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) NOT GLOB '*[^0-9]*' THEN substr(e.scan_file, 1, instr(lower(e.scan_file), '.pdf#') + 3) ELSE e.scan_file END,
+                          '/', CASE WHEN instr(s.value, char(92)) > 0 THEN char(92) ELSE '/' END)
           FROM entry e
-          JOIN setting s ON s.key = 'scan_dir_' || coalesce(e.rite_year, e.event_year, '')
+          -- Папка дела (схема 15), её нет — папка года (переход оставил папки лет).
+          JOIN setting s ON s.key = coalesce((SELECT 'scan_dir_case_' || c.arch_id FROM mk_case c
+                                               WHERE c.id = e.case_id AND EXISTS (SELECT 1 FROM setting t
+                                                 WHERE t.key = 'scan_dir_case_' || c.arch_id AND trim(t.value) <> '')),
+                                              'scan_dir_' || coalesce(e.rite_year, e.event_year, ''))
          WHERE e.id = x_row.entry_id AND e.scan_file IS NOT NULL AND trim(coalesce(s.value, '')) <> '')
   FROM x_row WHERE section = 2 ORDER BY c1;
 
@@ -2621,9 +2648,15 @@ SELECT c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c1
           FROM entry e WHERE e.id = x_row.entry_id),
        (SELECT rtrim(s.value, '/' || char(92))
                || CASE WHEN instr(s.value, char(92)) > 0 THEN char(92) ELSE '/' END
-               || CASE WHEN instr(lower(e.scan_file), '.pdf#') > 0 AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) GLOB '[1-9]*' AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) NOT GLOB '*[^0-9]*' THEN substr(e.scan_file, 1, instr(lower(e.scan_file), '.pdf#') + 3) ELSE e.scan_file END
+               -- Вложенная папка дела («Рождения/0012.jpg») — разделителем этой системы.
+               || replace(CASE WHEN instr(lower(e.scan_file), '.pdf#') > 0 AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) GLOB '[1-9]*' AND substr(e.scan_file, instr(lower(e.scan_file), '.pdf#') + 5) NOT GLOB '*[^0-9]*' THEN substr(e.scan_file, 1, instr(lower(e.scan_file), '.pdf#') + 3) ELSE e.scan_file END,
+                          '/', CASE WHEN instr(s.value, char(92)) > 0 THEN char(92) ELSE '/' END)
           FROM entry e
-          JOIN setting s ON s.key = 'scan_dir_' || coalesce(e.rite_year, e.event_year, '')
+          -- Папка дела (схема 15), её нет — папка года (переход оставил папки лет).
+          JOIN setting s ON s.key = coalesce((SELECT 'scan_dir_case_' || c.arch_id FROM mk_case c
+                                               WHERE c.id = e.case_id AND EXISTS (SELECT 1 FROM setting t
+                                                 WHERE t.key = 'scan_dir_case_' || c.arch_id AND trim(t.value) <> '')),
+                                              'scan_dir_' || coalesce(e.rite_year, e.event_year, ''))
          WHERE e.id = x_row.entry_id AND e.scan_file IS NOT NULL AND trim(coalesce(s.value, '')) <> '')
   FROM x_row WHERE section = 3 ORDER BY c1;
 

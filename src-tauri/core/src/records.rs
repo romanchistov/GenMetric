@@ -1431,10 +1431,13 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
                 (found.map(|f| f.0).unwrap_or(entry.case_id), None)
             }
         };
-        // Только имя файла: путь к папке сканов у каждого компьютера свой.
+        // Путь внутри папки дела: путь к самой папке у каждого компьютера
+        // свой. С 01.12.2026 (схема 15) — и с вложенной папкой
+        // («Рождения/0012.jpg»); что-то другое (полный путь) — только имя файла.
         let keep_scan = entry.scan_file.is_none();
         let scan_file = entry.scan_file.as_ref().and_then(|f| f.as_deref()).map(str::trim).filter(|f| !f.is_empty())
-            .map(|f| f.rsplit(['/', '\\']).next().unwrap_or(f).to_string());
+            .map(|f| if crate::scans::sheet_file(std::path::Path::new(""), f).is_ok() { f.to_string() }
+                     else { f.rsplit(['/', '\\']).next().unwrap_or(f).to_string() });
         // Правка: вклад прежних людей записи в память подсказок снимается до
         // правки записи — она может перейти в дело другого года, а частота
         // снимается с прежнего (ревьюер 20.10.2026). Новые прибавляются ниже.

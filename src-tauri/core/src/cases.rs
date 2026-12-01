@@ -212,17 +212,104 @@ pub fn attach(conn: &Connection) -> Result<usize, String> {
     })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
     drop(stmt);
     let set = statement("arch_set_case")?;
+    let mut created = Vec::new();
     for row in &orphans {
         let arch = match twin_of(conn, row, 0)? {
             Some(a) => a,
-            None => insert(conn, &ArchCase { id: 0, title: None, title_manual: false, ..row.clone() })?,
+            None => {
+                let a = insert(conn, &ArchCase { id: 0, title: None, title_manual: false, ..row.clone() })?;
+                created.push(a);
+                a
+            }
         };
         conn.execute(&set, rusqlite::named_params! { ":arch": arch, ":id": row.id }).map_err(|e| e.to_string())?;
+    }
+    for a in created {
+        adopt_scan_dirs(conn, a)?;
     }
     if !orphans.is_empty() {
         refresh_titles(conn)?;
     }
     Ok(orphans.len())
+}
+
+/// Общая папка нескольких папок — не корень диска (там папке дела не место:
+/// программа читала бы весь диск); иначе None.
+pub fn common_dir(dirs: &[String]) -> Option<std::path::PathBuf> {
+    use std::path::{Component, Path, PathBuf};
+    let mut it = dirs.iter().map(|d| Path::new(d.trim()).components().collect::<Vec<_>>());
+    let mut common = it.next()?;
+    for parts in it {
+        let n = common.iter().zip(&parts).take_while(|(a, b)| a == b).count();
+        common.truncate(n);
+    }
+    let named = common.iter().filter(|c| matches!(c, Component::Normal(_))).count();
+    (named >= 1).then(|| common.iter().collect::<PathBuf>())
+}
+
+/// Папки сканов лет нового дела — папке дела (переход, спека п. 27). Одна
+/// папка у всех лет — она; разные — общая родительская (не корень диска), и
+/// к скану записей года дописывается путь до папки года; иначе папки лет
+/// остаются запасным путём (окно ищет скан записи в папке её года). Вид
+/// листов и места вкладок — последнего года, у которого они есть.
+fn adopt_scan_dirs(conn: &Connection, arch: i64) -> Result<(), String> {
+    use crate::parish::{setting_get, setting_set};
+    let e = |e: rusqlite::Error| e.to_string();
+    let years: Vec<i64> = {
+        let mut st = conn.prepare(&statement("arch_years_of")?).map_err(e)?;
+        let rows = st.query_map(rusqlite::named_params! { ":arch": arch }, |r| r.get(0)).map_err(e)?;
+        rows.collect::<Result<_, _>>().map_err(e)?
+    };
+    let mut dirs: Vec<(i64, String)> = Vec::new();
+    for y in &years {
+        if let Some(d) = setting_get(conn, &format!("scan_dir_{y}"))?.filter(|d| !d.trim().is_empty()) {
+            dirs.push((*y, d.trim().to_string()));
+        }
+    }
+    if dirs.is_empty() {
+        return Ok(());
+    }
+    let mut distinct: Vec<String> = dirs.iter().map(|(_, d)| d.clone()).collect();
+    distinct.sort();
+    distinct.dedup();
+    let slot = format!("case_{arch}");
+    // Путь от папки дела до папки года, через «/» («1900/»; одна папка — "").
+    let mut prefix: std::collections::HashMap<i64, String> = std::collections::HashMap::new();
+    let case_dir = if distinct.len() == 1 {
+        distinct[0].clone()
+    } else {
+        let Some(common) = common_dir(&distinct) else { return Ok(()) };
+        for (y, d) in &dirs {
+            let rel = std::path::Path::new(d).strip_prefix(&common).map_err(|e| e.to_string())?;
+            let rel: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+            let p = if rel.is_empty() { String::new() } else { format!("{}/", rel.join("/")) };
+            if !p.is_empty() {
+                conn.execute(&statement("arch_scan_prefix")?, rusqlite::named_params! { ":prefix": p, ":arch": arch, ":year": y })
+                    .map_err(e)?;
+            }
+            prefix.insert(*y, p);
+        }
+        common.to_string_lossy().to_string()
+    };
+    setting_set(conn, &format!("scan_dir_{slot}"), &case_dir)?;
+    for (y, _) in dirs.iter().rev() {
+        if let Some(k) = setting_get(conn, &format!("scan_kind_{y}"))?.filter(|k| !k.is_empty()) {
+            setting_set(conn, &format!("scan_kind_{slot}"), &k)?;
+            break;
+        }
+    }
+    for base in ["scan_last_", "scan_last_pdf_"] {
+        for tail in ["", "_1", "_2", "_3"] {
+            for (y, _) in dirs.iter().rev() {
+                if let Some(v) = setting_get(conn, &format!("{base}{y}{tail}"))?.filter(|v| !v.is_empty()) {
+                    let p = prefix.get(y).cloned().unwrap_or_default();
+                    setting_set(conn, &format!("{base}{slot}{tail}"), &format!("{p}{v}"))?;
+                    break;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Сколько дел года ждут архивного дела — переход нужен (и копия перед ним).
@@ -478,6 +565,36 @@ mod tests {
         for r in list(&conn).unwrap() {
             println!("  {} — {} · записей {}", r.shown, cipher(&r.case), r.entries);
         }
+    }
+
+    /// Переход папок сканов (спека п. 27): одна папка лет — папка дела; разные
+    /// — общая родительская, к скану записи — путь до папки года; корень
+    /// диска — папки лет остаются запасным путём.
+    #[test]
+    fn scan_dirs_follow_case() {
+        let conn = base();
+        let set = |k: &str, v: &str| crate::parish::setting_set(&conn, k, v).unwrap();
+        let sep = std::path::MAIN_SEPARATOR;
+        let root = format!("{sep}сканы{sep}Борисоглебский");
+        case_year(&conn, 1, Some(1900), Some("7"), "Б");
+        case_year(&conn, 2, Some(1901), Some("7"), "Б");
+        case_year(&conn, 3, Some(1902), Some("8"), "Б");
+        conn.execute("INSERT INTO entry (case_id, section, scan_file) VALUES (1, 1, 'a.jpg'), (2, 1, 'b.jpg'), (3, 1, 'c.jpg')", []).unwrap();
+        set("scan_dir_1900", &format!("{root}{sep}1900"));
+        set("scan_dir_1901", &format!("{root}{sep}1901"));
+        set("scan_last_1901_1", "b.jpg");
+        set("scan_dir_1902", &format!("{root}{sep}1902"));
+        attach(&conn).unwrap();
+        let a7 = of_year_case(&conn, 1).unwrap().unwrap();
+        let a8 = of_year_case(&conn, 3).unwrap().unwrap();
+        let get = |k: String| crate::parish::setting_get(&conn, &k).unwrap();
+        assert_eq!(get(format!("scan_dir_case_{a7}")).as_deref(), Some(root.as_str()));
+        assert_eq!(get(format!("scan_last_case_{a7}_1")).as_deref(), Some("1901/b.jpg"));
+        assert_eq!(get(format!("scan_dir_case_{a8}")), Some(format!("{root}{sep}1902")), "одна папка — она");
+        let files: Vec<String> = conn.prepare("SELECT scan_file FROM entry ORDER BY id").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(files, vec!["1900/a.jpg", "1901/b.jpg", "c.jpg"]);
+        assert!(common_dir(&[format!("{sep}a"), format!("{sep}b")]).is_none(), "корень — нет");
     }
 
     /// Дела без номера не склеиваются и не считаются «таким же делом».

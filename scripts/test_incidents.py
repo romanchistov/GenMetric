@@ -1390,7 +1390,8 @@ def incident_20261010_skany_ryadom_s_formoj():
           and statements.count(":scan_file") == 2
           # Разбор листа PDF в выгрузке Excel (03.11.2026) — не новые места чтения колонки.
           and statements.count("e.scan_file") - statements.count("instr(lower(e.scan_file), '.pdf#')")
-              - statements.count("substr(e.scan_file") == 11
+              # С 01.12.2026 — сканы записей дела для мягкой проверки (+2).
+              - statements.count("substr(e.scan_file") == 13
           and "note, scan_file\n  FROM entry" in statements)
     main_rs = read("src-tauri/src/main.rs")
     conf = read("src-tauri/tauri.conf.json")
@@ -1421,7 +1422,8 @@ def incident_20261010_skany_ryadom_s_formoj():
     check("каждый пакет, который импортирует окно, записан в package.json и package-lock.json",
           not missing and "openseadragon" in used, f"нет в зависимостях: {missing}; импортируется: {sorted(used)}")
     check("папка сканов — настройка прихода по году дела, вид окна — общая настройка",
-          'format!("scan_dir_{y}")' in main_rs
+          # С 01.12.2026 (схема 15) — по делу («case_<номер>»), без дела — по году.
+          'format!("scan_dir_{slot}")' in main_rs and 'Some(a) => format!("case_{a}"),' in main_rs
           and all(k in read("src-tauri/core/src/parish.rs").split("pub const COMMON_SETTINGS", 1)[-1].split(";", 1)[0]
                   for k in ('"ui_scan_on"', '"ui_scan_form_width"'))
           and "scan_dir" not in read("src-tauri/core/src/parish.rs").split("pub const COMMON_SETTINGS", 1)[-1].split(";", 1)[0])
@@ -1507,7 +1509,9 @@ def incident_20261012_otvet_romana_na_sborku_10_10():
           "setActive(inside ? -1 : 0);" in suggest and "if (listOpen && active < 0) {" in suggest)
     check("колонки скана в выгрузке не ищут запись во временной таблице без индекса",
           "JOIN x_entry x ON x.id = e.id" not in statements
-          and statements.count("JOIN setting s ON s.key = 'scan_dir_' || coalesce(e.rite_year, e.event_year, '')") == 3)
+          # С 01.12.2026 (схема 15) — папка дела, запасным путём папка года.
+          and statements.count("JOIN setting s ON s.key = coalesce((SELECT 'scan_dir_case_' || c.arch_id FROM mk_case c") == 3
+          and statements.count("'scan_dir_' || coalesce(e.rite_year, e.event_year, ''))") == 3)
     check("Alt+стрелки перехватываются только при живом просмотрщике, Alt+↓ в поле с перечнем остаётся полю",
           "!onRef.current || !shown) return;" in read("src/scan.tsx")
           and "const shown = remote ? (remoteView.loaded || (paging && scanCountRef.current > 0)) : live.viewer;" in read("src/scan.tsx")
@@ -1866,10 +1870,12 @@ def incident_20261103_tiff_i_pdf_i_dolg_e2e():
           and "fn object_stream_length_inside_itself_is_an_error()" in pdf and "fn huge_length_and_broken_kid()" in pdf)
     check("ответ протокола scan — всегда, и при панике; папка PDF — не в главном потоке (ревьюер)",
           "genmetric_core::caught(|| sheets.serve(&full))" in serve
-          and main.count("#[tauri::command(async)]\nfn scan_") == 3)
+          # С 01.12.2026 — и выбор вложенной папки дела (scan_set_sub).
+          and main.count("#[tauri::command(async)]\nfn scan_") == 4)
     check("место в картинках и в листах PDF помнится раздельно (проверяющий)",
           # С 24.11.2026 (задача 3) ключ — ещё и по разделу.
-          'format!("scan_last_pdf_{y}")' in main and "let last_key = scan_last_key(year, &file, section);" in main)
+          # С 01.12.2026 (схема 15) ключ — дела («case_<номер>») или года.
+          'format!("scan_last_pdf_{y}")' in main and "let last_key = scan_last_key(&slot, &file, section);" in main)
 
 
 def incident_20261103_obedinenie_punktov():
@@ -2858,7 +2864,8 @@ def incident_20261124_skan_zapisi_drugogo_goda():
           and "setBaseTick((n) => n + 1);" in scan and "fromBase, baseTick, loadedFor]);" in scan)
     main = strip_comments(read("src-tauri/src/main.rs"))
     check("просмотр (peek) не забирает папку «без года»",
-          "if dir.is_none() && year.is_some() && peek != Some(true) {" in main)
+          # С 01.12.2026 (схема 15) у архивного дела папка одна, «без года» — только без дела.
+          "if dir.is_none() && arch.is_none() && year.is_some() && peek != Some(true) {" in main)
     check("совет «Откройте дело её года на экране «Дело»» больше не даётся",
           "Откройте дело её года" not in scan)
     # Ревьюер 24.11.2026 (останавливал): запись другого года из «Поиска» меняет

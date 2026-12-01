@@ -63,13 +63,59 @@ pub fn split_sheet(name: &str) -> (&str, Option<usize>) {
 /// PDF — сам файл PDF. Разрешена ли папка окну — решает вызывающий.
 pub fn sheet_file(dir: &Path, name: &str) -> Result<std::path::PathBuf, String> {
     let (file, _) = split_sheet(name);
-    if file.is_empty() || file.contains(['/', '\\', ':']) || file == "." || file == ".." {
+    // С 01.12.2026 (схема 15) лист может лежать во вложенной папке папки дела:
+    // «Рождения/0012.jpg», «1880/д.1555/лист 3.pdf#2» — части через «/», без
+    // «..», «.», пустых частей, «\» и «:» (абсолютный путь не пройдёт).
+    let parts: Vec<&str> = file.split('/').collect();
+    if file.is_empty() || file.contains(['\\', ':'])
+        || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
         return Err(format!("«{name}» — не имя файла скана"));
     }
     if !is_scan(file) {
         return Err(format!("«{file}» — не скан (картинка или PDF)"));
     }
-    Ok(dir.join(file))
+    Ok(parts.iter().fold(dir.to_path_buf(), |p, part| p.join(part)))
+}
+
+/// Вложенная папка листа: «Рождения/0012.jpg» → «Рождения», «0012.jpg» → "".
+pub fn sheet_sub(name: &str) -> &str {
+    split_sheet(name).0.rsplit_once('/').map(|(d, _)| d).unwrap_or("")
+}
+
+/// Папка по относительному пути внутри папки дела («1880/д.1555»).
+pub fn sub_path(dir: &Path, sub: &str) -> std::path::PathBuf {
+    sub.split('/').filter(|p| !p.is_empty()).fold(dir.to_path_buf(), |p, s| p.join(s))
+}
+
+/// Глубина просмотра вложенных папок папки дела (спека п. 20).
+pub const SUB_DEPTH: usize = 4;
+
+/// Вложенные папки папки дела, где есть сканы, — относительными путями
+/// через «/» («1880», «1880/д.1555»), по порядку имён. Сама папка дела — не
+/// в списке. Папки без сканов не показываются, глубже `SUB_DEPTH` — нет.
+pub fn subdirs(dir: &Path) -> Vec<String> {
+    fn walk(base: &Path, rel: &str, depth: usize, out: &mut Vec<String>) {
+        if depth > SUB_DEPTH {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(sub_path(base, rel)) else { return };
+        let mut dirs: Vec<String> = entries.filter_map(|e| e.ok())
+            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| !n.starts_with('.') && !n.contains(['\\', ':', '/']))
+            .collect();
+        dirs.sort_by(|a, b| natural_cmp(a, b));
+        for d in dirs {
+            let child = if rel.is_empty() { d } else { format!("{rel}/{d}") };
+            if list(&sub_path(base, &child)).is_ok_and(|l| !l.is_empty()) {
+                out.push(child.clone());
+            }
+            walk(base, &child, depth + 1, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, "", 1, &mut out);
+    out
 }
 
 /// Порядок имён «по-человечески»: цифры сравниваются как числа, буквы — без
@@ -227,13 +273,31 @@ mod tests {
         assert_eq!(natural_cmp("a.jpg", "a.jpg"), Ordering::Equal);
     }
 
+    /// Вложенные папки (схема 15): папки без сканов в список не попадают.
+    #[test]
+    fn nested_subdirs() {
+        let dir = std::env::temp_dir().join(format!("genmetric-subs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("1880").join("д.1555")).unwrap();
+        std::fs::create_dir_all(dir.join("Рождения")).unwrap();
+        std::fs::create_dir_all(dir.join("пусто")).unwrap();
+        std::fs::write(dir.join("1880").join("д.1555").join("1.jpg"), b"x").unwrap();
+        std::fs::write(dir.join("Рождения").join("0012.jpg"), b"x").unwrap();
+        std::fs::write(dir.join("пусто").join("заметки.txt"), b"x").unwrap();
+        assert_eq!(subdirs(&dir), vec!["1880/д.1555".to_string(), "Рождения".to_string()]);
+        assert_eq!((sheet_sub("Рождения/0012.jpg"), sheet_sub("0012.jpg"), sheet_sub("a/b.pdf#3")), ("Рождения", "", "a"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn sheet_file_only_scans_in_dir() {
         let dir = Path::new("сканы");
         assert_eq!(sheet_file(dir, "IMG_9079.JPG").unwrap(), dir.join("IMG_9079.JPG"));
         assert_eq!(sheet_file(dir, "дело.pdf#3").unwrap(), dir.join("дело.pdf"), "лист PDF — сам файл");
         assert_eq!(sheet_file(dir, "лист.tif").unwrap(), dir.join("лист.tif"));
-        for bad in ["x.exe", "..", "../a.jpg", "..\\a.jpg", "a/b.jpg", "C:a.jpg", "", "x.jpg.exe", "._a.jpg"] {
+        // «a/b.jpg» с 01.12.2026 — лист вложенной папки (схема 15), не отказ.
+        assert_eq!(sheet_file(dir, "a/b.jpg").unwrap(), dir.join("a").join("b.jpg"));
+        for bad in ["x.exe", "..", "../a.jpg", "..\\a.jpg", "a/../b.jpg", "/a.jpg", "a//b.jpg", "C:a.jpg", "", "x.jpg.exe"] {
             assert!(sheet_file(dir, bad).is_err(), "{bad:?} должно быть отказом");
         }
     }

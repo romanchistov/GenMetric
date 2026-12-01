@@ -274,6 +274,10 @@ def run(driver, wait, archive):
     # Схема 15 (01.12.2026): реквизиты — в окне «Новое дело».
     click(driver, "//button[@data-case-new]")
     wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".modal[data-modal='case-edit']")))
+    # Первые 350 мс окно текст не принимает (GUARD_MS в Modal.tsx — защита от
+    # нажатий, набранных до окна); робот быстрее человека — ждём (e2e 01.12.2026:
+    # архив и «Дело» 77 терялись).
+    time.sleep(0.6)
     # Уезд — до села: уход из «Село» открывает карточку нового села (Роман
     # 03.11.2026), и она берёт его из дела; губернию дело получит из карточки.
     for label, value in [("Архив", "ГА Костромской области"), ("Церковь", "Христорождественская"),
@@ -2076,6 +2080,10 @@ def parishes(driver, wait):
           not driver.find_element(By.XPATH, "//nav//button[normalize-space()='Рождения']").is_enabled())
     click(driver, "//button[@data-case-new]")
     wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".modal[data-modal='case-edit']")))
+    # Первые 350 мс окно текст не принимает (GUARD_MS в Modal.tsx — защита от
+    # нажатий, набранных до окна); робот быстрее человека — ждём (e2e 01.12.2026:
+    # архив и «Дело» 77 терялись).
+    time.sleep(0.6)
     for label, value in [("Архив", "ГА Костромской области"), ("Церковь", "Никольская"),
                          ("Уезд", "Макарьевский"), ("Село", "Николо-Макарово")]:
         fill_case(driver, label, value, last=label == "Село")
@@ -2107,6 +2115,10 @@ def parishes(driver, wait):
     tab(driver, 'Дело')
     click(driver, "//button[@data-case-fix]")
     wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".modal[data-modal='case-edit']")))
+    # Первые 350 мс окно текст не принимает (GUARD_MS в Modal.tsx — защита от
+    # нажатий, набранных до окна); робот быстрее человека — ждём (e2e 01.12.2026:
+    # архив и «Дело» 77 терялись).
+    time.sleep(0.6)
     num = driver.find_element(By.CSS_SELECTOR, "[data-case-field='delo']")
     num.clear()
     num.send_keys("77")
@@ -2116,8 +2128,9 @@ def parishes(driver, wait):
     after = driver.execute_async_script(
         "const done = arguments[arguments.length - 1];"
         "window.__TAURI_INTERNALS__.invoke('arch_list', {}).then((r) => done({cases: r}), (e) => done({error: String(e)}));")
-    check("«Исправить»: одно дело, «Д. 77», запись 1890 в нём (настоящий Rust)",
+    check("«Исправить»: одно дело, «Д. 77», архив из окна «Новое дело», запись 1890 в нём (настоящий Rust)",
           "error" not in after and len(after["cases"]) == 1 and after["cases"][0]["case"]["delo"] == "77"
+          and after["cases"][0]["case"]["archive"] == "ГА Костромской области"
           and after["cases"][0]["entries"] == 1, str(after)[:300])
     tab(driver, 'Рождения')
     year = field(driver, "Год", b).get_attribute("value")

@@ -1116,6 +1116,7 @@ def pdf_tiff_scans(driver, root, scan_attr):
     """5е3. Листы PDF и TIFF (спека 2026-10-20-tiff-i-pdf): их окно само не
     показывает — байты отдаёт Rust протоколом `scan`. Стенд этого не видит:
     там картинки лежат готовыми."""
+    import shutil
     print("\n5е3. Сканы TIFF и PDF — протокол scan в настоящем WebView2")
     folder = root / "дело pdf"
     folder.mkdir()
@@ -1126,7 +1127,11 @@ def pdf_tiff_scans(driver, root, scan_attr):
     foreign_dir = root / "чужая папка"
     foreign_dir.mkdir()
     (foreign_dir / "чужое.pdf").write_bytes(sample_pdf(jpeg))
-    (folder / "лист.tif").write_bytes(bilevel_tiff())
+    (folder / "лист 0.tif").write_bytes(bilevel_tiff())
+    # С 01.12.2026 (схема 15) папка — у дела, и смену папки сверяет мягкая
+    # проверка по сканам записей: скан записи из шага 5е («лист 1.jpg») лежит
+    # и здесь — иначе отказ «не найдено ни одного» (так и должно быть).
+    shutil.copyfile(root / "дело 1897" / "лист 1.jpg", folder / "лист 1.jpg")
     tab(driver, 'Дело')
     wait_until(lambda: bool(driver.find_elements(By.CSS_SELECTOR, "[data-scan-toggle]")))
     driver.execute_script("window.__pickScanDir = () => arguments[0];", str(folder))
@@ -1134,11 +1139,11 @@ def pdf_tiff_scans(driver, root, scan_attr):
     driver.execute_script("const b = document.querySelector('[data-scan-toggle]'); b.scrollIntoView({block: 'center'}); b.click();")
     wait_until(lambda: scan_attr("data-scan-count") is not None, 10)
     driver.execute_script("const b = document.querySelector('[data-scan-pick]'); b.scrollIntoView({block: 'center'}); b.click();")
-    check("папка с PDF и TIFF: показаны картинки — один TIFF, переключатель вида на месте",
-          wait_until(lambda: scan_attr("data-scan-count") == "1" and scan_attr("data-scan-kind") == "images", 15),
+    check("папка с PDF и TIFF: показаны картинки — TIFF и JPG записи, переключатель вида на месте",
+          wait_until(lambda: scan_attr("data-scan-count") == "2" and scan_attr("data-scan-kind") == "images", 15),
           f"листов {scan_attr('data-scan-count')}, вид {scan_attr('data-scan-kind')!r} | {error_details(driver)}")
     check("TIFF показан в окне (Rust перекодировал его в PNG)",
-          wait_until(lambda: scan_attr("data-scan-loaded") == "лист.tif", 20) and not scan_attr("data-scan-problem"),
+          wait_until(lambda: scan_attr("data-scan-loaded") == "лист 0.tif", 20) and not scan_attr("data-scan-problem"),
           f"показан: {scan_attr('data-scan-loaded')!r}, беда: {scan_attr('data-scan-problem')!r} | {error_details(driver)}")
     driver.execute_script("document.querySelector('[data-scan-kind-set=pdf]').click();")
     check("«PDF» — три листа PDF, первый — «дело 1897.pdf#1»",

@@ -395,7 +395,13 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         }
         if (s && mine === loadSeq.current) { loadedFor(year, section); chosen(s); }
       })
-      .catch((e) => report("Не удалось открыть папку сканов", e));
+      .catch((e) => {
+        // Отказ мягкой проверки — не поломка, а объяснение: жёлтой полосой
+        // (красная «Это не ваша ошибка» — e2e 01.12.2026).
+        const text = String(e).replace(/^Error: /, "");
+        if (text.includes("Папка не изменена")) warn("Папка сканов дела не изменена", text);
+        else report("Не удалось открыть папку сканов", e);
+      });
   }, [chosen, loadedFor]);
 
   pickRef.current = pickDir;

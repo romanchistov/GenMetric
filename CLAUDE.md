@@ -35,7 +35,7 @@
     python3 db/test_export.py                                   # → «Итог: успешно 163, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
     python3 db/test_parish.py                                   # → «Итог: успешно 50, ошибок 0» (приходы, общие справочники, объединение пунктов)
     node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 36, ошибок 0» (счёт по полу, цвет строк «Набрано», группы «Дел прихода»)
-    node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 68, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
+    node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 69, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
     node --experimental-strip-types scripts/test_month.mjs      # → «Итог: успешно 75, ошибок 0» (месяц сам: по дню обряда, первая цифра дня, смена года)
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 53, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
@@ -895,7 +895,7 @@ genmetric-core --release search_real -- --ignored --nocapture`.
   пришли, и его правила срабатывают. Alt+стрелки двигают лист из любого
   поля; шаг — `panStep` (`src/page.ts`: нажатие 1/20 блока, удержание ползёт
   и разгоняется). Alt+← и Alt+→ числовое поле уступает, только если лист
-  шире блока (`fitsWidth`). Alt+плюс / Alt+минус (цифровая клавиатура и
+  шире блока (`fitsWidth`). Alt+плюс / Alt+минус (цифровая клавиатура и, на Windows,
   «=»/«-») — масштаб так же из любого поля (`zoomStep` в `keys.ts`,
   `zoomFactor`, событие `scan-zoom` окну скана; п. 50, 01.12.2026).
   Сканы — `.jpg`, `.jpeg`, `.png`, `.tif`, `.tiff` и `.pdf` (`scans::is_scan`).

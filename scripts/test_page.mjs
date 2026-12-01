@@ -69,10 +69,12 @@ check("шаг растёт с удержанием", panStep(true, 1000) > panSt
 check("к полутора секундам — полный шаг", panStep(true, 1500), PAN_TAP);
 check("дальше не растёт", panStep(true, 9000), PAN_TAP);
 // п. 50 (Олег 30.11.2026): Alt+плюс / Alt+минус — масштаб скана.
-const k = (code, alt = true, ctrl = false) => zoomStep({ code, altKey: alt, ctrlKey: ctrl, metaKey: false });
+const k = (code, alt = true, ctrl = false) => zoomStep({ code, altKey: alt, ctrlKey: ctrl, metaKey: false }, false);
 check("Alt+плюс цифровой клавиатуры — крупнее", k("NumpadAdd"), 1);
 check("Alt+минус цифровой клавиатуры — мельче", k("NumpadSubtract"), -1);
 check("Alt+«=» и Alt+«-» основного ряда — так же", [k("Equal"), k("Minus")].join(), "1,-1");
+check("на Mac ⌥+«-» и ⌥+«=» — тире и «≠» полю, не масштаб", [zoomStep({ code: "Minus", altKey: true, ctrlKey: false, metaKey: false }, true),
+  zoomStep({ code: "Equal", altKey: true, ctrlKey: false, metaKey: false }, true), zoomStep({ code: "NumpadAdd", altKey: true, ctrlKey: false, metaKey: false }, true)].join(), "0,0,1");
 check("без Alt и с Ctrl — не масштаб", [k("NumpadAdd", false), k("NumpadAdd", true, true)].join(), "0,0");
 check("крупнее и мельче — взаимно обратны", Math.abs(zoomFactor(1, false) * zoomFactor(-1, false) - 1) < 1e-9, true);
 check("удержание — шаг мельче нажатия", zoomFactor(1, true) < zoomFactor(1, false) && zoomFactor(1, true) > 1, true);

@@ -25,6 +25,7 @@ const fold = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/ъ(?=\
 export default function AliasesBlock() {
   const [all, setAll] = useState<Alias[] | null>(null);
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Alias | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -76,8 +77,8 @@ export default function AliasesBlock() {
       {/* Свёрнуто, пока не нужно (Олег 30.11.2026, п. 54: «скрыть по
           умолчанию, раскрывать при необходимости (как сделано с делами на
           вкладке "Дело")»). */}
-      <details data-aliases-fold>
-      <summary>{all ? `Показать: ${all.length}` : "Показать"}</summary>
+      <details data-aliases-fold onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{open ? "Скрыть" : all ? `Показать: ${all.length}` : "Показать"}</summary>
       <p className="hint">
         Что вы выбрали в окне «Какому имени соответствует…»: программа помнит это и больше не спрашивает.
         «Изменить» — выбрать другое слово, «Удалить» — при следующем наборе программа спросит снова.

@@ -19,16 +19,17 @@ export const PREV_SHEET_KEY = MAC ? "⌘+[" : "Alt+PageUp";
 /** Двигать лист скана. */
 export const PAN_KEY = MAC ? "⌥+стрелки" : "Alt+стрелки";
 /** Крупнее и мельче (п. 50, Олег 30.11.2026). */
-export const ZOOM_KEY = MAC ? "⌥+плюс и ⌥+минус" : "Alt+плюс и Alt+минус";
+export const ZOOM_KEY = MAC ? "⌥+плюс и ⌥+минус цифровой клавиатуры" : "Alt+плюс и Alt+минус";
 
 /** Масштаб скана с клавиатуры (п. 50, Олег 30.11.2026: «"Alt+[плюс]" и
  *  "Alt+[минус]" на цифровой клаве масштаб больше меньше»): 1 — крупнее,
- *  −1 — мельче, 0 — не масштаб. По коду клавиши: цифровая клавиатура и
- *  «=»/«-» основного ряда (на ноутбуке цифровой нет). */
-export function zoomStep(e: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "code">): -1 | 0 | 1 {
+ *  −1 — мельче, 0 — не масштаб. По коду клавиши: цифровая клавиатура и, на
+ *  Windows, «=»/«-» основного ряда (на ноутбуке цифровой нет). На Mac ⌥+«-»
+ *  и ⌥+«=» набирают «–» и «≠» — их полю оставляем (ревьюер 01.12.2026). */
+export function zoomStep(e: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "code">, mac = MAC): -1 | 0 | 1 {
   if (!e.altKey || e.ctrlKey || e.metaKey) return 0;
-  if (e.code === "NumpadAdd" || e.code === "Equal") return 1;
-  if (e.code === "NumpadSubtract" || e.code === "Minus") return -1;
+  if (e.code === "NumpadAdd" || (!mac && e.code === "Equal")) return 1;
+  if (e.code === "NumpadSubtract" || (!mac && e.code === "Minus")) return -1;
   return 0;
 }
 

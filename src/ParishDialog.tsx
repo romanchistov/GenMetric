@@ -212,7 +212,8 @@ export default function ParishDialog({ onClose }: { onClose: () => void }) {
   // Панель под строкой внизу списка не должна прятаться за краем прокрутки.
   useEffect(() => {
     document.querySelector('.modal[data-modal="parish"] [data-parish-panel]')?.scrollIntoView?.({ block: "nearest" });
-  }, [sel?.id, mode]);
+    // И когда панель выросла: подтверждение удаления (ревьюер 01.12.2026).
+  }, [sel?.id, mode, deleting]);
 
   /** Выбор другого прихода закрывает начатое удаление и переименование. */
   function choose(id: number) {

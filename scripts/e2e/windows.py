@@ -100,6 +100,8 @@ def tab(driver, name):
     на прежней сборке тот же шаг проходил, код вкладок не менялся. Вкладка —
     средство, а не предмет проверки: при перехвате — щелчок скриптом, и об
     этом строка в журнале."""
+    if name == "Дело":
+        name = "Дела"  # схема 15 (01.12.2026): вкладка «Дела»
     el = driver.find_element(By.XPATH, f"//nav//button[normalize-space()='{name}']")
     driver.execute_script("window.scrollTo(0, 0);")
     try:
@@ -178,6 +180,18 @@ def fill(driver, label, value, scope="//"):
     el.send_keys(Keys.ESCAPE)  # закрыть подсказку, если открылась
 
 
+def fill_case(driver, label, value, last=False):
+    """Поле окна «Новое дело» (схема 15, 01.12.2026): без Esc — Esc при
+    закрытом списке закрыл бы само окно; переход дальше — Tab. Последнее поле
+    («Село») — без Tab: уход из него — дело `village_card`."""
+    el = field(driver, label, "//div[@data-modal='case-edit']//")
+    el.clear()
+    el.send_keys(value)
+    if not last:
+        el.send_keys(Keys.TAB)
+        time.sleep(0.3)
+
+
 def village_card(driver, wait, name):
     """Карточка села прихода: открывается сама, когда новое село набрано в
     «Село» и из поля ушли (Роман 03.11.2026; до того — после первого
@@ -206,8 +220,9 @@ def village_card(driver, wait, name):
     gub_field.send_keys("Костромская")
     gub_field.send_keys(Keys.TAB)
     click(driver, modal + "button[normalize-space()='Сохранить населённый пункт']")
+    # С 01.12.2026 карточка — поверх окна «Новое дело», оно остаётся открытым.
     try:
-        wait.until(EC.invisibility_of_element_located((By.CSS_SELECTOR, ".modal")))
+        wait.until(EC.invisibility_of_element_located((By.CSS_SELECTOR, ".modal[data-modal='place']")))
     except TimeoutException:
         pass
     driver.set_script_timeout(20)
@@ -217,7 +232,7 @@ def village_card(driver, wait, name):
         ".then((r) => done(r), (e) => done({error: String(e)}));", name)
     check("село заведено пунктом: тип и чистое название на месте",
           bool(got) and "error" not in got and got.get("np_type") == "с." and got.get("clean") == name
-          and got.get("comment") == "" and not driver.find_elements(By.CSS_SELECTOR, ".modal"),
+          and got.get("comment") == "" and not driver.find_elements(By.CSS_SELECTOR, ".modal[data-modal='place']"),
           str(got)[:300] + " | " + error_details(driver))
     gub = wait_until(lambda: field(driver, "Губерния").get_attribute("value") == "Костромская", 5)
     check("губерния карточки — в поле «Губерния» дела", gub, field(driver, "Губерния").get_attribute("value"))
@@ -229,7 +244,8 @@ def run(driver, wait, archive):
     wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".app")))
     body = driver.find_element(By.TAG_NAME, "body").text
     check("база справочников открылась", "База не открылась" not in body)
-    check("экран «Дело» на месте", "Сохранить реквизиты" in body)
+    # С 01.12.2026 (схема 15) — вкладка «Дела»: список дел и «Новое дело».
+    check("вкладка «Дела» на месте", "Новое дело" in body)
     # Окно по высоте экрана (заказчик 24.09.2026): целиком в рабочей области
     # и занимает её почти всю. Раньше только печаталось (техдолг после #36).
     # screen.availTop — верх рабочей области (панель задач сверху бывает).
@@ -255,11 +271,14 @@ def run(driver, wait, archive):
           f"семейство «{fonts[0][:40]}», загружено начертаний {fonts[1]}, с ошибкой {fonts[2]}")
 
     print("\n2. Дело")
+    # Схема 15 (01.12.2026): реквизиты — в окне «Новое дело».
+    click(driver, "//button[@data-case-new]")
+    wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".modal[data-modal='case-edit']")))
     # Уезд — до села: уход из «Село» открывает карточку нового села (Роман
     # 03.11.2026), и она берёт его из дела; губернию дело получит из карточки.
     for label, value in [("Архив", "ГА Костромской области"), ("Церковь", "Христорождественская"),
                          ("Уезд", "Макарьевский"), ("Село", "Борисоглебское")]:
-        fill(driver, label, value)
+        fill_case(driver, label, value, last=label == "Село")
     # Чистая поставка (08.10.2026): пунктов в установщике нет — чужая деревня
     # прежней поставки программе неизвестна.
     driver.set_script_timeout(20)
@@ -273,8 +292,11 @@ def run(driver, wait, archive):
           "error" not in clean and clean["check"].get("known") is False and clean["places"] == 0 and clean["ranks"] == 51,
           str(clean)[:300])
     village_card(driver, wait, "Борисоглебское")
-    driver.find_element(By.XPATH, "//button[normalize-space()='Сохранить реквизиты']").click()
-    wait.until(EC.text_to_be_present_in_element((By.TAG_NAME, "body"), "Сохранено"))
+    driver.find_element(By.XPATH, "//button[@data-case-save]").click()
+    wait.until(EC.text_to_be_present_in_element((By.TAG_NAME, "body"), "Дело создано"))
+    check("дело — в списке «Дел», формы открыты",
+          bool(driver.find_elements(By.CSS_SELECTOR, "[data-arch]"))
+          and driver.find_element(By.XPATH, "//nav//button[normalize-space()='Рождения']").is_enabled())
     check("дело сохранено, карточка села второй раз не открылась",
           not wait_until(lambda: bool(driver.find_elements(By.CSS_SELECTOR, ".modal[data-modal='place']")), 1.5))
 
@@ -1140,7 +1162,7 @@ def pdf_tiff_scans(driver, root, scan_attr):
         try:
             return driver.execute_async_script(
                 "const done = arguments[arguments.length - 1];"
-                "window.__TAURI_INTERNALS__.invoke('scan_state', {year: 1897}).then("
+                "window.__TAURI_INTERNALS__.invoke('arch_list', {}).then((l) => window.__TAURI_INTERNALS__.invoke('scan_state', {year: 1897, arch: l[0].case.id})).then("
                 "  (s) => done({kind: s.kind, files: s.files, bad: Object.keys(s.bad), open: s.open}), (e) => done({error: String(e)}));")
         except TimeoutException as e:
             return {"error": str(e).splitlines()[0]}
@@ -1156,21 +1178,24 @@ def pdf_tiff_scans(driver, root, scan_attr):
         "const done = arguments[arguments.length - 1];"
         "const call = window.__TAURI_INTERNALS__.invoke;"
         "(async () => {"
-        "  await call('scan_remember', {year: 1897, file: 'дело 1897.pdf#2', section: 3});"
-        "  const deaths = await call('scan_state', {year: 1897, section: 3});"
-        "  await call('scan_remember', {year: 1897, file: 'дело 1897.pdf#3', section: 1});"
-        "  const deaths2 = await call('scan_state', {year: 1897, section: 3});"
-        "  const marr = await call('scan_state', {year: 1897, section: 2});"
-        "  const given = await call('scan_inherit', {from: 1897, to: 1777});"
-        "  const again = await call('scan_inherit', {from: 1897, to: 1777});"
-        "  const y1777 = await call('scan_state', {year: 1777, section: 3});"
-        "  await call('scan_remember', {year: 1897, file: 'дело 1897.pdf#3', section: 3});"
-        "  return {deaths: deaths.open, deaths2: deaths2.open, marr: marr.open, given, again, dir: y1777.dir, open1777: y1777.open};"
+        "  const arch = (await call('arch_list', {}))[0].case.id;"
+        "  await call('scan_remember', {year: 1897, file: 'дело 1897.pdf#2', section: 3, arch});"
+        "  const deaths = await call('scan_state', {year: 1897, section: 3, arch});"
+        "  await call('scan_remember', {year: 1897, file: 'дело 1897.pdf#3', section: 1, arch});"
+        "  const deaths2 = await call('scan_state', {year: 1897, section: 3, arch});"
+        "  const marr = await call('scan_state', {year: 1897, section: 2, arch});"
+        "  const given = await call('scan_inherit', {from: 1897, to: 1777, arch});"
+        "  const y1777 = await call('scan_state', {year: 1777, section: 3, arch});"
+        "  const before = await call('scan_state', {year: 1897, section: 3, arch});"
+        "  await call('scan_remember', {year: 1897, file: 'дело 1897.pdf#3', section: 3, arch});"
+        "  return {deaths: deaths.open, deaths2: deaths2.open, marr: marr.open, given, dir: y1777.dir, dir1897: before.dir, open1777: y1777.open};"
         "})().then(done, (e) => done({error: String(e)}));")
-    check("скан по вкладкам: у «Смертей» свой лист, у «Браков» — общий, новый год получает папку и места",
+    # С 01.12.2026 (схема 15) папка и места — у дела: новый год дела — та же
+    # папка и то же место вкладки, передавать нечего (scan_inherit — нет).
+    check("скан по вкладкам: у «Смертей» свой лист, у «Браков» — общий, новый год дела — та же папка и место",
           "error" not in per_tab and per_tab["deaths"] == "дело 1897.pdf#2" and per_tab["deaths2"] == "дело 1897.pdf#2"
-          and per_tab["marr"] == "дело 1897.pdf#3" and per_tab["given"] is True and per_tab["again"] is False
-          and per_tab["open1777"] == "дело 1897.pdf#2", str(per_tab))
+          and per_tab["marr"] == "дело 1897.pdf#3" and per_tab["given"] is False
+          and per_tab["dir"] == per_tab["dir1897"] and per_tab["open1777"] == "дело 1897.pdf#2", str(per_tab))
     # Задача 10 (24.11.2026): скан записи другого года — только посмотреть:
     # scan_state с peek не забирает себе папку, выбранную «без года».
     peeked = driver.execute_async_script(
@@ -2034,13 +2059,18 @@ def parishes(driver, wait):
           "/" not in path_text and "Николо-Макарово" in path_text, path_text)
     tab(driver, 'Дело')
     body = driver.find_element(By.TAG_NAME, "body").text
-    check("новый приход пуст: дел нет", "Дела прихода" not in body, body[:200].replace("\n", " | "))
+    # Схема 15 (01.12.2026): «Дел пока нет», формы закрыты до «Новое дело».
+    check("новый приход пуст: дел нет", "Дел пока нет" in body, body[:200].replace("\n", " | "))
+    check("формы закрыты, пока нет дела",
+          not driver.find_element(By.XPATH, "//nav//button[normalize-space()='Рождения']").is_enabled())
+    click(driver, "//button[@data-case-new]")
+    wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".modal[data-modal='case-edit']")))
     for label, value in [("Архив", "ГА Костромской области"), ("Церковь", "Никольская"),
                          ("Уезд", "Макарьевский"), ("Село", "Николо-Макарово")]:
-        fill(driver, label, value)
+        fill_case(driver, label, value, last=label == "Село")
     village_card(driver, wait, "Николо-Макарово")
-    driver.find_element(By.XPATH, "//button[normalize-space()='Сохранить реквизиты']").click()
-    wait.until(EC.text_to_be_present_in_element((By.TAG_NAME, "body"), "Сохранено"))
+    driver.find_element(By.XPATH, "//button[@data-case-save]").click()
+    wait.until(EC.text_to_be_present_in_element((By.TAG_NAME, "body"), "Дело создано"))
     tab(driver, 'Рождения')
     b = "//div[contains(@class,'birth')]//"
     year = field(driver, "Год", b).get_attribute("value")
@@ -2061,22 +2091,23 @@ def parishes(driver, wait):
     block = driver.find_element(By.CSS_SELECTOR, ".birth").text
     check("запись в новом приходе сохранена, список — за её год",
           "Набрано: 1 — за 1890 год" in block, error_details(driver) + " | " + hints[:120].replace("\n", " | "))
-    # Задача 16 (Роман 23.11.2026): реквизиты — текущие, год — только в
-    # формах. Сменили «Дело» на «77» — набранное (1890) не меняется, форма
-    # остаётся на своём годе; новая запись получит «77».
+    # Схема 15 (01.12.2026): реквизиты — у архивного дела. «Исправить» →
+    # «Дело» 77 — у всех записей дела, форма остаётся на своём годе.
     tab(driver, 'Дело')
-    fill(driver, "Дело", "77")
-    click(driver, "//button[normalize-space()='Сохранить реквизиты']")
-    wait.until(EC.text_to_be_present_in_element((By.TAG_NAME, "body"), "набранные раньше не изменились"))
+    click(driver, "//button[@data-case-fix]")
+    wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".modal[data-modal='case-edit']")))
+    num = driver.find_element(By.CSS_SELECTOR, "[data-case-field='delo']")
+    num.clear()
+    num.send_keys("77")
+    driver.find_element(By.XPATH, "//button[@data-case-save]").click()
+    wait.until(EC.text_to_be_present_in_element((By.TAG_NAME, "body"), "реквизиты изменились у всех записей дела"))
     driver.set_script_timeout(20)
     after = driver.execute_async_script(
         "const done = arguments[arguments.length - 1];"
-        "const call = window.__TAURI_INTERNALS__.invoke;"
-        "Promise.all([call('case_list', {}), call('case_reqs_get', {})])"
-        ".then((r) => done({cases: r[0], reqs: r[1]}), (e) => done({error: String(e)}));")
-    check("смена реквизитов: набранное дело 1890 — прежнее, текущие — «77» (настоящий Rust)",
-          "error" not in after and len(after["cases"]) == 1 and after["cases"][0]["case"]["delo"] != "77"
-          and (after["reqs"] or {}).get("delo") == "77", str(after)[:300])
+        "window.__TAURI_INTERNALS__.invoke('arch_list', {}).then((r) => done({cases: r}), (e) => done({error: String(e)}));")
+    check("«Исправить»: одно дело, «Д. 77», запись 1890 в нём (настоящий Rust)",
+          "error" not in after and len(after["cases"]) == 1 and after["cases"][0]["case"]["delo"] == "77"
+          and after["cases"][0]["entries"] == 1, str(after)[:300])
     tab(driver, 'Рождения')
     year = field(driver, "Год", b).get_attribute("value")
     check("форма осталась на своём годе", year == "1890", f"«{year}»")
@@ -2101,8 +2132,8 @@ def parishes(driver, wait):
           f"год «{year}», стр. «{page}» | " + error_details(driver))
     gone = driver.execute_async_script(
         "const done = arguments[arguments.length - 1];"
-        "window.__TAURI_INTERNALS__.invoke('case_list', {}).then((r) => done(r.length), (e) => done(String(e)));")
-    check("смена года дело не заводит (появится с первой записью года)", gone == 1, str(gone))
+        "window.__TAURI_INTERNALS__.invoke('arch_list', {}).then((r) => done(r.length), (e) => done(String(e)));")
+    check("смена года дела не заводит (схема 15: год — внутри дела)", gone == 1, str(gone))
     # Общие справочники: пункт, заведённый в первом приходе (шаг 9), здесь известен.
     open_parishes(driver, wait)
     listing = driver.find_element(By.XPATH, PARISH).text
@@ -2235,8 +2266,8 @@ def parishes(driver, wait):
     tab(driver, 'Дело')
     listed = driver.execute_script("return document.querySelector('[data-case-list]')?.textContent ?? ''")
     check("дела по годам: в «Делах прихода» оба года", "1890" in listed and "1889" in listed, listed[:300])
-    delo = field(driver, "Дело").get_attribute("value")
-    check("текущие реквизиты — от дела последней записи (1890, «12»)", delo == "12", f"«{delo}»")
+    # Схема 15 (01.12.2026): дела индексатора — архивными делами, шифр виден в списке.
+    check("дела индексатора — архивными делами («Д.12» в списке)", "Д.12" in listed, listed[:300])
     tab(driver, 'Рождения')
     try:
         wait.until(EC.text_to_be_present_in_element((By.CSS_SELECTOR, ".birth"), "Набрано: 3"))

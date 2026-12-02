@@ -241,6 +241,29 @@ pub fn default_rank(conn: &Connection, role: &str, gender: Option<&str>, year: O
         .map_err(|e| e.to_string())
 }
 
+/// Закрытый перечень («Каким браком») — в порядке перечня, а не по частоте
+/// (Роман 01.12.2026: «первым браком, вторым браком, третьим браком»;
+/// 02.12.2026 — «верно», Бэклог р. 3 п. 64). Открытые перечни не трогаются
+/// (блок отдаёт порядок только для `autoextend = 0`).
+pub fn closed_list_order<T>(conn: &Connection, kind: &str, rows: Vec<T>,
+                            value: impl Fn(&T) -> &str) -> Result<Vec<T>, String> {
+    let mut stmt = conn.prepare(&statement("closed_list_order")?).map_err(|e| e.to_string())?;
+    let order: std::collections::HashMap<String, i64> = stmt
+        .query_map(rusqlite::named_params! { ":kind": kind }, |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    if order.is_empty() {
+        return Ok(rows);
+    }
+    let mut keyed: Vec<(i64, T)> = rows.into_iter()
+        .map(|r| (order.get(&normalize(value(&r))).copied().unwrap_or(i64::MAX), r))
+        .collect();
+    // Устойчивая сортировка: значения вне перечня — ниже, в прежнем порядке.
+    keyed.sort_by_key(|(n, _)| *n);
+    Ok(keyed.into_iter().map(|(_, r)| r).collect())
+}
+
 /// Подсказка званий (задача 12): звания, что встречались в записях ± 1 год
 /// от года формы, — первыми, по частоте в эти годы; остальные — в прежнем
 /// порядке (по приходу). Пол — по перечню: `rank_m` — мужчины, `rank_f` —
@@ -1994,6 +2017,11 @@ mod tests {
         assert_eq!(rank_years_first(&conn, "rank_m", 1914, rows.clone(), |r| r).unwrap(), rows);
         assert_eq!(rank_years_first(&conn, "rank_f", 1858, rows.clone(), |r| r).unwrap(), rows, "женщин в 1858 нет");
         assert_eq!(rank_years_first(&conn, "rank_clergy", 1858, rows.clone(), |r| r).unwrap(), rows);
+        // «Каким браком» — закрытый перечень: порядок перечня, не частоты (п. 64).
+        let by_freq = vec!["Вторым браком", "Иное", "Третьим браком", "Первым браком"];
+        assert_eq!(closed_list_order(&conn, "marriage_order", by_freq, |r| r).unwrap(),
+                   ["Первым браком", "Вторым браком", "Третьим браком", "Иное"], "первым, вторым, третьим; чужое — ниже");
+        assert_eq!(closed_list_order(&conn, "rank_m", rows.clone(), |r| r).unwrap(), rows, "открытый перечень — как был");
         drop(conn);
         let _ = std::fs::remove_dir_all(&dir);
     }

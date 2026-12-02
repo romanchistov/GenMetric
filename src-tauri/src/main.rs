@@ -514,6 +514,8 @@ fn suggest(
         if let Some(year) = by_years {
             out = genmetric_core::records::rank_years_first(conn, &kind, year, out, |r| r.value.as_str())?;
         }
+        // Закрытый перечень — в своём порядке, не по частоте (п. 64).
+        out = genmetric_core::records::closed_list_order(conn, &kind, out, |r| r.value.as_str())?;
         out.truncate(limit as usize);
         if kind == "place" {
             let find = statement("place_where")?;

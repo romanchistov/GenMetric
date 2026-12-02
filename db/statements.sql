@@ -1022,6 +1022,14 @@ SELECT trim(m.rank) FROM person_mention m
  ORDER BY count(*) DESC, max(m.id) DESC
  LIMIT 1;
 
+-- @closed_list_order
+-- Порядок закрытого перечня («Каким браком» — первым, вторым, третьим; Роман
+-- 01.12.2026, Бэклог р. 3 п. 64): по sort_order перечня, не по частоте.
+-- Открытые перечни (autoextend = 1) порядка не получают — для них частота.
+SELECT l.value_norm, l.sort_order FROM lookup l
+  JOIN lookup_kind k ON k.kind = l.kind AND k.autoextend = 0
+ WHERE l.kind = :kind;
+
 -- @rank_years
 -- Звания пола в записях дел ± 1 год — в подсказке званий они идут первыми,
 -- по частоте в эти годы (задача 12). Причт — свой перечень, не здесь.

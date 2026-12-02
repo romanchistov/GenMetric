@@ -94,27 +94,37 @@ pub const SUB_DEPTH: usize = 4;
 /// через «/» («1880», «1880/д.1555»), по порядку имён. Сама папка дела — не
 /// в списке. Папки без сканов не показываются, глубже `SUB_DEPTH` — нет.
 pub fn subdirs(dir: &Path) -> Vec<String> {
-    fn walk(base: &Path, rel: &str, depth: usize, out: &mut Vec<String>) {
-        if depth > SUB_DEPTH {
-            return;
-        }
+    // Каждая папка читается один раз: из одного прохода — и вложенные папки,
+    // и «есть ли скан» (прежде — второе чтение и сортировка всех имён на
+    // каждую папку: 0,3 с на дереве в 45 тыс. файлов, а обход идёт при каждом
+    // открытии скана; Бэклог р. 3 п. 67, замер `subdirs_speed`).
+    fn walk(base: &Path, rel: &str, level: usize, out: &mut Vec<String>) {
         let Ok(entries) = std::fs::read_dir(sub_path(base, rel)) else { return };
-        let mut dirs: Vec<String> = entries.filter_map(|e| e.ok())
-            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-            .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| !n.starts_with('.') && !n.contains(['\\', ':', '/']))
-            .collect();
+        let mut dirs: Vec<String> = Vec::new();
+        let mut has_scan = false;
+        for e in entries.filter_map(|e| e.ok()) {
+            let Ok(kind) = e.file_type() else { continue };
+            let name = e.file_name().to_string_lossy().to_string();
+            if kind.is_dir() {
+                if level < SUB_DEPTH && !name.starts_with('.') && !name.contains(['\\', ':', '/']) {
+                    dirs.push(name);
+                }
+            } else if !has_scan && is_scan(&name) {
+                has_scan = true;
+            }
+        }
+        // Сама папка дела (уровень 0) в список не входит.
+        if level > 0 && has_scan {
+            out.push(rel.to_string());
+        }
         dirs.sort_by(|a, b| natural_cmp(a, b));
         for d in dirs {
             let child = if rel.is_empty() { d } else { format!("{rel}/{d}") };
-            if list(&sub_path(base, &child)).is_ok_and(|l| !l.is_empty()) {
-                out.push(child.clone());
-            }
-            walk(base, &child, depth + 1, out);
+            walk(base, &child, level + 1, out);
         }
     }
     let mut out = Vec::new();
-    walk(dir, "", 1, &mut out);
+    walk(dir, "", 0, &mut out);
     out
 }
 
@@ -271,6 +281,21 @@ mod tests {
         assert_eq!(names, vec!["01.jpg", "1.jpg", "001об.jpg", "a.jpg", "IMG_99.jpg", "IMG_0100.jpeg", "Лист 1.jpg", "лист 2.JPG", "лист 10.jpg"]);
         assert_eq!(natural_cmp("скан12345678901234567890123.jpg", "скан12345678901234567890124.jpg"), Ordering::Less, "числа длиннее u64");
         assert_eq!(natural_cmp("a.jpg", "a.jpg"), Ordering::Equal);
+    }
+
+    /// Время обхода вложенных папок на большой папке (ревьюер 01.12.2026,
+    /// Бэклог р. 3 п. 67: «D:\Сканы» со всеми приходами — при каждом
+    /// открытии скана). Только у разработчика:
+    /// `GENMETRIC_SUBDIRS_DIR=… cargo test -p genmetric-core --release subdirs_speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn subdirs_speed() {
+        let Ok(dir) = std::env::var("GENMETRIC_SUBDIRS_DIR") else { return };
+        for _ in 0..3 {
+            let started = std::time::Instant::now();
+            let found = subdirs(Path::new(&dir));
+            println!("вложенных папок со сканами: {} за {:?}", found.len(), started.elapsed());
+        }
     }
 
     /// Вложенные папки (схема 15): папки без сканов в список не попадают.

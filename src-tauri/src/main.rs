@@ -861,20 +861,11 @@ fn case_open_year(app: State<App>, year: i64, arch: Option<i64>) -> Result<Opene
     // Годы — внутри дела вкладки (схема 15): у другого дела этого прихода
     // свои годы.
     with_conn(&app, &format!("Дело {year} года"), |conn| {
-        let count = |sql: &str| -> Result<i64, String> {
-            conn.query_row(sql, rusqlite::params![year, arch], |r| r.get(0)).map_err(|e| e.to_string())
-        };
-        let entries = count("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.year = ?1 AND (?2 IS NULL OR c.arch_id = ?2)")?;
-        let has_case = count("SELECT count(*) FROM mk_case WHERE year = ?1 AND (?2 IS NULL OR arch_id = ?2)")? > 0;
-        let last: Option<i64> = conn
-            .query_row("SELECT max(c.year) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE (?1 IS NULL OR c.arch_id = ?1)", [arch], |r| r.get(0))
-            .map_err(|e| e.to_string())?;
+        // Числа года — блоком open_year_counts (Бэклог р. 3 п. 67: запросы к
+        // данным — в statements.sql, их исполняет и тест крейта).
+        let genmetric_core::cases::YearOpen { entries, has_case, last, sections, before } =
+            genmetric_core::cases::year_open(conn, year, arch)?;
         let fresh = entries == 0;
-        let mut sections = [0i64; 3];
-        for (k, n) in sections.iter_mut().enumerate() {
-            *n = conn.query_row("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.year = ?1 AND e.section = ?2 AND (?3 IS NULL OR c.arch_id = ?3)",
-                                rusqlite::params![year, k as i64 + 1, arch], |r| r.get(0)).map_err(|e| e.to_string())?;
-        }
         // В приходе ещё нет ни одной записи — переходить не с чего: формы и так
         // с чистого листа, а набранную до года страницу стирать нельзя (e2e
         // 19.10.2026: страница, набранная до года, пропадала). Год получит
@@ -882,7 +873,6 @@ fn case_open_year(app: State<App>, year: i64, arch: Option<i64>) -> Result<Opene
         if last.is_none() {
             return Ok(OpenedYear { case: None, fresh, typo: false, sections });
         }
-        let before = count("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.year = ?1 - 1 AND (?2 IS NULL OR c.arch_id = ?2)")?;
         if fresh && !has_case && before == 0 {
             return Ok(OpenedYear { case: None, fresh, typo: true, sections });
         }

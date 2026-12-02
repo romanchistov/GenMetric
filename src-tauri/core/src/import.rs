@@ -1071,6 +1071,13 @@ mod tests {
         assert_eq!(text("SELECT group_concat(year || ':' || fond || '/' || opis || '/' || delo, ' ') FROM (SELECT * FROM mk_case ORDER BY year)"),
                    "1889:1/2/11 1890:1/2/12");
         assert_eq!(num("SELECT count(DISTINCT parish_key) FROM mk_case"), 1);
+        // Схема 15 (спека 2026-12-01-dela-arhivnye, п. 30 и критерий 14;
+        // ревьюер 01.12.2026, Бэклог р. 3 п. 67): каждое дело индексатора —
+        // своё архивное дело, дел столько же, сколько ключей case_key.
+        assert_eq!(num("SELECT count(*) FROM arch_case"), 2, "по делу на ключ");
+        assert_eq!(num("SELECT count(DISTINCT arch_id) FROM mk_case"), num("SELECT count(*) FROM mk_case"),
+                   "дела индексатора не склеились");
+        assert_eq!(num("SELECT count(*) FROM mk_case WHERE arch_id IS NULL"), 0);
         assert_eq!(text("SELECT indexer FROM mk_case LIMIT 1"), "Тест Тестов");
         assert_eq!(num("SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id
                          WHERE coalesce(e.rite_year, e.event_year) <> c.year"), 0);

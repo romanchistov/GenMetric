@@ -443,6 +443,27 @@ pub fn delete(conn: &Connection, id: i64) -> Result<bool, String> {
     Ok(gone)
 }
 
+/// Записи года для смены года на форме (`case_open_year`, блок
+/// `open_year_counts`): внутри дела `arch` (None — во всём приходе).
+#[derive(Debug, Default, PartialEq)]
+pub struct YearOpen {
+    pub entries: i64,
+    pub has_case: bool,
+    /// Последний год с записями; None — записей нет.
+    pub last: Option<i64>,
+    /// Записи года по разделам: рождения, браки, смерти.
+    pub sections: [i64; 3],
+    /// Записи прошлого года.
+    pub before: i64,
+}
+
+pub fn year_open(conn: &Connection, year: i64, arch: Option<i64>) -> Result<YearOpen, String> {
+    conn.query_row(&statement("open_year_counts")?, rusqlite::named_params! { ":year": year, ":arch": arch }, |r| {
+        Ok(YearOpen { entries: r.get(0)?, has_case: r.get::<_, i64>(1)? > 0, last: r.get(2)?,
+                      sections: [r.get(3)?, r.get(4)?, r.get(5)?], before: r.get(6)? })
+    }).map_err(|e| e.to_string())
+}
+
 /// Дело года внутри дела `arch` для записи года `year` (None — без года: в
 /// дело года последнего года дела). Нет — заводится с реквизитами дела.
 pub fn year_case(conn: &Connection, arch: i64, year: Option<i64>) -> Result<i64, String> {
@@ -572,6 +593,11 @@ mod tests {
         assert_eq!(list(&conn).unwrap()[0].shown, "Горелое 1858–1859, рождения, смерти");
         assert_eq!(of_year_case(&conn, a).unwrap(), Some(id));
         assert_eq!(default_for_section(&conn, 3).unwrap(), Some(id));
+        // Смена года на форме (блок open_year_counts, п. 67): записи 1859 — рождение и смерть.
+        let y = year_open(&conn, 1859, Some(id)).unwrap();
+        assert_eq!(y, YearOpen { entries: 2, has_case: true, last: Some(1859), sections: [1, 0, 1], before: 1 });
+        assert_eq!(year_open(&conn, 1859, Some(id + 99)).unwrap(), YearOpen::default(), "чужое дело — его годы");
+        assert_eq!(year_open(&conn, 1860, None).unwrap().before, 2, "без дела — весь приход");
     }
 
     /// «Исправить» шифр как у другого дела — вопрос; «объединить» — одно дело,

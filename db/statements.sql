@@ -352,6 +352,25 @@ SELECT c.arch_id, c.year, e.section, count(*)
 -- @arch_set_title
 UPDATE arch_case SET title = :title WHERE id = :id AND coalesce(title_manual, 0) = 0;
 
+-- @open_year_counts
+-- Смена года на форме (case_open_year): записи года внутри дела вкладки (:arch
+-- пуст — во всём приходе), есть ли дело года, последний год с записями, записи
+-- года по разделам и записи прошлого года. Прежде — пять запросов прямо в
+-- main.rs (ревьюер 01.12.2026, Бэклог р. 3 п. 67).
+SELECT (SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id
+         WHERE c.year = :year AND (:arch IS NULL OR c.arch_id = :arch)) AS entries,
+       (SELECT count(*) FROM mk_case WHERE year = :year AND (:arch IS NULL OR arch_id = :arch)) AS cases,
+       (SELECT max(c.year) FROM entry e JOIN mk_case c ON c.id = e.case_id
+         WHERE (:arch IS NULL OR c.arch_id = :arch)) AS last,
+       (SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id
+         WHERE c.year = :year AND e.section = 1 AND (:arch IS NULL OR c.arch_id = :arch)) AS births,
+       (SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id
+         WHERE c.year = :year AND e.section = 2 AND (:arch IS NULL OR c.arch_id = :arch)) AS marriages,
+       (SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id
+         WHERE c.year = :year AND e.section = 3 AND (:arch IS NULL OR c.arch_id = :arch)) AS deaths,
+       (SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id
+         WHERE c.year = :year - 1 AND (:arch IS NULL OR c.arch_id = :arch)) AS before;
+
 -- @arch_year_case
 -- Дело года внутри дела: записи года :year (NULL — без года) ложатся сюда.
 -- Их несколько (импорт) — с бо́льшим числом записей.

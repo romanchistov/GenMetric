@@ -250,7 +250,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     const pend = pendingRemember.current;
     if (pend) {
       pendingRemember.current = null;
-      remembered.current = `${pend.year}|${pend.section}|${pend.file}`;
+      remembered.current = `${pend.arch}|${pend.year}|${pend.section}|${pend.file}`;
       invoke("scan_remember", { year: pend.year, file: pend.file, section: pend.section, arch: pend.arch })
         .catch((e) => report("Открытый скан не запомнен", e));
     }
@@ -571,18 +571,20 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     // смена года не отменяет ожидание, его сразу выполняет чтение места.
     const sect = loadedSection.current;
     const year = loadedYear.current ?? null;
-    if (!file || held.current !== null || remembered.current === `${year}|${sect}|${file}`) {
+    // Ключ «уже запомнено» — с делом (ревьюер 02.12.2026): у другого дела того
+    // же года и раздела лист с тем же именем — свой, его тоже надо запомнить.
+    const arch = loadedArch.current;
+    if (!file || held.current !== null || remembered.current === `${arch}|${year}|${sect}|${file}`) {
       // Открыли запись, пока ждали, — ожидание отменено, запоминать нечего.
       if (held.current !== null) pendingRemember.current = null;
       return;
     }
     // Отметка «запомнено» — только когда запись ушла: отменённое ожидание
     // (пролистали дальше, открыли запись) не должно считаться сделанным.
-    const arch = loadedArch.current;
     pendingRemember.current = { year, section: sect, file, arch };
     const timer = window.setTimeout(() => {
       pendingRemember.current = null;
-      remembered.current = `${year}|${sect}|${file}`;
+      remembered.current = `${arch}|${year}|${sect}|${file}`;
       invoke("scan_remember", { year, file, section: sect, arch }).catch((e) => report("Открытый скан не запомнен", e));
     }, 600);
     // Лист сменился раньше 0,6 с — его ожидание отменено (ревьюер 24.11.2026:

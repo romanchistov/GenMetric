@@ -523,7 +523,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
           // 02.12.2026, п. 69: католичка у второго ребёнка пары снова
           // становилась «православного»). Замок поля этому не мешает: он
           // защищает от случайного набора, а не от памяти.
-          confession: (chosen || !m.iof) && wife.confession?.trim() ? wife.confession.trim() : m.confession,
+          // В записи на правке — только если строку «жена …» выбрали сами.
+          confession: (editingId === null ? chosen || !m.iof : chosen) && wife.confession?.trim() ? wife.confession.trim() : m.confession,
         }));
         // Мать подставилась — курсор сразу к первому восприемнику (Роман
         // 25.09.2026). После выбора отца он уходит к первому пустому полю —

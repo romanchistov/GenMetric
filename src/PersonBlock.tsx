@@ -515,7 +515,9 @@ export default function PersonBlock({
           // случайного набора (только чтение, вне Tab), а не от памяти: он
           // изначально закрыт, и с ним починка не дошла бы до человека.
           const conf = (hint.confession ?? "").trim();
-          if (withConfession && conf && conf !== latest.current.confession) set({ confession: conf });
+          // Только в новой записи: запись на правке автоподстановками не
+          // меняется (ревьюер 02.12.2026 — поле заперто, замену не заметить).
+          if (withConfession && isNewEntry && conf && conf !== latest.current.confession) set({ confession: conf });
           pickedFromHint.current = true;
           onPickPerson?.(hint);
         }}

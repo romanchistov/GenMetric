@@ -1356,7 +1356,7 @@ def incident_20261010_skany_ryadom_s_formoj():
     check("открытый разворот запоминается, только когда запись ушла, и не во время показа записи на правке",
           "held.current !== null" in remember
           # С 24.11.2026 (задача 3) в отметке — и раздел.
-          and remember.index("window.setTimeout") < remember.index("remembered.current = `${year}|${sect}|${file}`;"))
+          and remember.index("window.setTimeout") < remember.index("remembered.current = `${arch}|${year}|${sect}|${file}`;"))
     check("на следующем развороте — то же место: набор картинок у просмотрщика один, с сохранением вида",
           "sequenceMode: true" in scan and "preserveViewport: true" in scan)
     entry = scan.split("export function useEntryScan", 1)[-1].split("export function ScanLink", 1)[0]
@@ -3052,8 +3052,8 @@ def incident_20261202_veroispovedanie_ne_zapominaetsya():
           and "wife.confession = genmetric_core::records::person_confession(" in read("src-tauri/src/main.rs")
           and "wife.confession = person_confession(conn, &wife.iof, wife.place.as_deref())?;" in read("src-tauri/core/src/records.rs"))
     check("окно ставит его: выбор из подсказки и жена по отцу",
-          "if (withConfession && conf && conf !== latest.current.confession) set({ confession: conf });" in read("src/PersonBlock.tsx")
-          and "confession: (chosen || !m.iof) && wife.confession?.trim() ? wife.confession.trim() : m.confession," in read("src/BirthForm.tsx"))
+          "if (withConfession && isNewEntry && conf && conf !== latest.current.confession) set({ confession: conf });" in read("src/PersonBlock.tsx")
+          and "confession: (editingId === null ? chosen || !m.iof : chosen) && wife.confession?.trim() ? wife.confession.trim() : m.confession," in read("src/BirthForm.tsx"))
     check("прежняя память заполняется при обновлении", "CREATE TEMP TABLE m_conf AS" in read("db/migrate.sql"))
 
 

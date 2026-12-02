@@ -644,7 +644,13 @@ UPDATE person_index
        last_used_at = nullif(max(coalesce(last_used_at, ''),
                           coalesce((SELECT max(p2.last_used_at) FROM person_index p2
                                      WHERE p2.iof = person_index.iof AND p2.place = :old_name
-                                       AND p2.rank IS person_index.rank), '')), '')
+                                       AND p2.rank IS person_index.rank), '')), ''),
+       -- Вероисповедание (схема 16) — своё, а нет его — уходящей строки
+       -- (проверяющий 02.12.2026: удаляемая строка уносила его с собой).
+       confession = coalesce(confession, (SELECT p2.confession FROM person_index p2
+                                           WHERE p2.iof = person_index.iof AND p2.place = :old_name
+                                             AND p2.rank IS person_index.rank AND p2.confession IS NOT NULL
+                                           ORDER BY coalesce(p2.last_used_at, '') DESC LIMIT 1))
  WHERE place = :name
    AND EXISTS (SELECT 1 FROM person_index p2
                 WHERE p2.iof = person_index.iof AND p2.place = :old_name

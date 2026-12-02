@@ -32,7 +32,7 @@
     python3 db/test_suggest.py                                  # → «Итого: 92 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
-    python3 db/test_export.py                                   # → «Итог: успешно 165, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
+    python3 db/test_export.py                                   # → «Итог: успешно 166, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
     python3 db/test_parish.py                                   # → «Итог: успешно 50, ошибок 0» (приходы, общие справочники, объединение пунктов)
     node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 36, ошибок 0» (счёт по полу, цвет строк «Набрано», группы «Дел прихода»)
     node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 69, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)

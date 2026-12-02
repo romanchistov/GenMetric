@@ -1677,7 +1677,15 @@ mod tests {
             (37, "Сидорова"), (38, "Мария"), (39, "Ивановна"),
             (76, "поручителя №1"), (77, "брат"), (78, "крестьянин"), (81, "Ефимов Козьма"),
             (82, "невесты"), (83, "дядя"), (87, "Сидоров Лука")]);
-        let bytes = file(&[b, m]);
+        // П. 23 (ревьюер 25.11.2026): «поручителя» в 76 и «жениха» в 82 —
+        // выгрузка возвращает родственника жениха в 82, а не в «Комментарий».
+        let m2 = ("БРАК", vec![
+            (1, "2"), (2, "ГА"), (3, "56"), (5, "7"), (7, "Тестово"), (9, "Никольская"), (11, "2"),
+            (12, "6"), (13, "1"), (14, "1890"), (18, "Лапин"), (20, "Семён"), (21, "Петрович"),
+            (37, "Носова"), (38, "Анна"), (39, "Ивановна"),
+            (76, "поручителя №2"), (77, "сын"), (81, "Гусев Фома"),
+            (82, "жениха"), (83, "брат"), (87, "Лапин Яков")]);
+        let bytes = file(&[b, m, m2]);
         let (path, conn) = fresh("kin", &seed);
         import(&conn, &[("k.xlsx".into(), bytes)]);
         let who = |role: &str| -> String { conn.query_row(
@@ -1704,6 +1712,12 @@ mod tests {
         assert_eq!([76, 77, 78].map(|c| row.get(&c).cloned().unwrap_or_default()),
                    ["поручителя №1", "брат", "крестьянин"].map(String::from));
         assert_eq!([82, 83].map(|c| row.get(&c).cloned().unwrap_or_default()), ["невесты", "дядя"].map(String::from));
+        let row = brak.values().find(|r| r.get(&18).is_some_and(|v| v == "Лапин")).unwrap();
+        assert_eq!([76, 77].map(|c| row.get(&c).cloned().unwrap_or_default()), ["поручителя №2", "сын"].map(String::from));
+        assert_eq!([82, 83].map(|c| row.get(&c).cloned().unwrap_or_default()), ["жениха", "брат"].map(String::from),
+                   "родственник жениха — в свободный блок 82, как в файле");
+        assert!(row.get(&87).is_some_and(|v| v.contains("Лапин") && v.contains("Яков")), "{:?}", row.get(&87));
+        assert!(!row.values().any(|v| v.contains("родственник жениха")), "в «Комментарий» не уходит: {row:?}");
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

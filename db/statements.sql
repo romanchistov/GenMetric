@@ -2514,24 +2514,27 @@ SELECT row_number() OVER (ORDER BY e.book_year, e.pos, e.id),
        -- Блок «Родственник поручителя или жениха № *» (задача 7): свой блок
        -- формы (kin_witness1), а без него — родственник жениха не «отец», как
        -- до 25.11.2026. Заняты оба — родственник жениха уходит в «Комментарий».
-       CASE WHEN r1.id IS NOT NULL THEN r1.kin_of WHEN gx.id IS NOT NULL THEN 'жениха' END,
-       CASE WHEN r1.id IS NOT NULL THEN r1.kinship ELSE gx.kinship END,
-       CASE WHEN r1.id IS NOT NULL THEN r1.rank ELSE gx.rank END,
-       CASE WHEN r1.id IS NOT NULL THEN r1.place ELSE gx.place END,
-       CASE WHEN r1.id IS NOT NULL THEN r1.place_full ELSE gx.place_full END,
-       CASE WHEN r1.id IS NOT NULL THEN nullif(trim(coalesce(r1.surname_b || ' ', '') || coalesce(r1.first_m || ' ', '') || coalesce(r1.patr_m, '')), '') ELSE nullif(trim(coalesce(gx.surname_b || ' ', '') || coalesce(gx.first_m || ' ', '') || coalesce(gx.patr_m, '')), '') END,
-       CASE WHEN r2.id IS NOT NULL THEN r2.kin_of WHEN bx.id IS NOT NULL THEN 'невесты' END,
-       CASE WHEN r2.id IS NOT NULL THEN r2.kinship ELSE bx.kinship END,
-       CASE WHEN r2.id IS NOT NULL THEN r2.rank ELSE bx.rank END,
-       CASE WHEN r2.id IS NOT NULL THEN r2.place ELSE bx.place END,
-       CASE WHEN r2.id IS NOT NULL THEN r2.place_full ELSE bx.place_full END,
-       CASE WHEN r2.id IS NOT NULL THEN nullif(trim(coalesce(r2.surname_b || ' ', '') || coalesce(r2.first_m || ' ', '') || coalesce(r2.patr_m, '')), '') ELSE nullif(trim(coalesce(bx.surname_b || ' ', '') || coalesce(bx.first_m || ' ', '') || coalesce(bx.patr_m, '')), '') END,
+       -- Занят «свой» блок, а соседний свободен — родственник жениха или
+       -- невесты встаёт туда со своим «чей» (п. 23, ревьюер 25.11.2026: файл
+       -- Familio «поручителя» в 76 и «жениха» в 82 возвращался не тем же).
+       CASE WHEN r1.id IS NOT NULL THEN r1.kin_of WHEN gx.id IS NOT NULL THEN 'жениха' WHEN r2.id IS NOT NULL AND bx.id IS NOT NULL THEN 'невесты' END,
+       CASE WHEN r1.id IS NOT NULL THEN r1.kinship WHEN gx.id IS NOT NULL THEN gx.kinship WHEN r2.id IS NOT NULL AND bx.id IS NOT NULL THEN bx.kinship END,
+       CASE WHEN r1.id IS NOT NULL THEN r1.rank WHEN gx.id IS NOT NULL THEN gx.rank WHEN r2.id IS NOT NULL AND bx.id IS NOT NULL THEN bx.rank END,
+       CASE WHEN r1.id IS NOT NULL THEN r1.place WHEN gx.id IS NOT NULL THEN gx.place WHEN r2.id IS NOT NULL AND bx.id IS NOT NULL THEN bx.place END,
+       CASE WHEN r1.id IS NOT NULL THEN r1.place_full WHEN gx.id IS NOT NULL THEN gx.place_full WHEN r2.id IS NOT NULL AND bx.id IS NOT NULL THEN bx.place_full END,
+       CASE WHEN r1.id IS NOT NULL THEN nullif(trim(coalesce(r1.surname_b || ' ', '') || coalesce(r1.first_m || ' ', '') || coalesce(r1.patr_m, '')), '') WHEN gx.id IS NOT NULL THEN nullif(trim(coalesce(gx.surname_b || ' ', '') || coalesce(gx.first_m || ' ', '') || coalesce(gx.patr_m, '')), '') WHEN r2.id IS NOT NULL AND bx.id IS NOT NULL THEN nullif(trim(coalesce(bx.surname_b || ' ', '') || coalesce(bx.first_m || ' ', '') || coalesce(bx.patr_m, '')), '') END,
+       CASE WHEN r2.id IS NOT NULL THEN r2.kin_of WHEN bx.id IS NOT NULL THEN 'невесты' WHEN r1.id IS NOT NULL AND gx.id IS NOT NULL THEN 'жениха' END,
+       CASE WHEN r2.id IS NOT NULL THEN r2.kinship WHEN bx.id IS NOT NULL THEN bx.kinship WHEN r1.id IS NOT NULL AND gx.id IS NOT NULL THEN gx.kinship END,
+       CASE WHEN r2.id IS NOT NULL THEN r2.rank WHEN bx.id IS NOT NULL THEN bx.rank WHEN r1.id IS NOT NULL AND gx.id IS NOT NULL THEN gx.rank END,
+       CASE WHEN r2.id IS NOT NULL THEN r2.place WHEN bx.id IS NOT NULL THEN bx.place WHEN r1.id IS NOT NULL AND gx.id IS NOT NULL THEN gx.place END,
+       CASE WHEN r2.id IS NOT NULL THEN r2.place_full WHEN bx.id IS NOT NULL THEN bx.place_full WHEN r1.id IS NOT NULL AND gx.id IS NOT NULL THEN gx.place_full END,
+       CASE WHEN r2.id IS NOT NULL THEN nullif(trim(coalesce(r2.surname_b || ' ', '') || coalesce(r2.first_m || ' ', '') || coalesce(r2.patr_m, '')), '') WHEN bx.id IS NOT NULL THEN nullif(trim(coalesce(bx.surname_b || ' ', '') || coalesce(bx.first_m || ' ', '') || coalesce(bx.patr_m, '')), '') WHEN r1.id IS NOT NULL AND gx.id IS NOT NULL THEN nullif(trim(coalesce(gx.surname_b || ' ', '') || coalesce(gx.first_m || ' ', '') || coalesce(gx.patr_m, '')), '') END,
        k1.rank, k1.fio, NULL, NULL, k2.rank, k2.fio, k3.rank, k3.fio,
-       CASE WHEN NOT ((r1.id IS NOT NULL AND gx.id IS NOT NULL) OR (r2.id IS NOT NULL AND bx.id IS NOT NULL)) THEN t.notes
+       CASE WHEN NOT ((r1.id IS NOT NULL AND gx.id IS NOT NULL AND (r2.id IS NOT NULL OR bx.id IS NOT NULL)) OR (r2.id IS NOT NULL AND bx.id IS NOT NULL AND (r1.id IS NOT NULL OR gx.id IS NOT NULL))) THEN t.notes
        ELSE nullif(trim(coalesce(t.notes, '')
-            || CASE WHEN r1.id IS NOT NULL AND gx.id IS NOT NULL
+            || CASE WHEN (r1.id IS NOT NULL AND gx.id IS NOT NULL AND (r2.id IS NOT NULL OR bx.id IS NOT NULL))
                     THEN '; родственник жениха' || coalesce(' (' || gx.kinship || ')', '') || ': ' || gx.line ELSE '' END
-            || CASE WHEN r2.id IS NOT NULL AND bx.id IS NOT NULL
+            || CASE WHEN (r2.id IS NOT NULL AND bx.id IS NOT NULL AND (r1.id IS NOT NULL OR gx.id IS NOT NULL))
                     THEN '; родственник невесты' || coalesce(' (' || bx.kinship || ')', '') || ': ' || bx.line ELSE '' END, '; '), '') END,
        t.author
   FROM x_entry e

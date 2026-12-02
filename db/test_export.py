@@ -708,6 +708,18 @@ def main() -> int:
             dict(role_code="kin_witness1", sort_order=96, first_name="Ефим", first_name_modern="Ефим",
                  gender="М", rank="крестьянин", kinship="отец", kin_of="поручителя №1"),
         ], no_male=9, event_day=5, event_month=3, event_year=1888)
+        # Оба блока заняты родственниками поручителей — родственнику жениха
+        # места нет, он уходит в «Комментарий» (п. 23).
+        bk.entry(2, [
+            dict(role_code="groom", sort_order=10, first_name="Фома", first_name_modern="Фома", gender="М"),
+            dict(role_code="bride", sort_order=20, first_name="Ирина", first_name_modern="Ирина", gender="Ж"),
+            dict(role_code="groom_relative", sort_order=30, first_name="Савва", first_name_modern="Савва",
+                 gender="М", kinship="дядя"),
+            dict(role_code="kin_witness1", sort_order=96, first_name="Ефим", first_name_modern="Ефим",
+                 gender="М", kinship="отец", kin_of="поручителя №1"),
+            dict(role_code="kin_witness2", sort_order=98, first_name="Олег", first_name_modern="Олег",
+                 gender="М", kinship="сын", kin_of="поручителя №2"),
+        ], no_male=10, event_day=6, event_month=3, event_year=1888)
         db.executescript(sql["export_prepare"])
         r = next(x for x in rows(db, sql, "familio_birth") if x[col("R")] == 1888)
         check("Familio рождение: AV–BA — чей, родство, статус, Н.П., полное место, ФИО",
@@ -717,8 +729,14 @@ def main() -> int:
         r = next(x for x in rows(db, sql, "familio_marriage") if x[col("N")] == 1888)
         check("Familio брак: BX–CC — родственник поручителя, не родственник жениха",
               [v("BX"), v("BY"), v("BZ"), v("CC")] == ["поручителя №1", "отец", "крестьянин", "Ефим"], str(r[col("BX"):col("CC") + 1]))
-        check("Familio брак: родственник жениха, вытесненный из BX, — в «Комментарий», не потерян",
-              "родственник жениха (брат): Козьма" in (v("CR") or ""), str(v("CR")))
+        # С 02.12.2026 (п. 23): блок CD–CI свободен — родственник жениха, вытесненный
+        # из BX, встаёт туда с «чей» «жениха» (импорт кладёт его так же), а не в «Комментарий».
+        check("Familio брак: родственник жениха, вытесненный из BX, — в свободный CD–CI, не потерян",
+              [v("CD"), v("CE")] == ["жениха", "брат"] and (v("CI") or "").startswith("Козьма")
+              and "родственник жениха" not in (v("CR") or ""), str(r[col("CD"):col("CI") + 1]) + " | " + str(v("CR")))
+        r = next(x for x in rows(db, sql, "familio_marriage") if x[col("N")] == 1888 and x[col("T")] == "Фома")
+        check("Familio брак: оба блока заняты — родственник жениха в «Комментарий», не потерян",
+              v("CD") == "поручителя №2" and "родственник жениха (дядя): Савва" in (v("CR") or ""), str(v("CD")) + " | " + str(v("CR")))
         r = next(x for x in rows(db, sql, "excel_births") if x[col("K")] == "02.03.1888")
         check("Excel рождение: родственник — в «Прим.» отца",
               v("Q") == "Родственники: восприемника №2, муж — крестьянин Пётр Ильин Сомов (Кнышево)", str(v("Q")))

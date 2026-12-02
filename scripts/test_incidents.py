@@ -1170,9 +1170,10 @@ def incident_20261008_chistaya_postavka():
     check("«законная жена его» вне поля матери — по званию мужа",
           'hint.rank = Some(genmetric_core::records::wife_rank(rank.as_deref()).to_string());' in main_rs
           and "keepWifeRank" in read("src/BirthForm.tsx").split('title="Мать"', 1)[-1][:500])
-    check("версия схемы 15 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
-          "12 — объединённые пункты, 13 — слияние приходов, 14 — «чей родственник», 15 — архивные дела)",
-          "SCHEMA_VERSION = 15" in build and "SCHEMA_VERSION: i64 = 15" in read("src-tauri/core/src/db.rs"))
+    check("версия схемы 16 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
+          "12 — объединённые пункты, 13 — слияние приходов, 14 — «чей родственник», 15 — архивные дела, "
+          "16 — вероисповедание в памяти персон)",
+          "SCHEMA_VERSION = 16" in build and "SCHEMA_VERSION: i64 = 16" in read("src-tauri/core/src/db.rs"))
 
 
 def incident_20261009_otvet_na_sborku_08_10():
@@ -3022,6 +3023,38 @@ def incident_20261130_zhena_s_devichej_familiej():
           "wifeWithHusbandSurname(" in read("scripts/test_names.mjs"))
 
 
+def incident_20261202_veroispovedanie_ne_zapominaetsya():
+    """Олег, сообщил Роман 02.12.2026: «отец православный, а мать католичка,
+    он исправил матери вероисповедание, а когда у этой пары снова родился
+    ребенок, то матери программа все равно автоматически подставила что она
+    православная». Память персон вероисповедания не хранила, форма ставила
+    заготовку «православного».
+
+    Защита (схема 16, Бэклог р. 3 п. 69): колонка `person_index.confession`
+    — последнее набранное непустое; её отдают подсказка персон и жена по
+    отцу (`person_confession`); выбор из подсказки и подстановка жены ставят
+    его в поле. Прежнюю память заполняет обновление. Тест крейта (в
+    `records`), `db/test_upgrade.py`, стенд s120.
+    """
+    sql = read("db/statements.sql")
+    check("колонка вероисповедания в памяти персон", "confession    TEXT," in read("db/schema.sql"))
+    check("сохранение пишет вероисповедание, пустое не стирает",
+          "confession = coalesce(excluded.confession, confession);" in sql
+          and '":confession": person.confession.as_deref().map(str::trim).filter(|v| !v.is_empty()),'
+          in read("src-tauri/core/src/records.rs"))
+    check("три блока подсказки персон отдают вероисповедание",
+          sql.count("coalesce(name_surname, 0) AS name_surname, confession") == 3
+          and "confession: r.get(6)?" in read("src-tauri/src/main.rs"))
+    check("жена по отцу — с вероисповеданием из памяти",
+          sql.count("-- @person_confession") == 1
+          and "wife.confession = genmetric_core::records::person_confession(" in read("src-tauri/src/main.rs")
+          and "wife.confession = person_confession(conn, &wife.iof, wife.place.as_deref())?;" in read("src-tauri/core/src/records.rs"))
+    check("окно ставит его: выбор из подсказки и жена по отцу",
+          "if (withConfession && conf && conf !== latest.current.confession) set({ confession: conf });" in read("src/PersonBlock.tsx")
+          and "confession: (chosen || !m.iof) && wife.confession?.trim() ? wife.confession.trim() : m.confession," in read("src/BirthForm.tsx"))
+    check("прежняя память заполняется при обновлении", "CREATE TEMP TABLE m_conf AS" in read("db/migrate.sql"))
+
+
 def incident_20261130_papka_ushla_k_chuzhomu_godu():
     """Олег 30.11.2026 (ответ на 1.0.4, переписка с Романом): «привязалась
     папка 1859ого к 1858 году. Не открываются в ней сканы»; «назад вернуть
@@ -3356,6 +3389,7 @@ def incident_20261126_polosa_uezzhaet():
 
 
 ИНЦИДЕНТЫ = [
+    incident_20261202_veroispovedanie_ne_zapominaetsya,
     incident_20261130_papka_ushla_k_chuzhomu_godu,
     incident_20261130_delo_zavodilos_molcha,
     incident_20261130_flazhki_ochistki_obrezany,

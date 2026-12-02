@@ -36,7 +36,7 @@ REPO = DB_DIR.parent
 # каждую сборку, поэтому проверять надо переход с предыдущей, а не с самой
 # первой. Слепки схем лежат в db/fixtures.
 FROM_VERSION = 6
-TO_VERSION = 15
+TO_VERSION = 16
 
 ok_count = 0
 fail_count = 0
@@ -242,6 +242,12 @@ def build_old_database(path: Path) -> None:
                     # Тёзка «Иван Петров» с фамилией — в другом пункте: строке
                     # памяти без пункта отметка не переходит (долг п. 65).
                     ("clergy1", 200, "Иван", None, "Петров", "Кнышевка")])
+    # Вероисповедание в памяти персон (схема 16, п. 69): у «Пётр Сидоров»
+    # из Кнышевки сначала «православного», последним набрано
+    # «римско-католического» — память получит последнее.
+    db.execute("UPDATE person_mention SET confession = 'православного' WHERE entry_id = 1 AND sort_order = 170")
+    db.execute("INSERT INTO person_mention (entry_id, role_code, sort_order, first_name, surname, confession, place_id) "
+               "VALUES (1, 'clergy1', 210, 'Пётр', 'Сидоров', 'римско-католического', (SELECT id FROM place WHERE name = 'Кнышевка'))")
     # Родственники жениха и невесты без НП (Роман 16.10.2026, ответ 8):
     # обновление даёт им НП жениха и невесты, безымянному с родством тоже
     # (долг п. 73); родственник с НП — как был.
@@ -416,6 +422,10 @@ def main() -> int:
               one("SELECT group_concat(role_code || '=' || coalesce((SELECT name FROM place WHERE id = place_id), '-'), ', ') FROM "
                   "(SELECT role_code, place_id FROM person_mention WHERE entry_id = 900 ORDER BY sort_order)")
               == "groom=Кнышевка, groom_relative=Кнышевка, groom_relative=Кнышевка, bride=-, bride_relative=-")
+        check("вероисповедание: память персон получила последнее набранное (схема 16, п. 69)",
+              one("SELECT group_concat(iof || '=' || coalesce(confession, '-'), ', ') FROM "
+                  "(SELECT iof, confession FROM person_index ORDER BY iof)")
+              == "Иван Петров=-, Пётр Сидоров=римско-католического")
         check("«ИФ»: причт, сохранённый фамилией, — с отметкой",
               one("SELECT group_concat(name_surname) FROM clergy_index WHERE iof='Иоанн Скворцов'") == "1")
         check("дубли причта без звания слиты, частоты сложены",

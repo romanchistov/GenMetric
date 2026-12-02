@@ -753,6 +753,8 @@ struct PersonHint {
     uses: i64,
     /// Сохранён как имя и фамилия — выбор ставит отметку «ИФ» сам (Роман 15.10.2026).
     name_surname: bool,
+    /// Вероисповедание — последнее набранное (Олег, Роман 02.12.2026, п. 69).
+    confession: Option<String>,
     /// Год смерти: персона умерла, и событий после смерти нет (спека
     /// 2026-10-15-semya-celikom, п. 1.6). Такие — в конце списка с «†».
     died: Option<i64>,
@@ -773,6 +775,8 @@ struct SpouseHint {
     place: Option<String>,
     rank: Option<String>,
     name_surname: bool,
+    /// Вероисповедание жены из памяти персон (п. 69).
+    confession: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1078,7 +1082,7 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
         let hint = |r: &rusqlite::Row| -> rusqlite::Result<PersonHint> {
             Ok(PersonHint {
                 iof: r.get(0)?, place: r.get(1)?, rank: r.get(2)?,
-                gender: r.get(3)?, uses: r.get(4)?, name_surname: r.get(5)?, died: None, wife: None, lone_wife: false,
+                gender: r.get(3)?, uses: r.get(4)?, name_surname: r.get(5)?, confession: r.get(6)?, died: None, wife: None, lone_wife: false,
             })
         };
         let rows = match &mask {
@@ -1472,7 +1476,7 @@ fn suggest_spouse(app: State<App>, husband: String, place: Option<String>) -> Re
         let lookup = |husband_norm: &str| conn.query_row(
             &statement("spouse_lookup")?,
             rusqlite::named_params! { ":husband_norm": husband_norm, ":place": place },
-            |r| Ok(SpouseHint { iof: r.get(0)?, place: r.get(1)?, rank: r.get(2)?, name_surname: false }),
+            |r| Ok(SpouseHint { iof: r.get(0)?, place: r.get(1)?, rank: r.get(2)?, name_surname: false, confession: None }),
         )
         .optional()
         .map_err(|e| e.to_string());
@@ -1490,6 +1494,7 @@ fn suggest_spouse(app: State<App>, husband: String, place: Option<String>) -> Re
                                            rusqlite::named_params! { ":iof": wife.iof, ":place": wife.place },
                                            |r| r.get(0))
             .optional().map_err(|e| e.to_string())?.unwrap_or(false);
+        wife.confession = genmetric_core::records::person_confession(conn, &wife.iof, wife.place.as_deref())?;
         Ok(Some(wife))
     })
 }

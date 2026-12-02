@@ -26,7 +26,7 @@
 
     python3 db/build_seed.py src-tauri/resources/seed.sqlite   # собрать базу поставки
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 50, ошибок 0»
-    python3 db/test_upgrade.py                                  # → «Итог: успешно 98, ошибок 0»
+    python3 db/test_upgrade.py                                  # → «Итог: успешно 99, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 141, ошибок 0»
     python3 db/test_suggest.py                                  # → «Итого: 92 ок, 0 ошибок»
@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 53, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 184, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 670, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 676, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -806,6 +806,13 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 `migrate.sql`. Жена по мужу (`person_name_surname`) и отец умершего
 младенца (`birth_father`) несут отметку тоже. Новый путь, которым человек
 попадает в поле ИОФ из памяти, — обязан нести `name_surname`.
+**С 02.12.2026 (схема 16, Олег, Бэклог р. 3 п. 69) память помнит и
+вероисповедание** (`person_index.confession` — последнее набранное
+непустое): подсказка персон и жена по отцу (`records::person_confession`)
+ставят его в поле, где поле есть (`withConfession`). Замок поля этому не
+мешает — он защищает от случайного набора. Прежняя память — из упоминаний в
+`migrate.sql`. Стенд s120. Тот же путь, что у `name_surname`: новый путь из
+памяти в поле ИОФ несёт и `confession`.
 
 **Звание по роли при выборе персоны** (с 14.10.2026, `rankForRole` в
 `src/names.ts`): отцом и поручителем (с 15.10.2026) — «крестьянский сын» →

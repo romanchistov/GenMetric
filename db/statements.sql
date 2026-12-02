@@ -1319,11 +1319,13 @@ SELECT value, 4, 0 FROM lookup
 -- (техдолг В6, 27.09.2026). Наружу пустое отдаётся снова как NULL.
 -- Отметка «ИФ» (:name_surname) — последняя сохранённая: выбор из подсказки
 -- ставит её сам (Роман 15.10.2026).
-INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses, last_used_at, name_surname)
-VALUES (:iof, :iof_norm, coalesce(:place, ''), coalesce(:rank, ''), :gender, 1, datetime('now'), :name_surname)
+-- Вероисповедание — последнее набранное непустое (Бэклог р. 3 п. 69).
+INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses, last_used_at, name_surname, confession)
+VALUES (:iof, :iof_norm, coalesce(:place, ''), coalesce(:rank, ''), :gender, 1, datetime('now'), :name_surname, :confession)
 ON CONFLICT(iof, place, rank) DO UPDATE SET
     uses = uses + 1, last_used_at = datetime('now'),
-    gender = coalesce(excluded.gender, gender), name_surname = excluded.name_surname;
+    gender = coalesce(excluded.gender, gender), name_surname = excluded.name_surname,
+    confession = coalesce(excluded.confession, confession);
 
 -- @person_suggest
 -- Подсказка персонами. Сначала те, кого вводили чаще: заказчик работает
@@ -1341,13 +1343,17 @@ ON CONFLICT(iof, place, rank) DO UPDATE SET
 -- без. По логике они должны были слиться»). Без НП человек попадает в память
 -- причтом — у причта НП нет. Частота спрятанной строки прибавляется строкам
 -- с НП. Память и здесь не переписывается.
-SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname
+SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession
   FROM (SELECT p.iof, p.place, p.rank,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                -- «ИФ» — как сохранили последний раз, при любом звании; строка
                -- из архива Excel (отметки нет, NULL) — после известных (e2e 15.10.2026).
                first_value(p.name_surname) OVER (PARTITION BY p.iof, p.place
                                                  ORDER BY (p.name_surname IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS name_surname,
+               -- Вероисповедание — последнее набранное непустое (Олег, Роман
+               -- 02.12.2026, Бэклог р. 3 п. 69: католичка снова становилась «православного»).
+               first_value(nullif(p.confession, '')) OVER (PARTITION BY p.iof, p.place
+                                                 ORDER BY (nullif(p.confession, '') IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS confession,
                sum(p.uses) OVER (PARTITION BY p.iof, p.place)
                  + CASE WHEN p.place <> ''
                         THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
@@ -1373,11 +1379,15 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
 -- перескочит. Индекс по началу строки здесь не помогает: память персон
 -- прихода — тысячи строк, полный проход — миллисекунды. Свёртка строк — как
 -- в person_suggest.
-SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname
+SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession
   FROM (SELECT p.iof, p.place, p.rank,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                first_value(p.name_surname) OVER (PARTITION BY p.iof, p.place
                                                  ORDER BY (p.name_surname IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS name_surname,
+               -- Вероисповедание — последнее набранное непустое (Олег, Роман
+               -- 02.12.2026, Бэклог р. 3 п. 69: католичка снова становилась «православного»).
+               first_value(nullif(p.confession, '')) OVER (PARTITION BY p.iof, p.place
+                                                 ORDER BY (nullif(p.confession, '') IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS confession,
                sum(p.uses) OVER (PARTITION BY p.iof, p.place)
                  + CASE WHEN p.place <> ''
                         THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
@@ -1415,13 +1425,17 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
 -- без. По логике они должны были слиться»). Без НП человек попадает в память
 -- причтом — у причта НП нет. Частота спрятанной строки прибавляется строкам
 -- с НП. Память и здесь не переписывается.
-SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname
+SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession
   FROM (SELECT p.iof, p.place, p.rank,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                -- «ИФ» — как сохранили последний раз, при любом звании; строка
                -- из архива Excel (отметки нет, NULL) — после известных (e2e 15.10.2026).
                first_value(p.name_surname) OVER (PARTITION BY p.iof, p.place
                                                  ORDER BY (p.name_surname IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS name_surname,
+               -- Вероисповедание — последнее набранное непустое (Олег, Роман
+               -- 02.12.2026, Бэклог р. 3 п. 69: католичка снова становилась «православного»).
+               first_value(nullif(p.confession, '')) OVER (PARTITION BY p.iof, p.place
+                                                 ORDER BY (nullif(p.confession, '') IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS confession,
                sum(p.uses) OVER (PARTITION BY p.iof, p.place)
                  + CASE WHEN p.place <> ''
                         THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
@@ -1842,6 +1856,14 @@ SELECT husband_norm FROM spouse_index
 SELECT coalesce(name_surname, 0) FROM person_index
  WHERE iof = :iof
  ORDER BY (name_surname IS NULL), (place = coalesce(:place, '')) DESC, coalesce(last_used_at, '') DESC, id DESC
+ LIMIT 1;
+
+-- @person_confession
+-- Вероисповедание человека из памяти персон — последнее набранное непустое,
+-- свой пункт первым (жена по мужу; Олег, Роман 02.12.2026, Бэклог р. 3 п. 69).
+SELECT confession FROM person_index
+ WHERE iof = :iof AND nullif(confession, '') IS NOT NULL
+ ORDER BY (place = coalesce(:place, '')) DESC, coalesce(last_used_at, '') DESC, id DESC
  LIMIT 1;
 
 -- @wife_husband_rank

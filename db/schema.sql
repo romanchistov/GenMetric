@@ -402,6 +402,10 @@ CREATE TABLE person_index (
   -- 15.10.2026: выбор из подсказки должен ставить её сам). NULL — не знаем:
   -- так же, как 0. Колонка простая — её добавляет обновление.
   name_surname  INTEGER,
+  -- Вероисповедание — последнее набранное непустое (Олег, Роман 02.12.2026:
+  -- «надо сделать чтобы программа запоминала такие вещи»). Простая колонка —
+  -- её добавляет обновление, прежнюю память заполняет migrate.sql.
+  confession    TEXT,
   UNIQUE (iof, place, rank)
 );
 CREATE INDEX ix_person_index_norm ON person_index (iof_norm, uses DESC);

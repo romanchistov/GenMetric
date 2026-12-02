@@ -234,6 +234,31 @@ UPDATE clergy_index SET name_surname = 1
                   AND nullif(trim(m.surname), '') IS NOT NULL AND instr(trim(m.surname), ' ') = 0);
 UPDATE clergy_index SET name_surname = 0 WHERE name_surname IS NULL;
 
+-- Вероисповедание в памяти персон (схема 16; Олег, Роман 02.12.2026, Бэклог
+-- р. 3 п. 69: матери-католичке в следующей записи снова ставилось
+-- «православного»). Память, набранная раньше, получает последнее набранное
+-- непустое вероисповедание человека с тем же ИОФ (как person_iof) и пунктом.
+-- По шагам во временной таблице, без коррелированного подзапроса на каждую
+-- строку памяти. Строки, уже знающие вероисповедание, не трогаются.
+DROP TABLE IF EXISTS temp.m_conf;
+CREATE TEMP TABLE m_conf AS
+SELECT k, confession FROM (
+  SELECT trim(coalesce(nullif(trim(m.first_name), ''), '') || coalesce(' ' || nullif(trim(m.patronymic), ''), '')
+              || coalesce(' ' || nullif(trim(m.surname), ''), ''))
+           || '|' || coalesce((SELECT p.name FROM place p WHERE p.id = m.place_id), '') AS k,
+         trim(m.confession) AS confession,
+         row_number() OVER (PARTITION BY trim(coalesce(nullif(trim(m.first_name), ''), '') || coalesce(' ' || nullif(trim(m.patronymic), ''), '')
+                                               || coalesce(' ' || nullif(trim(m.surname), ''), '')),
+                                          m.place_id
+                            ORDER BY m.entry_id DESC, m.id DESC) AS rn
+    FROM person_mention m
+   WHERE nullif(trim(m.confession), '') IS NOT NULL)
+ WHERE rn = 1;
+CREATE INDEX temp.ix_m_conf ON m_conf (k);
+UPDATE person_index SET confession = (SELECT c.confession FROM temp.m_conf c WHERE c.k = person_index.iof || '|' || person_index.place)
+ WHERE confession IS NULL;
+DROP TABLE temp.m_conf;
+
 -- Память причта — то же самое: NULL в звании задваивал причт (UNIQUE (iof, rank)).
 UPDATE clergy_index SET
     uses = (SELECT sum(c.uses) FROM clergy_index c

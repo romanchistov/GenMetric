@@ -509,6 +509,13 @@ export default function PersonBlock({
           // программа помнит (Роман 15.10.2026: «сама автоматически
           // проставлять флажок „ИФ“»); у прежнего человека она своя.
           if (!!latest.current.nameSurname !== !!hint.name_surname) set({ nameSurname: !!hint.name_surname });
+          // Вероисповедание — как у человека набрано последний раз (Олег,
+          // Роман 02.12.2026, п. 69: католичка снова становилась
+          // «православного»). Только где поле есть. Замок поля — защита от
+          // случайного набора (только чтение, вне Tab), а не от памяти: он
+          // изначально закрыт, и с ним починка не дошла бы до человека.
+          const conf = (hint.confession ?? "").trim();
+          if (withConfession && conf && conf !== latest.current.confession) set({ confession: conf });
           pickedFromHint.current = true;
           onPickPerson?.(hint);
         }}

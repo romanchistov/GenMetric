@@ -455,6 +455,16 @@ pub struct Wife {
     pub rank: Option<String>,
     /// Отметка «ИФ» из памяти персон (`person_name_surname`).
     pub name_surname: bool,
+    /// Вероисповедание из памяти персон (`person_confession`, п. 69).
+    pub confession: Option<String>,
+}
+
+/// Вероисповедание человека из памяти персон — последнее набранное
+/// непустое, свой пункт первым (Олег, Роман 02.12.2026, Бэклог р. 3 п. 69).
+pub fn person_confession(conn: &Connection, iof: &str, place: Option<&str>) -> Result<Option<String>, String> {
+    conn.query_row(&statement("person_confession")?, rusqlite::named_params! { ":iof": iof, ":place": place },
+                   |r| r.get(0))
+        .optional().map_err(|e| e.to_string())
 }
 
 /// Сколько жён одного мужа показывать строками подсказки (Роман 25.11.2026).
@@ -482,7 +492,7 @@ pub fn wives_of(conn: &Connection, husbands: &[&str], place: Option<&str>) -> Re
         }
         let found = stmt.query_map(rusqlite::named_params! { ":husband_norm": key, ":place": place }, |r| {
             Ok(((r.get(4)?, r.get(5)?, r.get(3)?, r.get(6)?),
-                Wife { iof: r.get(0)?, place: r.get(1)?, rank: r.get(2)?, name_surname: false }))
+                Wife { iof: r.get(0)?, place: r.get(1)?, rank: r.get(2)?, name_surname: false, confession: None }))
         })
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
@@ -529,6 +539,7 @@ pub fn wives_of(conn: &Connection, husbands: &[&str], place: Option<&str>) -> Re
         wife.name_surname = conn.query_row(&flag, rusqlite::named_params! { ":iof": wife.iof, ":place": wife.place },
                                            |r| r.get(0))
             .optional().map_err(|e| e.to_string())?.unwrap_or(false);
+        wife.confession = person_confession(conn, &wife.iof, wife.place.as_deref())?;
     }
     Ok(out)
 }
@@ -1598,6 +1609,7 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
                     ":iof": iof, ":iof_norm": normalize(&iof),
                     ":place": place_name, ":rank": person.rank, ":gender": person.gender,
                     ":name_surname": name_surname(person),
+                    ":confession": person.confession.as_deref().map(str::trim).filter(|v| !v.is_empty()),
                 }).map_err(|e| e.to_string())?;
             }
         }
@@ -2593,6 +2605,26 @@ mod tests {
         let wife_flag: i64 = conn.query_row(&statement("person_name_surname").unwrap(),
             rusqlite::named_params! { ":iof": wife_iof, ":place": "Воспица" }, |r| r.get(0)).unwrap();
         assert_eq!((wife_iof.as_str(), wife_flag), ("Анна Кулаева", 1), "жена по мужу — с «ИФ»");
+        // Вероисповедание в памяти (Олег, Роман 02.12.2026, п. 69): мать-католичка
+        // сохранена — жена по мужу и подсказка приходят с ним; пустое не стирает;
+        // набрали другое — последнее.
+        let catholic = PersonInput { confession: Some("римско-католического".into()),
+                                     ..person("mother", "Анна", "", Some("Кулаева"), Some("Воспица"), "Ж") };
+        save_entry(&conn, &birth(vec![person("father", "Семён", "Петров", Some("Кулаев"), Some("Воспица"), "М"), catholic])).unwrap();
+        assert_eq!(person_confession(&conn, "Анна Кулаева", Some("Воспица")).unwrap().as_deref(), Some("римско-католического"),
+                   "жена по мужу — с вероисповеданием из памяти");
+        save_entry(&conn, &birth(vec![person("mother", "Анна", "", Some("Кулаева"), Some("Воспица"), "Ж")])).unwrap();
+        assert_eq!(person_confession(&conn, "Анна Кулаева", Some("Воспица")).unwrap().as_deref(), Some("римско-католического"),
+                   "пустое вероисповедание память не стирает");
+        let hint: Option<String> = conn.query_row(&statement("person_suggest").unwrap(),
+            rusqlite::named_params! { ":prefix": "анна кул%", ":limit": 5, ":gender": "Ж", ":place": "Воспица" },
+            |r| r.get(6)).unwrap();
+        assert_eq!(hint.as_deref(), Some("римско-католического"), "подсказка персон отдаёт вероисповедание");
+        let orthodox = PersonInput { confession: Some("православного".into()),
+                                     ..person("mother", "Анна", "", Some("Кулаева"), Some("Воспица"), "Ж") };
+        save_entry(&conn, &birth(vec![orthodox])).unwrap();
+        assert_eq!(person_confession(&conn, "Анна Кулаева", Some("Воспица")).unwrap().as_deref(), Some("православного"),
+                   "набрали другое — последнее");
         // Список причта — настоящим rusqlite: строка без отметки (архив Excel)
         // берёт её у того же человека (e2e 15.10.2026).
         save_entry(&conn, &birth(vec![person("father", "Лука", "Петров", None, Some("Воспица"), "М"),

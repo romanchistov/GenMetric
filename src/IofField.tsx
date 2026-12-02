@@ -41,6 +41,8 @@ export type PersonHint = {
   /** Сохранён как имя и фамилия без отчества — выбор ставит «ИФ» сам (Роман
    *  15.10.2026). У ребёнка из записи о рождении — нет. */
   name_surname?: boolean;
+  /** Вероисповедание — последнее набранное (Олег, Роман 02.12.2026, п. 69). */
+  confession?: string | null;
   /** Ребёнок из записи о рождении (подсказка умершего): его родитель, место
    *  родителя и дата рождения — чтобы различать тёзок (Роман 30.09.2026). */
   infant?: { kin: string | null; parent: string | null; place: string | null;
@@ -56,7 +58,7 @@ export type PersonHint = {
 };
 
 /** Жена из памяти пар — как `records::Wife` и ответ `suggest_spouse`. */
-export type Wife = { iof: string; place: string | null; rank: string | null; name_surname?: boolean };
+export type Wife = { iof: string; place: string | null; rank: string | null; name_surname?: boolean; confession?: string | null };
 
 type InfantHint = {
   iof: string; gender: string | null; kin: string | null; parent: string | null;

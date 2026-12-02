@@ -158,6 +158,11 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   /** Раздел, чьё место сейчас показано: запоминание листа — под него, а не под
    *  вкладку, на которую только что перешли (её место ещё читается). */
   const loadedSection = useRef<number | null>(null);
+  /** Дело, чьё место показано (схема 15): запоминание — под него. Дело
+   *  вкладки (`archRef`) при быстрой смене вкладки уже новое, а место — ещё
+   *  прежней: лист «Смертей» записывался под дело «Рождений» (стенд s91,
+   *  02.12.2026). */
+  const loadedArch = useRef<number | null>(null);
   /** Год, с которого перешли на новый (`askDir`): его папка — новому году. */
   const askFrom = useRef<number | null>(null);
   const [reloadDir, setReloadDir] = useState(0);
@@ -278,6 +283,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         }
         loadedYear.current = year;
         loadedSection.current = section;
+        loadedArch.current = arch;
         // Просьба выбрать папку — только для своего года; прочитана папка
         // другого года — просьба устарела и позже окно не выскочит
         // (ревьюер 19.10.2026).
@@ -371,29 +377,30 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
    *  или вида листов мог отменить чтение места новой вкладки, и лист новой
    *  папки иначе запоминался бы под прежние год и раздел (ревьюер 24.11.2026,
    *  Бэклог р. 3 п. 19). */
-  const loadedFor = useCallback((year: number | null, section: number | null) => {
+  const loadedFor = useCallback((year: number | null, section: number | null, arch: number | null) => {
     loadedYear.current = year;
     loadedSection.current = section;
+    loadedArch.current = arch;
   }, []);
 
   const pickDir = useCallback(() => {
     const mine = ++loadSeq.current;
-    const year = yearRef.current, section = sectionRef.current;
+    const year = yearRef.current, section = sectionRef.current, arch = archRef.current;
     // Системное окно роботу стенда и сквозной проверки недоступно — им путь
     // даёт подмена `window.__pickScanDir`; дальше всё настоящее.
     const hook = (window as unknown as { __pickScanDir?: () => string | null }).__pickScanDir;
     const asked = hook
-      ? Promise.resolve(hook()).then((path) => (path ? invoke<ScanFiles>("scan_set_dir", { year, path, section, arch: archRef.current }) : null))
-      : invoke<ScanFiles | null>("scan_pick_dir", { year, section, arch: archRef.current });
+      ? Promise.resolve(hook()).then((path) => (path ? invoke<ScanFiles>("scan_set_dir", { year, path, section, arch }) : null))
+      : invoke<ScanFiles | null>("scan_pick_dir", { year, section, arch });
     asked
       .then(async (s) => {
         // Мягкая проверка (спека п. 22): в новой папке нашлась только часть
         // сканов записей дела — спросить; согласие — сменить всё равно.
         if (s?.confirm) {
           if (!s.dir || !window.confirm(`${s.confirm}\n\nСменить папку дела всё равно?`)) return;
-          s = await invoke<ScanFiles>("scan_set_dir", { year, path: s.dir, section, arch: archRef.current, force: true });
+          s = await invoke<ScanFiles>("scan_set_dir", { year, path: s.dir, section, arch, force: true });
         }
-        if (s && mine === loadSeq.current) { loadedFor(year, section); chosen(s); }
+        if (s && mine === loadSeq.current) { loadedFor(year, section, arch); chosen(s); }
       })
       .catch((e) => {
         // Отказ мягкой проверки — не поломка, а объяснение: жёлтой полосой
@@ -432,13 +439,13 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     let gone = false;
     const dropped = (path: string) => {
       const mine = ++loadSeq.current;
-      const year = yearRef.current, section = sectionRef.current;
-      invoke<ScanFiles>("scan_set_dir", { year, path, dropped: true, section, arch: archRef.current })
+      const year = yearRef.current, section = sectionRef.current, arch = archRef.current;
+      invoke<ScanFiles>("scan_set_dir", { year, path, dropped: true, section, arch })
         .then((s) => {
           if (mine !== loadSeq.current) return;
           // Ничего не изменилось и открывать нечего — бросили не скан.
           if (s.dir === dirRef.current && !s.open && s.dir !== path) return;
-          loadedForRef.current(year, section);
+          loadedForRef.current(year, section, arch);
           chosenRef.current(s);
         })
         .catch((e) => report("Не удалось открыть перетащенную папку сканов", e));
@@ -571,11 +578,12 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     }
     // Отметка «запомнено» — только когда запись ушла: отменённое ожидание
     // (пролистали дальше, открыли запись) не должно считаться сделанным.
-    pendingRemember.current = { year, section: sect, file, arch: archRef.current };
+    const arch = loadedArch.current;
+    pendingRemember.current = { year, section: sect, file, arch };
     const timer = window.setTimeout(() => {
       pendingRemember.current = null;
       remembered.current = `${year}|${sect}|${file}`;
-      invoke("scan_remember", { year, file, section: sect, arch: archRef.current }).catch((e) => report("Открытый скан не запомнен", e));
+      invoke("scan_remember", { year, file, section: sect, arch }).catch((e) => report("Открытый скан не запомнен", e));
     }, 600);
     // Лист сменился раньше 0,6 с — его ожидание отменено (ревьюер 24.11.2026:
     // вперёд и сразу назад — запоминался лист, с которого ушли).
@@ -728,16 +736,16 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       sub: state.sub ?? "",
       setSub: (sub) => {
         const mine = ++loadSeq.current;
-        const section = sectionRef.current;
-        invoke<ScanFiles>("scan_set_sub", { year, section, arch: archRef.current, sub })
-          .then((s) => { if (mine === loadSeq.current) { loadedFor(year, section); apply(s); } })
+        const section = sectionRef.current, arch = archRef.current;
+        invoke<ScanFiles>("scan_set_sub", { year, section, arch, sub })
+          .then((s) => { if (mine === loadSeq.current) { loadedFor(year, section, arch); apply(s); } })
           .catch((e) => report("Не удалось открыть папку", e));
       },
       setKind: (kind) => {
         const mine = ++loadSeq.current;
-        const section = sectionRef.current;
-        invoke<ScanFiles>("scan_set_kind", { year, kind, section, arch: archRef.current })
-          .then((s) => { if (mine === loadSeq.current) { loadedFor(year, section); apply(s); } })
+        const section = sectionRef.current, arch = archRef.current;
+        invoke<ScanFiles>("scan_set_kind", { year, kind, section, arch })
+          .then((s) => { if (mine === loadSeq.current) { loadedFor(year, section, arch); apply(s); } })
           .catch((e) => report("Не удалось переключить вид сканов", e));
       },
       formWidth,

@@ -2803,7 +2803,9 @@ def incident_20261124_skan_po_vkladkam():
     scan = strip_comments(read("src/scan.tsx"))
     check("окно скана читает и запоминает место видимой вкладки",
           'invoke<ScanFiles>("scan_state", { year, section, arch })' in scan
-          and 'invoke("scan_remember", { year, file, section: sect, arch: archRef.current })' in scan)
+          # С 02.12.2026 дело — тоже показанное (loadedArch), а не вкладки (стенд s91).
+          and 'invoke("scan_remember", { year, file, section: sect, arch })' in scan
+          and "const arch = loadedArch.current;" in scan)
     check("показ записи (peek) переживает смену вкладки; лист перед сменой запоминается сразу (ревьюер 24.11.2026)",
           "const keep = s.dir === dirRef.current ? peeked.current : null;" in scan
           and "const pend = pendingRemember.current;" in scan
@@ -2839,7 +2841,7 @@ def incident_20261124_skan_god_vkladki():
     scan = strip_comments(read("src/scan.tsx"))
     i = scan.find("const year = loadedYear.current ?? null;")
     check("лист запоминается под показанным годом (loadedYear), смена года его не теряет",
-          0 <= i < scan.find("pendingRemember.current = { year, section: sect, file, arch: archRef.current };", i)
+          0 <= i < scan.find("pendingRemember.current = { year, section: sect, file, arch };", i)
           and "}, [file]);" in scan[i:i + 1500])
 
 

@@ -256,7 +256,7 @@ def main() -> int:
         ]:
             db.execute(sql["person_remember"], {"iof": iof, "iof_norm": norm(iof),
                                                 "place": place_name, "rank": rank, "gender": gender,
-                                                "name_surname": 0})
+                                                "name_surname": 0, "confession": None})
         check("персоны запомнены без задвоения",
               one("SELECT count(*) FROM person_index")[0] == 3, "три разные связки ИОФ+НП+звание")
         check("повторный ввод увеличил счётчик",
@@ -275,7 +275,7 @@ def main() -> int:
         # NULL в UNIQUE не равен NULL. Теперь пустое хранится пустой строкой.
         for _ in range(2):
             db.execute(sql["person_remember"], {"iof": "Фома Без Места", "iof_norm": norm("Фома Без Места"),
-                                                "place": None, "rank": None, "gender": "М", "name_surname": None})
+                                                "place": None, "rank": None, "gender": "М", "name_surname": None, "confession": None})
         check("персона без места и звания не задваивается",
               one("SELECT count(*) || '/' || max(uses) FROM person_index WHERE iof='Фома Без Места'")[0] == "1/2")
         row = db.execute(sql["person_suggest"], {"prefix": norm("Фома") + "%", "limit": 8, "gender": None, "place": None}).fetchone()
@@ -290,14 +290,15 @@ def main() -> int:
         # Отметка «ИФ» живёт в памяти вместе с человеком (Роман 15.10.2026:
         # «программа [должна] сама автоматически проставлять флажок „ИФ“»).
         ann = {"iof": "Анна Баженова", "iof_norm": norm("Анна Баженова"), "place": "Кнышево",
-               "rank": "крестьянка", "gender": "Ж"}
+               "rank": "крестьянка", "gender": "Ж", "confession": None}
         db.execute(sql["person_remember"], {**ann, "name_surname": 1})
         hint = lambda: db.execute(sql["person_suggest"], {"prefix": norm("Анна Баж") + "%", "limit": 8, "gender": None, "place": None}).fetchone()
         check("«ИФ»: подсказка отдаёт отметку сохранённого человека", hint() is not None and hint()[5] == 1, str(hint()))
         db.execute(sql["person_remember"], {**ann, "rank": "солдатка", "name_surname": 0})
         check("«ИФ»: отметка — по последнему сохранению, при любом звании", hint()[5] == 0, str(hint()))
         infant = db.execute(sql["person_suggest_infant"], {"prefix": norm("Анна Баж") + "%", "limit": 8, "gender": None, "place": None}).fetchone()
-        check("«ИФ»: подсказка умершего отдаёт отметку тоже", infant is not None and len(infant) == 6, str(infant))
+        # Седьмая колонка — вероисповедание (схема 16, п. 69).
+        check("«ИФ»: подсказка умершего отдаёт отметку тоже", infant is not None and len(infant) == 7 and infant[5] == 0, str(infant))
         db.execute(sql["clergy_remember"], {"iof": "Иоанн Скворцов", "iof_norm": norm("Иоанн Скворцов"), "rank": None,
                                             "name_surname": 1})
         row = [r for r in db.execute(sql["clergy_list"], {"limit": 20}) if r[0] == "Иоанн Скворцов"][0]
@@ -445,7 +446,7 @@ def main() -> int:
         print("\n9в0. Умерший младенец (Роман 28.09.2026)")
         for iof, uses in (("Татьяна Никитична", 1), ("Татьяна Иванова", 9)):
             db.execute(sql["person_remember"], {"iof": iof, "iof_norm": norm(iof), "place": None,
-                                                "rank": None, "gender": "Ж", "name_surname": 0})
+                                                "rank": None, "gender": "Ж", "name_surname": 0, "confession": None})
             db.execute("UPDATE person_index SET uses = ? WHERE iof = ?", (uses, iof))
         q = {"prefix": norm("Татьяна") + "%", "limit": 6, "gender": None, "place": None}
         plain = [r[0] for r in db.execute(sql["person_suggest"], q)]
@@ -513,7 +514,7 @@ def main() -> int:
         # Отец попадает в память персон при сохранении записи; здесь запись
         # заведена напрямую, поэтому запоминаем его тем же запросом.
         db.execute(sql["person_remember"], dict(iof="Никита Петров", iof_norm=norm("Никита Петров"),
-                                                place=None, rank=None, gender="М", name_surname=0))
+                                                place=None, rank=None, gender="М", name_surname=0, confession=None))
         by_parent = db.execute(sql["infant_suggest"], {**iq, "prefix": norm("Татьяна Никита П") + "%",
                                                        "name": norm("Татьяна") + "%", "parent": norm("Никита П") + "%"}).fetchall()
         check("второе слово отбирает по началу имени родителя",

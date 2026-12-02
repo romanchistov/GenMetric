@@ -22,6 +22,9 @@ pub struct Alias {
     pub form_norm: String,
     /// Слово словаря; пусто — «это не отчество» (или «новое имя» старых баз).
     pub target: Option<String>,
+    /// Пол «нового имени» (цели нет, пол задан) — «Изменить» его сохраняет
+    /// (Бэклог р. 3 п. 34б).
+    pub gender: Option<String>,
 }
 
 fn s(e: impl std::fmt::Display) -> String {
@@ -31,13 +34,13 @@ fn s(e: impl std::fmt::Display) -> String {
 pub fn list(conn: &Connection) -> Result<Vec<Alias>, String> {
     let mut stmt = conn.prepare(&statement("alias_list")?).map_err(s)?;
     let rows = stmt
-        .query_map([], |r| Ok(Alias { kind: r.get(0)?, form: r.get(1)?, form_norm: r.get(2)?, target: r.get(3)? }))
+        .query_map([], |r| Ok(Alias { kind: r.get(0)?, form: r.get(1)?, form_norm: r.get(2)?, target: r.get(3)?, gender: r.get(4)? }))
         .map_err(s)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(s)
 }
 
 /// Удалить соответствие и отметить удаление в общем файле; без общего файла
-/// — отказ. Сверку зовёт вызывающий (команда окна — `with_conn_shared`).
+/// — отказ. Сверку зовёт вызывающий (команда окна `alias_remove` — сама, с ответом окну).
 pub fn remove(conn: &Connection, kind: &str, form_norm: &str) -> Result<(), String> {
     if kind != "name" && kind != "patr" {
         return Err(format!("Неизвестный вид соответствия: {kind}"));
@@ -129,6 +132,18 @@ mod tests {
         drop(a);
         let b = parish::open(&dir, &seed, b_id).unwrap();
         assert_eq!(target(&b.conn, "name", "Пилагия"), Some(Some("Пелагия".into())), "и в Б");
+
+        // «Удалить» и сразу снова «Запомнить» — в одну секунду (п. 34а):
+        // время с долями секунды, новое решение сверка не сносит.
+        remove(&b.conn, "patr", &normalize_name("Кесарев")).unwrap();
+        save(&b.conn, "patr", "Кесарев", Some("Кесариевич"));
+        parish::sync(&b.conn).unwrap();
+        assert_eq!(target(&b.conn, "patr", "Кесарев"), Some(Some("Кесариевич".into())), "запомнили сразу после удаления — осталось");
+        // Пол «нового имени» — в списке (п. 34б): «Изменить» его сохраняет.
+        b.conn.execute(&statement("alias_save").unwrap(), rusqlite::named_params! {
+            ":kind": "name", ":form": "Ксанфия", ":form_norm": normalize_name("Ксанфия"), ":target": None::<String>, ":gender": "Ж",
+        }).unwrap();
+        assert_eq!(list(&b.conn).unwrap().into_iter().find(|a| a.form == "Ксанфия").and_then(|a| a.gender).as_deref(), Some("Ж"));
 
         assert!(remove(&b.conn, "fam", "x").is_err(), "неизвестный вид — отказ");
         let alone = Connection::open_in_memory().unwrap();

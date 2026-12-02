@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { report } from "./errors";
+import { report, warn } from "./errors";
 import NameResolve from "./NameResolve";
 
 /**
@@ -14,7 +14,7 @@ import NameResolve from "./NameResolve";
  * записи не меняются: для них — «Найти в записях».
  */
 
-type Alias = { kind: "name" | "patr"; form: string; form_norm: string; target: string | null };
+type Alias = { kind: "name" | "patr"; form: string; form_norm: string; target: string | null; gender?: string | null };
 
 /** Сколько строк показывать списком. */
 const SHOWN = 300;
@@ -42,7 +42,8 @@ export default function AliasesBlock() {
   async function change(a: Alias, target: string | null) {
     setEditing(null);
     try {
-      await invoke("alias_save", { kind: a.kind, form: a.form, target, gender: null });
+      // Пол «нового имени» — прежний (п. 34б): «Изменить» его не теряет.
+      await invoke("alias_save", { kind: a.kind, form: a.form, target, gender: a.gender ?? null });
       setNote(target ? `«${a.form}» теперь становится «${target}». Набранные записи не изменились.`
         : `«${a.form}» запомнено как не отчество. Набранные записи не изменились.`);
       await load();
@@ -60,7 +61,8 @@ export default function AliasesBlock() {
     if (sure !== key) { setSure(key); return; }
     setSure(null);
     try {
-      await invoke("alias_remove", { kind: a.kind, formNorm: a.form_norm });
+      const later = await invoke<string | null>("alias_remove", { kind: a.kind, formNorm: a.form_norm });
+      if (later) warn("Общий список написаний не обновился", later);
       setNote(`«${a.form}» забыто: при следующем наборе программа снова спросит, ${a.kind === "patr" ? "какому отчеству" : "какому имени"} оно соответствует.`);
       await load();
     } catch (e) {
@@ -125,6 +127,7 @@ export default function AliasesBlock() {
         <NameResolve
           word={editing.form}
           kind={editing.kind}
+          gender={editing.gender === "М" || editing.gender === "Ж" ? editing.gender : undefined}
           onPick={(v) => void change(editing, v)}
           onCancel={() => setEditing(null)}
           onNotPatr={() => void change(editing, null)}

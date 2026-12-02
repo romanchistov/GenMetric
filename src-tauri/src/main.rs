@@ -707,9 +707,15 @@ fn alias_list(app: State<App>) -> Result<Vec<genmetric_core::aliases::Alias>, St
 /// «Удалить» соответствие: отметка в общем файле и сверка — удалённое не
 /// вернётся из других приходов.
 #[tauri::command]
-fn alias_remove(app: State<App>, kind: String, form_norm: String) -> Result<(), String> {
-    with_conn_shared(&app, "Удаление запомненного написания", |conn| {
-        genmetric_core::aliases::remove(conn, &kind, &form_norm)
+fn alias_remove(app: State<App>, kind: String, form_norm: String) -> Result<Option<String>, String> {
+    // Сверка — здесь, а не молча в with_conn_shared: не прошла (общий файл
+    // занят) — окно говорит это человеку, а не «забыто» (п. 34в).
+    with_conn(&app, "Удаление запомненного написания", |conn| {
+        genmetric_core::aliases::remove(conn, &kind, &form_norm)?;
+        Ok(parish::sync(conn).err().map(|e| {
+            write_log(&app.log_path, &format!("Удаление запомненного написания: справочники не сверены с общими ({e})"));
+            "В этом приходе написание забыто, но общий список приходов сейчас не обновился — другие приходы узнают об этом при следующем открытии.".to_string()
+        }))
     })
 }
 

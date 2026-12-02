@@ -858,13 +858,14 @@ SELECT target, gender FROM name_alias WHERE kind = :kind AND form_norm = :form_n
 
 -- @alias_save
 -- «Запомнить» в окне сверки: одно соответствие на написание, повторное
--- решение заменяет прежнее.
-INSERT OR REPLACE INTO name_alias (kind, form, form_norm, target, gender)
-VALUES (:kind, :form, :form_norm, :target, :gender);
+-- решение заменяет прежнее. Время — с долями секунды: «Удалить» и снова
+-- «Запомнить» в одну секунду сверка иначе сочла бы удалённым (п. 34а).
+INSERT OR REPLACE INTO name_alias (kind, form, form_norm, target, gender, created_at)
+VALUES (:kind, :form, :form_norm, :target, :gender, strftime('%Y-%m-%d %H:%M:%f', 'now'));
 
 -- @alias_list
 -- Блок «Запомненные написания» (задача 15): все соответствия прихода.
-SELECT kind, form, form_norm, target FROM name_alias ORDER BY form_norm, kind;
+SELECT kind, form, form_norm, target, gender FROM name_alias ORDER BY form_norm, kind;
 
 -- @alias_remove
 -- «Удалить»: при следующем наборе написания окно сверки откроется снова.
@@ -872,10 +873,11 @@ DELETE FROM name_alias WHERE kind = :kind AND form_norm = :form_norm;
 
 -- @alias_removed_mark
 -- Отметка удаления в общем файле: сверка не вернёт соответствие из общего
--- файла и других приходов (parish_sync.sql, шаг 4). Время — как у
--- created_at (datetime('now')).
+-- файла и других приходов (parish_sync.sql, шаг 4). Время — с долями
+-- секунды, как у alias_save (п. 34а); старое время без долей короче и при
+-- сравнении строк — раньше любого времени той же секунды с долями.
 INSERT INTO common.name_alias_removed (kind, form_norm, removed_at)
-VALUES (:kind, :form_norm, datetime('now'))
+VALUES (:kind, :form_norm, strftime('%Y-%m-%d %H:%M:%f', 'now'))
     ON CONFLICT (kind, form_norm) DO UPDATE SET removed_at = excluded.removed_at;
 
 -- @name_headwords

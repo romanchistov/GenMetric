@@ -11,6 +11,7 @@ pub mod book_order;
 pub mod cases;
 pub mod cleanup;
 pub mod db;
+pub mod docnames;
 pub mod export;
 pub mod import;
 pub mod import_familio;

@@ -34,7 +34,9 @@ type Props = {
   cancelLabel?: string;
 };
 
-type Row = { value: string; gender: string | null };
+/** note — «Фетис — простонародная форма» у документального имени (спека
+ *  2026-12-03-dokumentalnye-imena): оно первым среди похожих. */
+type Row = { value: string; gender: string | null; note?: string };
 
 export default function NameResolve({ word, kind, gender, onPick, onCancel, onNotPatr, cancelLabel }: Props) {
   const [query, setQuery] = useState("");
@@ -116,9 +118,12 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
             className={i === active ? "active" : ""}
             onMouseDown={(e) => { e.preventDefault(); setActive(i); onPick(r.value); }}
           >
-            <span className="val">{r.value}</span>
+            <span className="val">
+              {r.value}
+              {r.note && <span className="sub docnote" data-doc-note>{r.note}</span>}
+            </span>
             {r.gender && <span className="tier">{r.gender}</span>}
-            {!query.trim() && <span className="tier t4">похоже</span>}
+            {!query.trim() && !r.note && <span className="tier t4">похоже</span>}
           </li>
         ))}
       </ul>

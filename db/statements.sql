@@ -1364,6 +1364,13 @@ SELECT form, 3, 0 FROM name_alias
  WHERE kind = 'name' AND form_norm LIKE :prefix ESCAPE '\'
    AND (:gender IS NULL OR gender IS NULL OR gender = :gender)
 
+-- @name_known
+-- Есть ли в словаре имя (или его вариант), начинающееся с набранного:
+-- тогда документальное имя ищется буква в букву, без аканья «о» = «а»
+-- (docnames, спека 2026-12-03-dokumentalnye-imena: «Иван» не должен через
+-- простонародное «Ивон» давать «Иону»).
+SELECT EXISTS (SELECT 1 FROM name_form WHERE kind IN ('name','variant') AND form_norm LIKE :prefix ESCAPE '\');
+
 -- @suggest_patronymic
 -- Отчество мужчины и отчество женщины — разные формы одного имени. Пол берётся
 -- из роли персоны: отец всегда мужчина, мать всегда женщина. Если пол

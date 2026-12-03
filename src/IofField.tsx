@@ -325,6 +325,9 @@ export default function IofField({
             // Пол роли важнее пола, угаданного по имени: «Никита» словарь
             // знает и как мужское, и как основу женских вариантов.
             gender: askedGender,
+            // Документальное имя первым: «Фетис» → «Феоктист» (спека
+            // 2026-12-03-dokumentalnye-imena). Только здесь, в поле ИОФ.
+            doc: kind === "first_name",
           })
         : Promise.resolve([] as Item[]),
     ])
@@ -405,7 +408,11 @@ export default function IofField({
         // должен… выдавать только одно релевантное имя» (06.11.2026, п. 128).
         // Вторая строка — только у поднятого набранного слова: под ним самое
         // частое из остальных («Александр» и «Александра»).
-        const ordered = exactAt > 0 ? [sexed[exactAt], ...sexed.filter((_, i) => i !== exactAt)] : sexed;
+        const raised = exactAt > 0 ? [sexed[exactAt], ...sexed.filter((_, i) => i !== exactAt)] : sexed;
+        // Документальное имя (строка с комментарием, `area`) — выше всех, и
+        // выше набранного целиком: «Аким» → первой «Иаким» (Роман 03.12.2026).
+        const docs = kind === "first_name" ? raised.filter((w) => w.area) : [];
+        const ordered = docs.length ? [...docs, ...raised.filter((w) => !w.area)] : raised;
         // Исключение для одной группы (Роман 11.11.2026, п. 134: «жёсткое
         // исключение», «глобальную логику… менять не нужно»): на «Ал»…«Алекс»
         // — сразу и Александр, и Алексей (пол неизвестен — и Александра), в
@@ -415,7 +422,7 @@ export default function IofField({
           ? ordered.filter((w) => alexPins.includes(w.value.toLowerCase().replace(/ъ$/, "")))
           : [];
         const shownWords = early && foundPersons.length > 0
-          ? (alex.length > 1 ? alex : ordered.slice(0, exactAt > 0 ? 2 : 1))
+          ? (alex.length > 1 ? alex : ordered.slice(0, docs.length + (exactAt > 0 ? 2 : 1)))
           : ordered;
         setWords(shownWords);
         const namesFirst = early && shownWords.length > 0;
@@ -793,7 +800,11 @@ export default function IofField({
                   pickWord(w);
                 }}
               >
-                <span className="val">{w.value}</span>
+                <span className="val">
+                  {w.value}
+                  {/* «Фетис — простонародная форма» под документальным именем. */}
+                  {w.area && <span className="sub docnote" data-doc-note>{w.area}</span>}
+                </span>
                 <span className={`tier t${w.tier}`}>{KIND_TITLE}</span>
               </li>
             ));

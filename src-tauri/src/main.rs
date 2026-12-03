@@ -302,7 +302,7 @@ fn rank_similar(query: &str, items: Vec<(String, String, Option<String>)>, limit
     scored.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
     scored.dedup_by(|a, b| a.2 == b.2);
     scored.into_iter().take(limit)
-        .map(|(dist, _, value, gender)| Similar { value, gender, distance: dist as i64 })
+        .map(|(dist, _, value, gender)| Similar { value, gender, distance: dist as i64, note: None })
         .collect()
 }
 
@@ -311,6 +311,10 @@ struct Similar {
     value: String,
     gender: Option<String>,
     distance: i64,
+    /// «Фетис — простонародная форма» у документального имени (спека
+    /// 2026-12-03-dokumentalnye-imena).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 /// Экранирование спецсимволов LIKE, чтобы введённые % и _ искались буквально.
@@ -449,6 +453,9 @@ fn suggest(
     gender: Option<String>,
     // Год формы — звания этих лет первыми (задача 12); у других перечней не нужен.
     year: Option<i64>,
+    // Документальное имя первым (спека 2026-12-03-dokumentalnye-imena) — только
+    // поле ИОФ: «Найти и заменить» ищет написанное в книге.
+    doc: Option<bool>,
 ) -> Result<Vec<Suggestion>, String> {
     // Звания в книгах — в старой орфографии («крестьянинъ»): каждое слово
     // без конечного «ъ», с «і», «ѣ», «ѳ» по-современному (техдолг 23.09.2026).
@@ -517,6 +524,21 @@ fn suggest(
         // Закрытый перечень — в своём порядке, не по частоте (п. 64).
         out = genmetric_core::records::closed_list_order(conn, &kind, out, |r| r.value.as_str())?;
         out.truncate(limit as usize);
+        if kind == "first_name" && doc.unwrap_or(false) {
+            let docs = genmetric_core::docnames::suggest(conn, &prefix, female_of(&gender))?;
+            if !docs.is_empty() {
+                // Документальные — первыми, с комментарием второй строкой; то же
+                // имя ниже не повторяется.
+                let mine: std::collections::HashSet<String> =
+                    docs.iter().map(|d| genmetric_core::text::normalize(&d.name)).collect();
+                out.retain(|r| !mine.contains(&genmetric_core::text::normalize(&r.value)));
+                let mut rows: Vec<Suggestion> = docs.into_iter()
+                    .map(|d| Suggestion { value: d.name, tier: 4, count: 0, area: Some(d.comment) }).collect();
+                rows.append(&mut out);
+                out = rows;
+                out.truncate(limit as usize);
+            }
+        }
         if kind == "place" {
             let find = statement("place_where")?;
             for row in &mut out {
@@ -532,6 +554,15 @@ fn suggest(
         }
         Ok(out)
     })
+}
+
+/// Пол роли для документальных имён: «Ж» — женщина, «М» — мужчина, иначе неизвестен.
+fn female_of(gender: &Option<String>) -> Option<bool> {
+    match gender.as_deref() {
+        Some("Ж") => Some(true),
+        Some("М") => Some(false),
+        _ => None,
+    }
 }
 
 /// Строки подсказки по запросу перечня. `:gender` есть только в запросах
@@ -645,7 +676,19 @@ fn similar_names(app: State<App>, text: String, kind: String, gender: Option<Str
         }
         let q = normalize_name(&text);
         let max_dist = (q.chars().count() / 3).max(3);
-        Ok(rank_similar(&q, items, limit.unwrap_or(12).clamp(1, 50) as usize, max_dist))
+        let mut out = rank_similar(&q, items, limit.unwrap_or(12).clamp(1, 50) as usize, max_dist);
+        // Просторечная форма из базы имён — её документальное имя первым
+        // («Фетис» → «Феоктист»; Роман 03.12.2026).
+        if kind == "name" {
+            let docs = genmetric_core::docnames::resolve(conn, &text, female_of(&gender))?;
+            out.retain(|r| !docs.iter().any(|d| d.name == r.value));
+            let mut rows: Vec<Similar> = docs.into_iter().map(|d| Similar {
+                value: d.name, gender: Some(if d.female { "Ж" } else { "М" }.to_string()), distance: 0, note: Some(d.comment),
+            }).collect();
+            rows.append(&mut out);
+            out = rows;
+        }
+        Ok(out)
     })
 }
 
@@ -660,7 +703,7 @@ fn dict_search(app: State<App>, prefix: String, kind: String, gender: Option<Str
             .query_map(rusqlite::named_params! {
                 ":prefix": like_prefix(&normalize_name(&prefix)), ":gender": gender,
                 ":limit": limit.unwrap_or(12).clamp(1, 50),
-            }, |r| Ok(Similar { value: r.get(0)?, gender: r.get(1)?, distance: 0 }))
+            }, |r| Ok(Similar { value: r.get(0)?, gender: r.get(1)?, distance: 0, note: None }))
             .map_err(|e| e.to_string())?;
         let mut out = Vec::new();
         for row in rows {
@@ -1601,7 +1644,7 @@ fn place_check(app: State<App>, name: String) -> Result<PlaceCheck, String> {
             .optional()
             .map_err(|e| e.to_string())?
         {
-            similar.push(Similar { value: target, gender: None, distance: 0 });
+            similar.push(Similar { value: target, gender: None, distance: 0, note: None });
         }
         {
             let mut stmt = conn.prepare(&statement("place_commented")?).map_err(|e| e.to_string())?;
@@ -1611,7 +1654,7 @@ fn place_check(app: State<App>, name: String) -> Result<PlaceCheck, String> {
             for row in rows {
                 let (label, comment) = row.map_err(|e| e.to_string())?;
                 if normalize(genmetric_core::text::place_clean(&label, &comment)) == norm {
-                    similar.push(Similar { value: label, gender: None, distance: 0 });
+                    similar.push(Similar { value: label, gender: None, distance: 0, note: None });
                 }
             }
         }

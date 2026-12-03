@@ -366,7 +366,7 @@ export default function IofField({
         // «Щербаков» из списка «так и остается в мужском роде»). Фильтр в
         // запросе прячет мужскую форму, только когда женская уже известна;
         // остальное склоняем здесь тем же правилом, что фамилию матери.
-        const sexed = kind === "surname" && askedGender === "Ж"
+        const sexedAll = kind === "surname" && askedGender === "Ж"
           ? foundWords.map((w) => ({ ...w, value: feminineSurname(w.value) }))
               .filter((w, i, all) => all.findIndex((x) => x.value === w.value) === i)
           : kind === "surname" && askedGender === "М"
@@ -401,6 +401,12 @@ export default function IofField({
         // (ревьюер 03.11.2026; грабля «подсказка шире набранного»).
         const typedNorm = currentWord.toLowerCase().replace(/ъ$/, "");
         const used = (w: Item) => w.tier < 4;
+        // Документальное имя (строка с комментарием, `area`) — выше всех, и
+        // выше набранного целиком: «Аким» → первой «Иаким» (Роман 03.12.2026).
+        // Остальные строки (sexed) упорядочиваются без них, как прежде: иначе
+        // набранное слово считалось бы «поднятым» и под ним вставала лишняя строка.
+        const docs = kind === "first_name" ? sexedAll.filter((w) => w.area) : [];
+        const sexed = docs.length ? sexedAll.filter((w) => !w.area) : sexedAll;
         const exactFound = sexed.findIndex((w) => w.value.toLowerCase().replace(/ъ$/, "") === typedNorm);
         const exactAt = exactFound >= 0 && (typedNorm.length > 3 || used(sexed[exactFound]) || !sexed.some(used)) ? exactFound : -1;
         // Не поднятое словарное слово в свёрнутом виде не показывается: «Ив»
@@ -409,10 +415,7 @@ export default function IofField({
         // Вторая строка — только у поднятого набранного слова: под ним самое
         // частое из остальных («Александр» и «Александра»).
         const raised = exactAt > 0 ? [sexed[exactAt], ...sexed.filter((_, i) => i !== exactAt)] : sexed;
-        // Документальное имя (строка с комментарием, `area`) — выше всех, и
-        // выше набранного целиком: «Аким» → первой «Иаким» (Роман 03.12.2026).
-        const docs = kind === "first_name" ? raised.filter((w) => w.area) : [];
-        const ordered = docs.length ? [...docs, ...raised.filter((w) => !w.area)] : raised;
+        const ordered = [...docs, ...raised];
         // Исключение для одной группы (Роман 11.11.2026, п. 134: «жёсткое
         // исключение», «глобальную логику… менять не нужно»): на «Ал»…«Алекс»
         // — сразу и Александр, и Алексей (пол неизвестен — и Александра), в

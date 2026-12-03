@@ -1053,7 +1053,7 @@ def incident_20261007_otvet_na_sborku_06_10():
     check("подсказка ИОФ: есть персоны — одна словарная строка (и набранное слово, если оно поднято первым, — 20.10.2026)",
           "(alex.length > 1 ? alex : ordered.slice(0, docs.length + (exactAt > 0 ? 2 : 1)))" in iof  # 11.11.2026 — исключение «Ал» (п. 134)
           # 03.12.2026: сверху — только документальные имена (строки с комментарием, Роман, замечание 5).
-          and 'raised.filter((w) => w.area)' in iof)
+          and 'sexedAll.filter((w) => w.area)' in iof and 'sexedAll.filter((w) => !w.area)' in iof)
     check("п. 128 (06.11.2026): не поднятое словарное слово второй строкой не встаёт",
           "exactFound > 1 ? [sexed[0], sexed[exactFound]" not in iof)
     check("НП умершего идёт родственнику у любого умершего, не только у младенца",

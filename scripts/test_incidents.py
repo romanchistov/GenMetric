@@ -3133,9 +3133,15 @@ def incident_20261203_dvoynik_po_shifru():
     i = sql.find("-- @arch_find_cipher")
     block = sql[i:sql.find("-- @", i + 5)]
     check("двойник в окне дела — по шифру, без церкви и села",
-          "if let Some(twin) = twin_by_cipher(conn, c, c.id)? {" in cases
+          "twin_by_cipher(conn, c, c.id)?" in cases
           and "a.delo" in block and "church" not in block.split("SELECT", 1)[1] and "village" not in block.split("SELECT", 1)[1])
     check("поведение держит тест крейта", "fn twin_by_cipher_only()" in cases)
+    # Ревьюер 03.12.2026: объединение по шифру стирало церковь и село у дел
+    # года (arch_spread), а пару с одним шифром нельзя было править.
+    check("объединение по шифру не стирает церковь и село; без смены шифра — без вопроса",
+          'conn.execute(&statement("arch_fill_empty")?' in cases
+          and "if let Some(twin) = if recipher { twin_by_cipher(conn, c, c.id)? } else { None } {" in cases
+          and "fn merge_by_cipher_keeps_places()" in cases)
 
 
 def incident_20261203_knopka_papki_uzkaya():

@@ -306,9 +306,11 @@ SELECT a.id FROM arch_case a
 -- @arch_find_cipher
 -- Двойник дела в окне «Новое дело» / «Исправить»: тот же шифр — архив,
 -- фонд, опись и номер дела; церковь и село не сравниваются (Олег и Роман
--- 03.12.2026, Бэклог р. 3 п. 76). Номер дела пуст — двойника нет.
+-- 03.12.2026, Бэклог р. 3 п. 76). Номер дела пуст — двойника нет; нет ни
+-- архива, ни фонда — тоже (одно «дело 5» с любым «делом 5» не склеивается,
+-- проверяющий 03.12.2026).
 SELECT a.id FROM arch_case a
- WHERE :delo <> '' AND a.id <> :skip
+ WHERE :delo <> '' AND (:archive <> '' OR :fond <> '') AND a.id <> :skip
    AND coalesce(trim(a.archive), '') = :archive AND coalesce(trim(a.fond), '') = :fond AND coalesce(trim(a.opis), '') = :opis
    AND coalesce(trim(a.delo), '') = :delo
  ORDER BY a.id LIMIT 1;
@@ -324,6 +326,17 @@ UPDATE arch_case
        uyezd = :uyezd, guberniya = :guberniya, title = :title, title_manual = :title_manual,
        updated_at = datetime('now')
  WHERE id = :id;
+
+-- @arch_fill_empty
+-- Объединение по шифру (п. 76): у остающегося дела пустые церковь, село,
+-- уезд и губерния берутся из уходящего; заполненные остаются (ревьюер
+-- 03.12.2026: иначе arch_spread стирал набранное в делах года).
+UPDATE arch_case
+   SET church = coalesce(nullif(trim(church), ''), :church),
+       village = coalesce(nullif(trim(village), ''), :village),
+       uyezd = coalesce(nullif(trim(uyezd), ''), :uyezd),
+       guberniya = coalesce(nullif(trim(guberniya), ''), :guberniya)
+ WHERE id = :keep;
 
 -- @arch_spread
 -- Реквизиты дела — во все его дела года (их читают выгрузка, поиск, слияние).

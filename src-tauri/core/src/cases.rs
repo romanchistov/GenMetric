@@ -527,7 +527,11 @@ pub struct Saved {
 /// Копию прихода перед объединением делает вызывающий. Без своей транзакции.
 pub fn save(conn: &Connection, c: &ArchCase, merge: bool) -> Result<Saved, String> {
     let e = |e: rusqlite::Error| e.to_string();
-    if let Some(twin) = twin_by_cipher(conn, c, c.id)? {
+    // «Исправить» без смены шифра двойника не ищет: два дела с одним шифром,
+    // заведённые до 03.12, правятся по отдельности (ревьюер 03.12.2026).
+    let cipher = |a: &ArchCase| [t(&a.archive), t(&a.fond), t(&a.opis), t(&a.delo)];
+    let recipher = c.id == 0 || by_id(conn, c.id)?.is_none_or(|was| cipher(&was) != cipher(c));
+    if let Some(twin) = if recipher { twin_by_cipher(conn, c, c.id)? } else { None } {
         if !merge || c.id == 0 {
             let title = list(conn)?.into_iter().find(|r| r.case.id == twin).map(|r| r.shown);
             return Ok(Saved { id: c.id, twin: Some(twin), twin_title: title, ..Default::default() });
@@ -536,6 +540,9 @@ pub fn save(conn: &Connection, c: &ArchCase, merge: bool) -> Result<Saved, Strin
         conn.execute(&statement("arch_move")?, rusqlite::named_params! { ":id": c.id, ":keep": twin }).map_err(e)?;
         conn.execute(&statement("arch_drop")?, rusqlite::named_params! { ":id": c.id }).map_err(e)?;
         forget(conn, c.id)?;
+        conn.execute(&statement("arch_fill_empty")?, rusqlite::named_params! {
+            ":keep": twin, ":church": nz(&c.church), ":village": nz(&c.village), ":uyezd": nz(&c.uyezd), ":guberniya": nz(&c.guberniya),
+        }).map_err(e)?;
         conn.execute(&statement("arch_spread")?, rusqlite::named_params! { ":id": twin }).map_err(e)?;
         crate::records::merge_twin_cases(conn)?;
         refresh_titles(conn)?;
@@ -709,7 +716,7 @@ mod tests {
     #[test]
     fn create_year_case_and_titles() {
         let conn = base();
-        let id = save(&conn, &ArchCase { village: Some("Горелое".into()), delo: Some("1".into()), ..Default::default() }, false).unwrap().id;
+        let id = save(&conn, &ArchCase { village: Some("Горелое".into()), fond: Some("56".into()), delo: Some("1".into()), ..Default::default() }, false).unwrap().id;
         let a = year_case(&conn, id, Some(1858)).unwrap();
         assert_eq!(year_case(&conn, id, Some(1858)).unwrap(), a, "дело года одно");
         let b = year_case(&conn, id, Some(1859)).unwrap();
@@ -743,8 +750,8 @@ mod tests {
     #[test]
     fn twin_merge_and_delete() {
         let conn = base();
-        let a = save(&conn, &ArchCase { village: Some("Горелое".into()), delo: Some("1".into()), ..Default::default() }, false).unwrap().id;
-        let b = save(&conn, &ArchCase { village: Some("Горелое".into()), delo: Some("2".into()), ..Default::default() }, false).unwrap().id;
+        let a = save(&conn, &ArchCase { village: Some("Горелое".into()), fond: Some("56".into()), delo: Some("1".into()), ..Default::default() }, false).unwrap().id;
+        let b = save(&conn, &ArchCase { village: Some("Горелое".into()), fond: Some("56".into()), delo: Some("2".into()), ..Default::default() }, false).unwrap().id;
         let ya = year_case(&conn, a, Some(1858)).unwrap();
         let yb = year_case(&conn, b, Some(1858)).unwrap();
         entry(&conn, ya, 1);
@@ -780,7 +787,7 @@ mod tests {
         assert_eq!(get(format!("scan_dir_case_{fresh}")), None, "новое дело чужой папки не получило");
         assert_eq!(get(format!("scan_last_case_{fresh}_2")), None);
         // Разные папки при объединении — слова для окна.
-        let d = save(&conn, &ArchCase { village: Some("Горелое".into()), delo: Some("3".into()), ..Default::default() }, false).unwrap().id;
+        let d = save(&conn, &ArchCase { village: Some("Горелое".into()), fond: Some("56".into()), delo: Some("3".into()), ..Default::default() }, false).unwrap().id;
         crate::parish::setting_set(&conn, &format!("scan_dir_case_{d}"), "/сканы/д3").unwrap();
         let mut c3 = by_id(&conn, d).unwrap().unwrap();
         c3.delo = Some("1".into());
@@ -884,6 +891,43 @@ mod tests {
         assert!(save(&conn, &next, false).unwrap().twin.is_none(), "другой номер — новое дело");
         let opis = ArchCase { opis: Some("9".into()), ..full };
         assert!(save(&conn, &opis, false).unwrap().twin.is_none(), "другая опись — новое дело");
+        // Один номер без архива и фонда — не двойник (проверяющий 03.12.2026).
+        let only = ArchCase { delo: Some("5".into()), village: Some("Горелое".into()), ..Default::default() };
+        save(&conn, &only, false).unwrap();
+        let other = ArchCase { delo: Some("5".into()), village: Some("Жары".into()), ..Default::default() };
+        assert!(save(&conn, &other, false).unwrap().twin.is_none(), "без архива и фонда — не двойник");
+    }
+
+    /// Объединение по шифру не стирает церковь и село (ревьюер 03.12.2026):
+    /// пустые у остающегося дела берутся из уходящего, заполненные остаются.
+    /// Два дела с одним шифром (заведены до п. 76) правятся без вопроса, пока
+    /// шифр не меняют.
+    #[test]
+    fn merge_by_cipher_keeps_places() {
+        let conn = base();
+        let cip = ArchCase { archive: Some("ГА КО".into()), fond: Some("130".into()), opis: Some("8".into()), ..Default::default() };
+        let bare = save(&conn, &ArchCase { delo: Some("5701".into()), ..cip.clone() }, false).unwrap().id;
+        let full = save(&conn, &ArchCase { delo: Some("5799".into()), church: Some("Никольская".into()), village: Some("Горелое".into()), ..cip.clone() }, false).unwrap().id;
+        let y = year_case(&conn, full, Some(1858)).unwrap();
+        entry(&conn, y, 1);
+        let mut c = by_id(&conn, full).unwrap().unwrap();
+        c.delo = Some("5701".into());
+        assert_eq!(save(&conn, &c, false).unwrap().twin, Some(bare), "смена шифра — вопрос");
+        let kept = save(&conn, &c, true).unwrap().id;
+        assert_eq!(kept, bare);
+        let k = by_id(&conn, kept).unwrap().unwrap();
+        assert_eq!((k.church.as_deref(), k.village.as_deref()), (Some("Никольская"), Some("Горелое")), "пустые взяты у уходящего");
+        let (ch, vi): (Option<String>, Option<String>) = conn.query_row(
+            "SELECT church, village FROM mk_case WHERE arch_id = ?1 AND year = 1858", [kept], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((ch.as_deref(), vi.as_deref()), (Some("Никольская"), Some("Горелое")), "дела года не стёрты");
+        // Пара с одним шифром из прежнего правила — правка без смены шифра.
+        conn.execute("INSERT INTO arch_case (archive, fond, opis, delo, village) VALUES ('ГА КО', '130', '8', '5701', 'Жары')", []).unwrap();
+        let dup = conn.last_insert_rowid();
+        let mut d = by_id(&conn, dup).unwrap().unwrap();
+        d.church = Some("Троицкая".into());
+        let done = save(&conn, &d, false).unwrap();
+        assert!(done.twin.is_none() && done.id == dup, "шифр не менялся — без вопроса");
+        assert_eq!(by_id(&conn, dup).unwrap().unwrap().church.as_deref(), Some("Троицкая"));
     }
 
     fn scan_entry(conn: &Connection, case_id: i64, file: &str) {

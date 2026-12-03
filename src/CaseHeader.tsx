@@ -433,8 +433,8 @@ function CaseDialog({ initial, onClose, onDone }: {
         </div>
       ) : twin !== null ? (
         <div className="refused" data-case-twin>
-          Такое дело уже есть: «{twin}». Объединить? Записи этого дела перейдут в него, перед этим программа сделает
-          копию прихода.{" "}
+          Такое дело уже есть: «{twin}». Объединить? Записи этого дела перейдут в него, его пустые церковь и село
+          возьмутся отсюда; перед этим программа сделает копию прихода.{" "}
           <button type="button" className="toggle small danger" disabled={busy} data-case-merge onClick={() => void save(true)}>Объединить</button>{" "}
           <button type="button" className="toggle small" disabled={busy} onClick={() => setTwin(null)}>Нет</button>
         </div>

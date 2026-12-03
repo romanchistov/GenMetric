@@ -334,13 +334,18 @@ pub fn open(dir: &Path, bundled: &Path, id: i64) -> Result<Opened, String> {
         // Названия дел — по нынешнему правилу (без разделов, п. 74): прежние
         // пересчитались бы только при следующем сохранении.
         crate::cases::refresh_titles(&conn)?;
+        // Один раз на приход: позже человек сам может выбрать папку над папкой
+        // года, и починка не должна молча отменять его выбор (ревьюер 03.12.2026).
+        if setting_get(&conn, crate::cases::PREFIX_REPAIR_DONE)?.as_deref() == Some("1") {
+            return Ok(());
+        }
         let repairs = crate::cases::year_prefix_repairs(&conn)?;
         if repairs.is_empty() {
-            return Ok(());
+            return setting_set(&conn, crate::cases::PREFIX_REPAIR_DONE, "1");
         }
         crate::db::backup_marked(&conn, &path, crate::db::SCANS_FIX_MARK).map_err(|e| e.to_string())?;
         conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
-        match crate::cases::repair_year_prefixes(&conn, &repairs) {
+        match crate::cases::repair_year_prefixes(&conn, &repairs).and_then(|_| setting_set(&conn, crate::cases::PREFIX_REPAIR_DONE, "1")) {
             Ok(()) => conn.execute_batch("COMMIT").map_err(|e| { let _ = conn.execute_batch("ROLLBACK"); e.to_string() }),
             Err(e) => { let _ = conn.execute_batch("ROLLBACK"); Err(e) }
         }

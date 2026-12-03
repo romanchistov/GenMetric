@@ -3093,7 +3093,15 @@ def incident_20261203_skany_posle_perehoda():
           and read("src/scan.tsx").count("inOtherSub(") >= 4)
     check("поведение держат тесты крейта",
           "fn adopt_ignores_empty_year_cases()" in cases and "fn repair_year_prefix_after_transition()" in cases
-          and "fn dir_move_and_names()" in cases)
+          and "fn dir_move_and_names()" in cases and "fn apply_dir_move_add_and_back()" in cases)
+    # Ревьюер 03.12.2026: починка — один раз и только с признаком перехода
+    # (пустой год со своей папкой), иначе отменяла бы выбор человека; частичная
+    # вложенная папка путь записей не пересчитывает (возврат не вернул бы их).
+    check("починка — один раз на приход",
+          "crate::cases::PREFIX_REPAIR_DONE)?.as_deref() == Some(\"1\")" in read("src-tauri/core/src/parish.rs")
+          and "empty_dirs.iter().any(|d| *d != ydir)" in cases)
+    check("вложенная папка без всех листов — путь записей не меняется",
+          "files.iter().any(|f| genmetric_core::cases::moved_name(moved.as_ref(), f).is_none())" in main)
 
 
 def incident_20261203_dela_posle_udaleniya():

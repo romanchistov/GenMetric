@@ -387,6 +387,9 @@ fn rel_slash(outer: &str, inner: &str) -> Option<String> {
     (!parts.is_empty()).then(|| format!("{}/", parts.join("/")))
 }
 
+/// Отметка в настройках прихода: починка `year_prefix_repairs` уже прошла.
+pub const PREFIX_REPAIR_DONE: &str = "scan_prefix_repair_done";
+
 /// Как сменится путь записей при смене папки дела `old` → `new`.
 pub fn dir_move(old: &str, new: &str) -> Option<DirMove> {
     rel_slash(old, new).map(DirMove::Strip).or_else(|| rel_slash(new, old).map(DirMove::Add))
@@ -450,10 +453,26 @@ pub fn year_prefix_repairs(conn: &Connection) -> Result<Vec<(i64, String, DirMov
             let rows = st.query_map(rusqlite::named_params! { ":arch": c.id }, |r| r.get(0)).map_err(e)?;
             rows.collect::<Result<_, _>>().map_err(e)?
         };
+        // Признак именно ошибочного перехода: у дела есть пустой год со своей
+        // папкой (у Олега 1914 и 1858), из-за него и вышла общая папка.
+        // Настоящая раскладка «все записи в папке Рождения» без такого года
+        // не трогается (проверяющий 03.12.2026).
+        let all_years: Vec<i64> = {
+            let mut st = conn.prepare(&statement("arch_years_of")?).map_err(e)?;
+            let rows = st.query_map(rusqlite::named_params! { ":arch": c.id }, |r| r.get(0)).map_err(e)?;
+            rows.collect::<Result<_, _>>().map_err(e)?
+        };
+        let mut empty_dirs = Vec::new();
+        for y in all_years.iter().filter(|y| !years.contains(y)) {
+            if let Some(d) = setting_get(conn, &format!("scan_dir_{y}"))?.filter(|d| !d.trim().is_empty()) {
+                empty_dirs.push(d.trim().to_string());
+            }
+        }
         for y in years {
             let Some(ydir) = setting_get(conn, &format!("scan_dir_{y}"))?.filter(|d| !d.trim().is_empty()) else { continue };
-            if rel_slash(&dir, &ydir).as_deref() == Some(prefix.as_str()) {
-                out.push((c.id, ydir.trim().to_string(), DirMove::Strip(prefix.clone())));
+            let ydir = ydir.trim().to_string();
+            if rel_slash(&dir, &ydir).as_deref() == Some(prefix.as_str()) && empty_dirs.iter().any(|d| *d != ydir) {
+                out.push((c.id, ydir, DirMove::Strip(prefix.clone())));
                 break;
             }
         }
@@ -885,6 +904,9 @@ mod tests {
         scan_entry(&conn, 1, "1858/IMG_1162.JPG");
         setting_set(&conn, "scan_dir_1858", "D:/Книги/Горелое/1858").unwrap();
         setting_set(&conn, &format!("scan_dir_case_{arch}"), "D:/Книги/Горелое").unwrap();
+        // Без пустого года со своей папкой — это выбор человека, не ошибка перехода.
+        assert!(year_prefix_repairs(&conn).unwrap().is_empty(), "без признака перехода не чинится");
+        setting_set(&conn, "scan_dir_1914", "D:/Книги/Горелое/1914").unwrap();
         setting_set(&conn, &format!("scan_last_case_{arch}_1"), "1858/IMG_1155.JPG").unwrap();
         setting_set(&conn, &format!("scan_last_case_{arch}_2"), "1914/IMG_8085.JPG").unwrap();
         let repairs = year_prefix_repairs(&conn).unwrap();
@@ -904,6 +926,35 @@ mod tests {
         setting_set(&conn, "scan_dir_case_1", "D:/Широково").unwrap();
         setting_set(&conn, "scan_dir_1880", "D:/Широково/Рождения").unwrap();
         assert!(year_prefix_repairs(&conn).unwrap().is_empty());
+        // Все записи в одной папке «Рождения», пустого года нет — не трогается (проверяющий).
+        let conn = base();
+        case_year(&conn, 1, Some(1880), Some("1555"), "Широково");
+        attach(&conn).unwrap();
+        scan_entry(&conn, 1, "Рождения/0001.jpg");
+        setting_set(&conn, "scan_dir_case_1", "D:/Широково").unwrap();
+        setting_set(&conn, "scan_dir_1880", "D:/Широково/Рождения").unwrap();
+        assert!(year_prefix_repairs(&conn).unwrap().is_empty());
+    }
+
+    /// Смена папки дела на папку над прежней дописывает путь записям и
+    /// местам вкладок (блок `arch_scan_add`), смена обратно снимает его.
+    #[test]
+    fn apply_dir_move_add_and_back() {
+        use crate::parish::{setting_get, setting_set};
+        let conn = base();
+        case_year(&conn, 1, Some(1858), Some("5701"), "Горелое");
+        attach(&conn).unwrap();
+        let arch: i64 = conn.query_row("SELECT arch_id FROM mk_case WHERE id = 1", [], |r| r.get(0)).unwrap();
+        scan_entry(&conn, 1, "IMG_1.JPG");
+        scan_entry(&conn, 1, "IMG_2.JPG");
+        setting_set(&conn, &format!("scan_last_case_{arch}_1"), "IMG_2.JPG").unwrap();
+        let up = dir_move("D:/Горелое/1858", "D:/Горелое").unwrap();
+        apply_dir_move(&conn, arch, &up).unwrap();
+        assert_eq!(files_of(&conn), vec!["1858/IMG_1.JPG", "1858/IMG_2.JPG"]);
+        assert_eq!(setting_get(&conn, &format!("scan_last_case_{arch}_1")).unwrap().as_deref(), Some("1858/IMG_2.JPG"));
+        let down = dir_move("D:/Горелое", "D:/Горелое/1858").unwrap();
+        apply_dir_move(&conn, arch, &down).unwrap();
+        assert_eq!(files_of(&conn), vec!["IMG_1.JPG", "IMG_2.JPG"]);
     }
 
     /// Смена папки дела на вложенную или на папку над прежней (п. 70).

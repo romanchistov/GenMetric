@@ -2678,6 +2678,15 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
         // 03.12.2026): листы записей ищутся с пересчитанным путём, и путь
         // у записей при смене меняется так же.
         moved = before.as_deref().filter(|b| *b != dir).and_then(|b| genmetric_core::cases::dir_move(b, &dir));
+        // Вложенная папка пересчитывает путь, только если в неё попадают
+        // листы всех записей дела: иначе часть записей получила бы путь от
+        // чужой папки, и возврат к прежней папке их бы уже не вернул
+        // (ревьюер 03.12.2026). Тогда — как прежде: путь записей не меняется.
+        if matches!(moved, Some(genmetric_core::cases::DirMove::Strip(_)))
+            && files.iter().any(|f| genmetric_core::cases::moved_name(moved.as_ref(), f).is_none())
+        {
+            moved = None;
+        }
         if let Some(before) = before.filter(|b| *b != dir && !files.is_empty()) {
             let found = files.iter()
                 .filter_map(|f| genmetric_core::cases::moved_name(moved.as_ref(), f))

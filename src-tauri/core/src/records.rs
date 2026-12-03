@@ -2259,17 +2259,18 @@ mod tests {
         }
     }
 
-    /// Удаление последней записи года (Бэклог р. 3 пп. 75, 80): дело года
-    /// без причта уходит; с записанным причтом — остаётся вместе с причтом,
-    /// а в названии год без записей не виден (Роман 03.12.2026).
+    /// Удаление последней записи года (Бэклог р. 3 п. 75): дело года уходит,
+    /// другие годы дела остаются. Причт — у записи (упоминания clergy1..3),
+    /// уходит вместе с ней: таблицу clergy программа не пишет (п. 80 —
+    /// ложная тревога, ревьюер 03.12.2026).
     #[test]
-    fn delete_keeps_year_with_clergy() {
+    fn delete_drops_empty_year() {
         let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
         if !seed.exists() {
-            crate::seed_missing("тест удаления с причтом пропущен");
+            crate::seed_missing("тест удаления последней записи года пропущен");
             return;
         }
-        let path = std::env::temp_dir().join(format!("genmetric-clergy-del-{}.sqlite", std::process::id()));
+        let path = std::env::temp_dir().join(format!("genmetric-year-del-{}.sqlite", std::process::id()));
         let _ = std::fs::remove_file(&path);
         std::fs::copy(&seed, &path).unwrap();
         let conn = Connection::open(&path).unwrap();
@@ -2284,17 +2285,14 @@ mod tests {
         };
         let exists = |id: i64| -> bool { conn.query_row("SELECT count(*) FROM mk_case WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap() > 0 };
         save_entry_window(&conn, &entry(1910), Some(d)).unwrap();
-        let with_clergy = save_entry_window(&conn, &entry(1911), Some(d)).unwrap();
-        conn.execute("INSERT INTO clergy (case_id, slot, fio, rank) VALUES (?1, 1, 'Петр Тестов', 'иерей')", [with_clergy.case_id]).unwrap();
-        delete_entry(&conn, with_clergy.id).unwrap();
-        assert!(exists(with_clergy.case_id), "дело года с причтом осталось");
-        let clergy: i64 = conn.query_row("SELECT count(*) FROM clergy WHERE case_id = ?1", [with_clergy.case_id], |r| r.get(0)).unwrap();
-        assert_eq!(clergy, 1, "причт на месте");
+        let gone = save_entry_window(&conn, &entry(1911), Some(d)).unwrap();
+        delete_entry(&conn, gone.id).unwrap();
+        assert!(!exists(gone.case_id), "дело года без записей ушло");
         assert_eq!(crate::cases::list(&conn).unwrap().iter().find(|r| r.case.id == d).unwrap().shown, "Борисоглебское 1910",
-                   "год без записей в названии не виден");
+                   "в названии — только год с записями");
         let bare = save_entry_window(&conn, &entry(1912), Some(d)).unwrap();
         delete_entry(&conn, bare.id).unwrap();
-        assert!(!exists(bare.case_id), "дело года без причта ушло");
+        assert!(!exists(bare.case_id), "и следующий год тоже");
         std::mem::drop(conn);
         let _ = std::fs::remove_file(path);
     }

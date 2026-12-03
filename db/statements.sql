@@ -252,14 +252,9 @@ SELECT c.id FROM mk_case c
 -- @case_drop_if_empty
 -- Дело, из которого ушла последняя запись (правка «изменить» реквизиты),
 -- — по номеру, не по году: у года бывает несколько дел (задача 16).
--- Дело с записанным причтом остаётся: иначе причт уходил каскадом, и при
--- новой записи года его вводили заново (ревьюер 03.12.2026, Бэклог р. 3
--- п. 80, Роман 03.12). В названии и списке «Дела» год без записей не виден.
 DELETE FROM mk_case
  WHERE id = :id
    AND NOT EXISTS (SELECT 1 FROM entry e WHERE e.case_id = mk_case.id)
-   AND NOT EXISTS (SELECT 1 FROM clergy c WHERE c.case_id = mk_case.id
-                     AND (trim(coalesce(c.fio, '')) <> '' OR trim(coalesce(c.rank, '')) <> ''))
    AND (SELECT count(*) FROM mk_case) > 1;
 
 -- @case_spread_key

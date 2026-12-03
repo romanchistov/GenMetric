@@ -196,7 +196,7 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
       )}
       {/* Готовые дела — свёрнутой группой ниже (Олег 02.12.2026: «В работе»
           раскрыт, «Готовые» скрыт, можно раскрыть). Готовых нет — список как был. */}
-      {rows.some((r) => r.case.done) && <h3 className="archgroup" data-case-group="work">В работе</h3>}
+      {rows.some((r) => r.case.done) && rows.some((r) => !r.case.done) && <h3 className="archgroup" data-case-group="work">В работе</h3>}
       <div className="archlist" data-case-list>
         {rows.filter((r) => !r.case.done).map((r) => caseRow(r))}
       </div>

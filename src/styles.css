@@ -695,7 +695,7 @@ h2 .linkish.side, h3 .linkish.side { margin-left: 0.6em; font-weight: normal; }
 /* Дело — на год книги (02.10.2026): выбор года рядом с заголовком экрана
    «Дело» и год в заголовке списка «Набрано». */
 h2.caseyear select { margin-left: 0.8em; font: inherit; font-weight: normal; }
-h2 .ofyear { font-weight: normal; color: var(--muted); }
+h2 .ofyear { font-weight: normal; color: var(--muted, #666); }
 /* «Набрано» — заголовок и справа переключатель порядка (задача 19). */
 h2.savedhead { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6em; flex-wrap: wrap; }
 .entryorder { display: inline-flex; align-items: center; gap: 0.15em; font-size: 0.75rem; font-weight: normal; }

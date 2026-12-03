@@ -104,6 +104,12 @@ type Scan = {
   /** Показан скан записи другого года — из папки её года (задача 10); место
    *  набора отложено до «к набору» или конца правки. */
   visiting: number | null;
+  /** Подпись показа вместо «скан N года»: лист из другой вложенной папки
+   *  своего дела (п. 70) или папка, выбранная в окне дела (п. 71). */
+  visitLabel?: string | null;
+  /** Окно «Новое дело» / «Исправить»: показать выбранную папку, ещё не
+   *  сохраняя (п. 71); null — показ кончился, вернуть место набора. */
+  preview: (dir: string | null, label?: string) => void;
   /** Подписаться на перелистывание человеком на один файл (Alt+PageDown,
    *  Alt+PageUp, «←» и «→») — по нему форма сдвигает страницу (Роман
    *  14.10.2026). Номер, набранный в поле кадра, — столько шагов, на
@@ -117,6 +123,20 @@ type Scan = {
   formWidth: number;
   setFormWidth: (px: number, save: boolean) => void;
 };
+
+/** Вложенная папка листа внутри папки дела («1858/IMG_1.jpg» → «1858»). */
+function subOf(name: string): string {
+  const file = name.split("#")[0];
+  const k = file.lastIndexOf("/");
+  return k < 0 ? "" : file.slice(0, k);
+}
+
+/** Лист записи лежит в другой вложенной папке того же дела, чем показанная
+ *  (п. 70, Олег 03.12.2026: «Скана нет в папке» вместо листа). */
+function inOtherSub(s: ScanFiles, name: string): boolean {
+  const sub = subOf(name);
+  return sub !== (s.sub ?? "") && (sub === "" || (s.subs ?? []).includes(sub));
+}
 
 const EMPTY: ScanFiles = { dir: null, files: [], sep: "/", missing: null, open: null, kind: null, other: [], bad: {} };
 const ScanContext = createContext<Scan | null>(null);
@@ -181,6 +201,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   const visitBase = useRef<{ state: ScanFiles; index: number } | null>(null);
   const visitSeq = useRef(0);
   const [visiting, setVisiting] = useState<number | null>(null);
+  const [visitLabel, setVisitLabel] = useState<string | null>(null);
   /** Отложенное место сменилось (смена вкладки во время показа) — форма
    *  должна перечитать `current()`: иначе новая запись получала лист прежней
    *  вкладки (ревьюер 24.11.2026). */
@@ -199,6 +220,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     visitBase.current = null;
     if (!keepVisit) visitSeq.current++;
     setVisiting(null);
+    setVisitLabel(null);
     stateNow.current = next;
     atNow.current = Math.max(0, next.open ? next.files.indexOf(next.open) : 0);
     held.current = null;
@@ -370,7 +392,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   const chosen = useCallback((s: ScanFiles) => {
     apply(s);
     setOn(true);
-    if (!s.missing && s.files.length === 0) warn("В папке нет сканов", "программа показывает файлы .jpg, .jpeg, .png, .tif и .pdf; вложенные папки не читаются");
+    if (!s.missing && s.files.length === 0) warn("В папке нет сканов", "программа показывает файлы .jpg, .jpeg, .png, .tif и .pdf — в самой папке или во вложенных");
   }, [apply, setOn]);
 
   /** Показано место года и раздела, для которых его спросили: выбор папки
@@ -480,6 +502,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     stateNow.current = base.state;
     atNow.current = base.index;
     setVisiting(null);
+    setVisitLabel(null);
     setAway(null);
     setState(base.state);
     setIndex(base.index);
@@ -505,9 +528,10 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     return true;
   }, [endVisit]);
 
-  const visit = useCallback((name: string, y: number, mode: "edit" | "link", arch?: number | null) => {
+  const visit = useCallback((name: string, y: number, mode: "edit" | "link", arch?: number | null, sub = false) => {
     const mine = ++visitSeq.current;
-    invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: arch ?? archRef.current })
+    // Лист записи — первым: по нему Rust выбирает вложенную папку (п. 70).
+    invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: arch ?? archRef.current, open: name })
       .then((s) => {
         if (mine !== visitSeq.current) return;
         // Запись на правке, а её листа не показать — чужой лист прежнего
@@ -547,8 +571,41 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         setIndex(i);
         setAway(mode);
         setVisiting(y);
+        setVisitLabel(sub ? `скан из «${subOf(name) || "папки дела"}»` : null);
       })
       .catch((e) => report("Не удалось прочитать папку сканов года записи", e));
+  }, [endVisit]);
+
+  /** Папка из окна «Новое дело» / «Исправить» (п. 71, Роман и Олег 03.12.2026:
+   *  реквизиты вписывают, глядя на скан) — показ, как запись другого года:
+   *  место набора отложено, листание не запоминается; null — вернуть. */
+  const preview = useCallback((dir: string | null, label = "выбранная папка") => {
+    if (dir === null) { endVisit(); return; }
+    const mine = ++visitSeq.current;
+    invoke<ScanFiles>("scan_preview_dir", { path: dir })
+      .then((s) => {
+        if (mine !== visitSeq.current) return;
+        if (!visitBase.current) {
+          let base = stateNow.current;
+          let index = atNow.current;
+          if (held.current !== null) {
+            index = held.current;
+            if (heldFlipped.current) base = { ...base, files: base.other, other: base.files, kind: base.kind === "pdf" ? "images" : "pdf" };
+          }
+          visitBase.current = { state: base, index };
+        }
+        held.current = visitBase.current.index;
+        heldFlipped.current = false;
+        peeked.current = null;
+        setOnState(true);
+        setState(s);
+        setIndex(0);
+        setAway("link");
+        setVisiting(yearRef.current ?? 0);
+        setVisitLabel(label);
+        if (!s.missing && s.files.length === 0) warn("В папке нет сканов", "программа показывает файлы .jpg, .jpeg, .png, .tif и .pdf — в самой папке или во вложенных");
+      })
+      .catch((e) => report("Не удалось показать папку сканов", e));
   }, [endVisit]);
 
   // Окну скана — всё, что показать, при каждой перемене.
@@ -618,7 +675,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     };
     return {
       on, setOn, detached, showIn, year, dir: state.dir, files: state.files, otherCount: state.other.length,
-      missing: state.missing, index: at, file, away, visiting,
+      missing: state.missing, index: at, file, away, visiting, visitLabel, preview,
       url: (name) => sheetUrl(state.dir, state.sep, name),
       step: (by) => {
         // Листают после ссылки «скан» — значит, работают уже здесь: место
@@ -672,6 +729,10 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
           // состояние прошлой перерисовки (ревьюер 24.11.2026, Бэклог р. 3 п. 20).
           const dir = visitBase.current.state.dir;
           if (fromBase(name, away === "edit" ? "edit" : "link")) return "ok";
+          if (year !== null && inOtherSub(stateNow.current, name)) {
+            visit(name, year, away === "edit" ? "edit" : "link", null, true);
+            return "ok";
+          }
           warn("Скана нет в папке", dir ? `в папке «${dir}» нет «${sheetLabel(name)}»` : `папка сканов этого дела не выбрана; у записи — «${sheetLabel(name)}»`);
           return "сказано";
         }
@@ -683,7 +744,11 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         // Лист другого вида (запись на странице PDF, а показаны картинки) —
         // показывается всё равно (спека 2026-10-20-tiff-i-pdf).
         const j = state.other.indexOf(name);
-        if (j < 0) return "нет файла";
+        if (j < 0) {
+          // Лист в другой вложенной папке дела — показать оттуда (п. 70).
+          if (year !== null && inOtherSub(state, name)) { visit(name, year, away === "edit" ? "edit" : "link", null, true); return "ok"; }
+          return "нет файла";
+        }
         leave(away ?? "link", j, true);
         return "ok";
       },
@@ -716,6 +781,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
           const j = state.other.indexOf(name);
           peeked.current = null;
           if (j >= 0) leave("edit", j, true);
+          else if (year !== null && inOtherSub(state, name)) visit(name, year, "edit", null, true);
           return;
         }
         peeked.current = name;
@@ -758,7 +824,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
           .catch((e) => report("Ширина колонки формы не сохранена", e));
       },
     };
-  }, [on, setOn, detached, showIn, year, state, at, file, count, pickDir, askDir, formWidth, away, keepPlace, apply, visit, visiting, endVisit, fromBase, baseTick, loadedFor]);
+  }, [on, setOn, detached, showIn, year, state, at, file, count, pickDir, askDir, formWidth, away, keepPlace, apply, visit, visiting, visitLabel, preview, endVisit, fromBase, baseTick, loadedFor]);
 
   // Действия человека в окне скана — те же, что кнопками блока.
   const scanRef = useRef(scan);
@@ -1357,7 +1423,8 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
         )}
         {scan.visiting !== null && (
           // Чей это скан: запись другого года, папка её года (задача 10).
-          <span className="scanvisit" data-scan-visiting={scan.visiting}>скан {scan.visiting} года</span>
+          <span className="scanvisit" data-scan-visiting={scan.visiting}>
+            {scan.visitLabel ?? `скан ${scan.visiting} года`}</span>
         )}
         {scan.away === "link" && (
           // Залита цветом и названа целиком (долг п. 27, Олег и Нинель
@@ -1661,7 +1728,7 @@ export function ScanWindow() {
       kind: sync.kind, bad: sync.bad, setKind: (k) => act({ kind: "sheets", value: k }),
       step: (by) => act({ kind: "step", by }), goTo: (i, typed) => act({ kind: "goto", index: i, typed }),
       show: () => "ok", pickDir: () => act({ kind: "pick" }), askDir: () => undefined, current: () => null,
-      peek: () => undefined, back: () => act({ kind: "back" }), away: sync.away, visiting: sync.visiting ?? null, onTurn: () => () => undefined,
+      peek: () => undefined, preview: () => undefined, back: () => act({ kind: "back" }), away: sync.away, visiting: sync.visiting ?? null, onTurn: () => () => undefined,
       keepPlace: sync.keepPlace, setKeepPlace: (v) => act({ kind: "keep", on: v }),
       formWidth: FORM_WIDTH, setFormWidth: () => undefined,
     };

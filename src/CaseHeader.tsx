@@ -14,6 +14,7 @@ import { PLACE_RENAMED, usePlaceRenamed } from "./PersonBlock";
 import { placeCase } from "./names";
 import { placeTypes } from "./placetypes";
 import { type ArchCase, type ArchRow, cipher } from "./cases";
+import { useScan } from "./scan";
 
 /**
  * Вкладка «Дела» (схема 15, спека 2026-12-01-dela-arhivnye, Б; Роман и Олег
@@ -203,6 +204,19 @@ function CaseDialog({ initial, onClose, onDone }: {
   const [dir, setDir] = useState<string | null>(null);
   const [dirWas, setDirWas] = useState<string | null>(null);
   const [suggest, setSuggest] = useState<string | null>(null);
+  // Выбранная папка — сразу в блоке скана, реквизиты вписываются по ней
+  // (Роман и Олег 03.12.2026, Бэклог р. 3 п. 71); окно закрылось — скан
+  // возвращается к набору (после «Создать» блок перечитает папку дела).
+  const scan = useScan();
+  const previewRef = useRef(scan.preview);
+  previewRef.current = scan.preview;
+  const shownDir = useRef<string | null>(null);
+  useEffect(() => {
+    if (!dir || dir === dirWas || dir === shownDir.current) return;
+    shownDir.current = dir;
+    previewRef.current(dir, created ? "папка нового дела" : "новая папка дела");
+  }, [dir, dirWas, created]);
+  useEffect(() => () => { if (shownDir.current) previewRef.current(null); }, []);
   useEffect(() => {
     if (created) return;
     invoke<string | null>("get_setting", { key: `scan_dir_case_${initial.id}` })
@@ -392,7 +406,7 @@ function CaseDialog({ initial, onClose, onDone }: {
       <div className="field">
         <label>Название</label>
         <input data-field data-case-field="title" value={c.title ?? ""} onKeyDown={plainKeys} autoComplete="off" spellCheck={false}
-               placeholder="составит программа: село, годы, разделы"
+               placeholder="составит программа: село и годы"
                onChange={(e) => setC((prev) => ({ ...prev, title: e.target.value }))} />
       </div>
       <p className="hint">Так дело видно над формой. Пустое — программа составит сама и будет обновлять.</p>

@@ -441,6 +441,30 @@ SELECT DISTINCT e.scan_file FROM entry e JOIN mk_case c ON c.id = e.case_id
 -- @arch_years_of
 SELECT DISTINCT year FROM mk_case WHERE arch_id = :arch AND year IS NOT NULL ORDER BY year;
 
+-- @arch_entry_years_of
+-- Годы дела, где есть записи. Пустое дело года (его заводила прежняя
+-- программа при смене года — у Олега 1914 год с номером дела 1858 года) своей
+-- папкой лет переходу не мешает (Бэклог р. 3 п. 70, 03.12.2026).
+SELECT DISTINCT c.year FROM mk_case c
+ WHERE c.arch_id = :arch AND c.year IS NOT NULL
+   AND EXISTS (SELECT 1 FROM entry e WHERE e.case_id = c.id)
+ ORDER BY c.year;
+
+-- @arch_scan_strip
+-- Папка дела сменилась на её вложенную папку :prefix («1858/»): у записей
+-- дела путь внутри папки дела теряет эту часть (п. 70).
+UPDATE entry SET scan_file = substr(scan_file, length(:prefix) + 1)
+ WHERE case_id IN (SELECT id FROM mk_case WHERE arch_id = :arch)
+   AND substr(scan_file, 1, length(:prefix)) = :prefix
+   AND length(scan_file) > length(:prefix);
+
+-- @arch_scan_add
+-- Папка дела сменилась на папку над ней: к пути записей — путь от новой
+-- папки до прежней (п. 70).
+UPDATE entry SET scan_file = :prefix || scan_file
+ WHERE case_id IN (SELECT id FROM mk_case WHERE arch_id = :arch)
+   AND trim(coalesce(scan_file, '')) <> '';
+
 -- @arch_scan_prefix
 -- Переход (п. 27): папки лет одного дела — вложенные в общей папке дела; к
 -- скану записи года дописывается путь от папки дела до папки года.

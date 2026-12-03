@@ -215,7 +215,12 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
   // записи раздела в приходе, какого бы года она ни была.
   useEffect(() => {
     invoke<Brief[]>("entry_list", { section: 2, year: null, last: true, arch: mkCase.id })
-      .then((rows) => { if (rows[0]) resume(rows[0]); })
+      .then((rows) => {
+        // Дело без записей раздела (новое дело) — месяцы январь, не пусто (Роман
+        // 03.12.2026, Бэклог р. 3 п. 73); страница и счёт не трогаются.
+        if (rows[0]) resume(rows[0]);
+        else setMonth((v) => v ?? 1);
+      })
       .catch((e) => report("Не удалось узнать, на чём остановились", e));
   }, []);
 
@@ -839,7 +844,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
         </button>
         {editingId !== null && (
           <DeleteEntry id={editingId} what={deletedWhat()}
-                       onDeleted={() => { restoreAfterEdit(); refresh(); }} />
+                       onDeleted={() => { restoreAfterEdit(); refresh(); onSaved(mkCase.id); }} />
         )}
       </div>
 

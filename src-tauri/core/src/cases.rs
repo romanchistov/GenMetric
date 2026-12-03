@@ -123,22 +123,17 @@ pub fn cipher(c: &ArchCase) -> String {
 }
 
 /// Название, которое составляет программа (спека, раздел В): место
-/// (село, без села — церковь), годы записей, разделы словами; записей нет —
-/// шифр; нет и шифра — «новое дело».
+/// (село, без села — церковь) и годы записей; записей нет — шифр; нет и
+/// шифра — «новое дело». Разделов в названии нет (Нинель и Роман 03.12.2026,
+/// Бэклог р. 3 п. 74: они и так перечислены под названием).
 pub fn auto_title(c: &ArchCase, years: &[YearCount]) -> String {
     let place = nz(&c.village).or_else(|| nz(&c.church)).unwrap_or_else(|| "Дело".to_string());
-    let with_entries: Vec<&YearCount> = years.iter().filter(|y| y.births + y.marriages + y.deaths > 0).collect();
-    if with_entries.is_empty() {
+    let ys: Vec<i64> = years.iter().filter(|y| y.births + y.marriages + y.deaths > 0).filter_map(|y| y.year).collect();
+    if ys.is_empty() {
         let cipher = cipher(c);
         return if cipher.is_empty() { format!("{place}, новое дело") } else { format!("{place}, {cipher}") };
     }
-    let ys: Vec<i64> = with_entries.iter().filter_map(|y| y.year).collect();
-    let mut sections = Vec::new();
-    if with_entries.iter().any(|y| y.births > 0) { sections.push("рождения"); }
-    if with_entries.iter().any(|y| y.marriages > 0) { sections.push("браки"); }
-    if with_entries.iter().any(|y| y.deaths > 0) { sections.push("смерти"); }
-    let head = if ys.is_empty() { place } else { format!("{place} {}", years_text(&ys)) };
-    format!("{head}, {}", sections.join(", "))
+    format!("{place} {}", years_text(&ys))
 }
 
 /// Пересчитать названия дел, которые не правили руками.
@@ -307,11 +302,18 @@ pub fn common_dir(dirs: &[String]) -> Option<std::path::PathBuf> {
 fn adopt_scan_dirs(conn: &Connection, arch: i64) -> Result<(), String> {
     use crate::parish::{setting_get, setting_set};
     let e = |e: rusqlite::Error| e.to_string();
-    let years: Vec<i64> = {
-        let mut st = conn.prepare(&statement("arch_years_of")?).map_err(e)?;
+    // Годы с записями (п. 70, 03.12.2026: пустое дело года 1914 с номером
+    // дела 1858 года увело папку дела в общую папку всех книг); записей нет
+    // нигде — все годы, как прежде.
+    let years_by = |sql: String| -> Result<Vec<i64>, String> {
+        let mut st = conn.prepare(&sql).map_err(e)?;
         let rows = st.query_map(rusqlite::named_params! { ":arch": arch }, |r| r.get(0)).map_err(e)?;
-        rows.collect::<Result<_, _>>().map_err(e)?
+        rows.collect::<Result<_, _>>().map_err(e)
     };
+    let mut years = years_by(statement("arch_entry_years_of")?)?;
+    if years.is_empty() {
+        years = years_by(statement("arch_years_of")?)?;
+    }
     let mut dirs: Vec<(i64, String)> = Vec::new();
     for y in &years {
         if let Some(d) = setting_get(conn, &format!("scan_dir_{y}"))?.filter(|d| !d.trim().is_empty()) {
@@ -360,6 +362,112 @@ fn adopt_scan_dirs(conn: &Connection, arch: i64) -> Result<(), String> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Папка дела сменилась на вложенную в прежнюю или на папку над ней (п. 70,
+/// Олег 03.12.2026: выбрал «…\1858» вместо общей папки — мягкая проверка
+/// искала «1858/IMG…» внутри «…\1858» и отказывала). Путь записей внутри
+/// папки дела должен смениться так же.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DirMove {
+    /// Новая папка — вложенная: у записей снять «1858/».
+    Strip(String),
+    /// Новая папка — над прежней: к записям дописать «Горелое/».
+    Add(String),
+}
+
+/// Путь от папки `outer` до вложенной в неё `inner` через «/» с «/» на конце;
+/// не вложена (или та же) — None.
+fn rel_slash(outer: &str, inner: &str) -> Option<String> {
+    use std::path::Path;
+    let rel = Path::new(inner.trim()).strip_prefix(Path::new(outer.trim())).ok()?;
+    let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+    (!parts.is_empty()).then(|| format!("{}/", parts.join("/")))
+}
+
+/// Как сменится путь записей при смене папки дела `old` → `new`.
+pub fn dir_move(old: &str, new: &str) -> Option<DirMove> {
+    rel_slash(old, new).map(DirMove::Strip).or_else(|| rel_slash(new, old).map(DirMove::Add))
+}
+
+/// Имя листа записи после смены папки; при `Strip` лист вне новой папки —
+/// None (его в ней не найти).
+pub fn moved_name(m: Option<&DirMove>, name: &str) -> Option<String> {
+    match m {
+        None => Some(name.to_string()),
+        Some(DirMove::Strip(p)) => name.strip_prefix(p.as_str()).filter(|r| !r.is_empty()).map(str::to_string),
+        Some(DirMove::Add(p)) => Some(format!("{p}{name}")),
+    }
+}
+
+/// Сменить путь у записей дела `arch` (и места вкладок дела) после смены
+/// папки. Без своей транзакции.
+pub fn apply_dir_move(conn: &Connection, arch: i64, m: &DirMove) -> Result<(), String> {
+    use crate::parish::{setting_get, setting_set};
+    let (sql, prefix) = match m {
+        DirMove::Strip(p) => (statement("arch_scan_strip")?, p),
+        DirMove::Add(p) => (statement("arch_scan_add")?, p),
+    };
+    conn.execute(&sql, rusqlite::named_params! { ":arch": arch, ":prefix": prefix }).map_err(|e| e.to_string())?;
+    for base in ["scan_last_case_", "scan_last_pdf_case_"] {
+        for tail in ["", "_0", "_1", "_2", "_3"] {
+            let key = format!("{base}{arch}{tail}");
+            if let Some(v) = setting_get(conn, &key)?.filter(|v| !v.is_empty()) {
+                setting_set(conn, &key, &moved_name(Some(m), &v).unwrap_or_default())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Починка перехода (п. 70, 03.12.2026): переход отдал делу общую папку
+/// нескольких папок лет и дописал записям путь года, а годы, кроме одного,
+/// были пустыми делами года. Дело, у всех записей которого со сканом один и
+/// тот же путь года «1858/», и папка этого года «<папка дела>\1858» — оно
+/// получает папку года, путь у записей снимается. Возвращает дела и их
+/// новую смену папки; пусто — чинить нечего.
+pub fn year_prefix_repairs(conn: &Connection) -> Result<Vec<(i64, String, DirMove)>, String> {
+    use crate::parish::setting_get;
+    let e = |e: rusqlite::Error| e.to_string();
+    let mut out = Vec::new();
+    for c in all(conn)? {
+        let Some(dir) = setting_get(conn, &format!("scan_dir_case_{}", c.id))?.filter(|d| !d.trim().is_empty()) else { continue };
+        let files: Vec<String> = {
+            let mut st = conn.prepare(&statement("arch_scan_files")?).map_err(e)?;
+            let rows = st.query_map(rusqlite::named_params! { ":arch": c.id }, |r| r.get(0)).map_err(e)?;
+            rows.collect::<Result<_, _>>().map_err(e)?
+        };
+        let Some(first) = files.first() else { continue };
+        let Some((head, _)) = first.split_once('/') else { continue };
+        let prefix = format!("{head}/");
+        if !files.iter().all(|f| f.starts_with(&prefix) && f.len() > prefix.len()) {
+            continue;
+        }
+        let years: Vec<i64> = {
+            let mut st = conn.prepare(&statement("arch_entry_years_of")?).map_err(e)?;
+            let rows = st.query_map(rusqlite::named_params! { ":arch": c.id }, |r| r.get(0)).map_err(e)?;
+            rows.collect::<Result<_, _>>().map_err(e)?
+        };
+        for y in years {
+            let Some(ydir) = setting_get(conn, &format!("scan_dir_{y}"))?.filter(|d| !d.trim().is_empty()) else { continue };
+            if rel_slash(&dir, &ydir).as_deref() == Some(prefix.as_str()) {
+                out.push((c.id, ydir.trim().to_string(), DirMove::Strip(prefix.clone())));
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Выполнить починку `year_prefix_repairs`: папка года — папке дела, путь
+/// года у записей и мест вкладок снят (место с листом другой папки — пусто).
+/// Без своей транзакции.
+pub fn repair_year_prefixes(conn: &Connection, repairs: &[(i64, String, DirMove)]) -> Result<(), String> {
+    for (arch, dir, m) in repairs {
+        crate::parish::setting_set(conn, &format!("scan_dir_case_{arch}"), dir)?;
+        apply_dir_move(conn, *arch, m)?;
     }
     Ok(())
 }
@@ -537,8 +645,10 @@ mod tests {
                            delo: Some("2369".into()), ..Default::default() };
         assert_eq!(auto_title(&c, &[]), "Горелое, Ф.1049 Оп.5 Д.2369");
         let y = |year, b, m, d| YearCount { year: Some(year), births: b, marriages: m, deaths: d };
-        assert_eq!(auto_title(&c, &[y(1858, 3, 1, 2)]), "Горелое 1858, рождения, браки, смерти");
-        assert_eq!(auto_title(&c, &[y(1908, 3, 0, 0), y(1909, 1, 0, 0)]), "Горелое 1908–1909, рождения");
+        assert_eq!(auto_title(&c, &[y(1858, 3, 1, 2)]), "Горелое 1858");
+        assert_eq!(auto_title(&c, &[y(1908, 3, 0, 0), y(1909, 1, 0, 0)]), "Горелое 1908–1909");
+        // Год без записей (дело года осталось пустым) в название не идёт.
+        assert_eq!(auto_title(&c, &[y(1860, 1, 0, 0), y(1861, 0, 0, 0)]), "Горелое 1860");
         assert_eq!(auto_title(&ArchCase { church: Some("Никольская".into()), ..Default::default() }, &[]), "Никольская, новое дело");
     }
 
@@ -561,8 +671,8 @@ mod tests {
         let rows = list(&conn).unwrap();
         assert_eq!(rows.len(), 3, "{rows:?}");
         let titles: Vec<&str> = rows.iter().map(|r| r.shown.as_str()).collect();
-        assert!(titles.contains(&"Горелое 1914–1915, рождения, смерти"), "{titles:?}");
-        assert!(titles.contains(&"Борисоглебское 1886, рождения"), "{titles:?}");
+        assert!(titles.contains(&"Горелое 1914–1915"), "{titles:?}");
+        assert!(titles.contains(&"Борисоглебское 1886"), "{titles:?}");
         assert!(titles.contains(&"Борисоглебское, Ф.1 Оп.2"), "{titles:?}");
     }
 
@@ -579,7 +689,7 @@ mod tests {
         entry(&conn, a, 1);
         entry(&conn, b, 1);
         refresh_titles(&conn).unwrap();
-        assert_eq!(list(&conn).unwrap()[0].shown, "Горелое 1858–1859, рождения");
+        assert_eq!(list(&conn).unwrap()[0].shown, "Горелое 1858–1859");
         let mut c = by_id(&conn, id).unwrap().unwrap();
         c.title = Some("Моё дело".into());
         c.title_manual = true;
@@ -590,7 +700,7 @@ mod tests {
         c.title = None;
         c.title_manual = false;
         save(&conn, &c, false).unwrap();
-        assert_eq!(list(&conn).unwrap()[0].shown, "Горелое 1858–1859, рождения, смерти");
+        assert_eq!(list(&conn).unwrap()[0].shown, "Горелое 1858–1859");
         assert_eq!(of_year_case(&conn, a).unwrap(), Some(id));
         assert_eq!(default_for_section(&conn, 3).unwrap(), Some(id));
         // Смена года на форме (блок open_year_counts, п. 67): записи 1859 — рождение и смерть.
@@ -669,7 +779,20 @@ mod tests {
         let n = attach(&conn).unwrap();
         assert_eq!(before, snapshot(&conn), "записи и их дела года не тронуты");
         assert_eq!(orphans(&conn).unwrap(), 0);
+        let sample = |c: &Connection| -> Vec<String> {
+            let mut st = c.prepare("SELECT DISTINCT substr(scan_file, 1, instr(scan_file, '/')) FROM entry WHERE instr(scan_file, '/') > 0").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        println!("пути лет у записей до починки: {:?}", sample(&conn));
         println!("дел года получили дело: {n}; записей {}", before.len());
+        // Починка перехода (п. 70): что чинится — и после неё.
+        let repairs = year_prefix_repairs(&conn).unwrap();
+        for (a, d, m) in &repairs {
+            println!("  починка: дело {a} → папка «{d}», {m:?}");
+        }
+        repair_year_prefixes(&conn, &repairs).unwrap();
+        assert!(year_prefix_repairs(&conn).unwrap().is_empty(), "второй проход чинить нечего");
+        println!("пути лет у записей после: {:?}", sample(&conn));
         for r in list(&conn).unwrap() {
             let dir = crate::parish::setting_get(&conn, &format!("scan_dir_case_{}", r.case.id)).unwrap().unwrap_or_default();
             println!("  {} — {} · записей {} · папка «{dir}»", r.shown, cipher(&r.case), r.entries);
@@ -715,5 +838,85 @@ mod tests {
         assert!(a.twin.is_none() && b.twin.is_none() && a.id != b.id);
         let rows = list(&conn).unwrap();
         assert!(rows[0].shown.ends_with(&format!("(д. {})", a.id)), "{rows:?}");
+    }
+
+    fn scan_entry(conn: &Connection, case_id: i64, file: &str) {
+        conn.execute("INSERT INTO entry (case_id, section, scan_file) VALUES (?1, 1, ?2)", rusqlite::params![case_id, file]).unwrap();
+    }
+
+    fn files_of(conn: &Connection) -> Vec<String> {
+        let mut st = conn.prepare("SELECT scan_file FROM entry ORDER BY id").unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    }
+
+    /// Олег 03.12.2026 (Бэклог р. 3 п. 70): пустое дело года 1914 с номером
+    /// дела 1858 года увело папку дела в общую папку всех книг, а записям
+    /// дописан путь «1858/». Переход теперь смотрит только годы с записями.
+    #[test]
+    fn adopt_ignores_empty_year_cases() {
+        use crate::parish::{setting_get, setting_set};
+        let conn = base();
+        case_year(&conn, 1, Some(1858), Some("5701"), "Горелое");
+        case_year(&conn, 2, Some(1914), Some("5701"), "Горелое");
+        scan_entry(&conn, 1, "IMG_1131.JPG");
+        setting_set(&conn, "scan_dir_1858", "D:/Книги/Горелое/1858").unwrap();
+        setting_set(&conn, "scan_dir_1914", "D:/Книги/Горелое/1914").unwrap();
+        setting_set(&conn, "scan_last_1858_2", "IMG_1162.JPG").unwrap();
+        setting_set(&conn, "scan_last_1914_2", "IMG_8085.JPG").unwrap();
+        assert_eq!(attach(&conn).unwrap(), 2);
+        let arch: i64 = conn.query_row("SELECT arch_id FROM mk_case WHERE id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(setting_get(&conn, &format!("scan_dir_case_{arch}")).unwrap().as_deref(), Some("D:/Книги/Горелое/1858"));
+        assert_eq!(setting_get(&conn, &format!("scan_last_case_{arch}_2")).unwrap().as_deref(), Some("IMG_1162.JPG"));
+        assert_eq!(files_of(&conn), vec!["IMG_1131.JPG"]);
+    }
+
+    /// Починка уже переведённого прихода (п. 70): у всех записей дела путь
+    /// «1858/», папка 1858 года — «<папка дела>/1858» → папка года — делу,
+    /// путь снят, место с листом другой папки — пусто. Второй проход молчит.
+    #[test]
+    fn repair_year_prefix_after_transition() {
+        use crate::parish::{setting_get, setting_set};
+        let conn = base();
+        case_year(&conn, 1, Some(1858), Some("5701"), "Горелое");
+        case_year(&conn, 2, Some(1914), Some("5701"), "Горелое");
+        attach(&conn).unwrap();
+        let arch: i64 = conn.query_row("SELECT arch_id FROM mk_case WHERE id = 1", [], |r| r.get(0)).unwrap();
+        scan_entry(&conn, 1, "1858/IMG_1131.JPG");
+        scan_entry(&conn, 1, "1858/IMG_1162.JPG");
+        setting_set(&conn, "scan_dir_1858", "D:/Книги/Горелое/1858").unwrap();
+        setting_set(&conn, &format!("scan_dir_case_{arch}"), "D:/Книги/Горелое").unwrap();
+        setting_set(&conn, &format!("scan_last_case_{arch}_1"), "1858/IMG_1155.JPG").unwrap();
+        setting_set(&conn, &format!("scan_last_case_{arch}_2"), "1914/IMG_8085.JPG").unwrap();
+        let repairs = year_prefix_repairs(&conn).unwrap();
+        assert_eq!(repairs, vec![(arch, "D:/Книги/Горелое/1858".to_string(), DirMove::Strip("1858/".into()))]);
+        repair_year_prefixes(&conn, &repairs).unwrap();
+        assert_eq!(files_of(&conn), vec!["IMG_1131.JPG", "IMG_1162.JPG"]);
+        assert_eq!(setting_get(&conn, &format!("scan_dir_case_{arch}")).unwrap().as_deref(), Some("D:/Книги/Горелое/1858"));
+        assert_eq!(setting_get(&conn, &format!("scan_last_case_{arch}_1")).unwrap().as_deref(), Some("IMG_1155.JPG"));
+        assert_eq!(setting_get(&conn, &format!("scan_last_case_{arch}_2")).unwrap().as_deref(), Some(""));
+        assert!(year_prefix_repairs(&conn).unwrap().is_empty());
+        // Настоящая раскладка по папкам внутри дела (записи из двух папок) — не трогается.
+        let conn = base();
+        case_year(&conn, 1, Some(1880), Some("1555"), "Широково");
+        attach(&conn).unwrap();
+        scan_entry(&conn, 1, "Рождения/0001.jpg");
+        scan_entry(&conn, 1, "Смерти/0002.jpg");
+        setting_set(&conn, "scan_dir_case_1", "D:/Широково").unwrap();
+        setting_set(&conn, "scan_dir_1880", "D:/Широково/Рождения").unwrap();
+        assert!(year_prefix_repairs(&conn).unwrap().is_empty());
+    }
+
+    /// Смена папки дела на вложенную или на папку над прежней (п. 70).
+    #[test]
+    fn dir_move_and_names() {
+        assert_eq!(dir_move("D:/Книги/Горелое", "D:/Книги/Горелое/1858"), Some(DirMove::Strip("1858/".into())));
+        assert_eq!(dir_move("D:/Книги/Горелое/1858", "D:/Книги/Горелое"), Some(DirMove::Add("1858/".into())));
+        assert_eq!(dir_move("D:/Книги/Горелое/1858", "D:/Книги/Горелое/1859"), None);
+        assert_eq!(dir_move("D:/a", "D:/a"), None);
+        let strip = DirMove::Strip("1858/".into());
+        assert_eq!(moved_name(Some(&strip), "1858/IMG_1.JPG").as_deref(), Some("IMG_1.JPG"));
+        assert_eq!(moved_name(Some(&strip), "1914/IMG_1.JPG"), None);
+        assert_eq!(moved_name(Some(&DirMove::Add("1858/".into())), "IMG_1.JPG").as_deref(), Some("1858/IMG_1.JPG"));
+        assert_eq!(moved_name(None, "IMG_1.JPG").as_deref(), Some("IMG_1.JPG"));
     }
 }

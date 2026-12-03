@@ -327,6 +327,30 @@ pub fn open(dir: &Path, bundled: &Path, id: i64) -> Result<Opened, String> {
     })()
     .err()
     .map(|e| format!("Дела не переведены на архивные: {e}"));
+    // Починка перехода (п. 70, Олег 03.12.2026): дело получило общую папку
+    // всех книг, а записям дописан путь года — папка года возвращается делу.
+    // Есть что чинить — сначала копия прихода.
+    let fixed = (|| -> Result<(), String> {
+        // Названия дел — по нынешнему правилу (без разделов, п. 74): прежние
+        // пересчитались бы только при следующем сохранении.
+        crate::cases::refresh_titles(&conn)?;
+        let repairs = crate::cases::year_prefix_repairs(&conn)?;
+        if repairs.is_empty() {
+            return Ok(());
+        }
+        crate::db::backup_marked(&conn, &path, crate::db::SCANS_FIX_MARK).map_err(|e| e.to_string())?;
+        conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
+        match crate::cases::repair_year_prefixes(&conn, &repairs) {
+            Ok(()) => conn.execute_batch("COMMIT").map_err(|e| { let _ = conn.execute_batch("ROLLBACK"); e.to_string() }),
+            Err(e) => { let _ = conn.execute_batch("ROLLBACK"); Err(e) }
+        }
+    })()
+    .err()
+    .map(|e| format!("Папки сканов дел не починены: {e}"));
+    let arch = match (arch, fixed) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (a, b) => a.or(b),
+    };
     let mothers = match (mothers, arch) {
         (Some(a), Some(b)) => Some(format!("{a} {b}")),
         (a, b) => a.or(b),

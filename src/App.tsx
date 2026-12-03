@@ -178,8 +178,12 @@ export default function App() {
   // Вкладка для скана (задача 3): у «Рождений», «Браков» и «Смертей» —
   // свой лист; на «Деле», «ⓘ» и «Поиске» скан остаётся на прежней вкладке.
   const lastFormSection = useRef<number | null>(null);
-  const scanSection = screen === "births" ? 1 : screen === "marriages" ? 2 : screen === "deaths" ? 3 : lastFormSection.current;
-  lastFormSection.current = scanSection;
+  const formSection = screen === "births" ? 1 : screen === "marriages" ? 2 : screen === "deaths" ? 3 : lastFormSection.current;
+  lastFormSection.current = formSection;
+  // У вкладки «Дела» — свой лист (раздел 0) в папке дела, где работали
+  // последним: листание там не трогает лист формы, а без своего места
+  // показан титул (Олег 03.12.2026, Бэклог р. 3 п. 72).
+  const scanSection = screen === "case" ? 0 : formSection;
   // Год для скана — год формы этой вкладки, а не общий год окна (Роман
   // 24.11.2026, Бэклог р. 3 п. 16): смерти 1904 и рождения 1905 — у каждой
   // свои папка и лист; общий год давал обеим одну папку, выбор папки на одной
@@ -187,7 +191,7 @@ export default function App() {
   const [formYears, setFormYears] = useState<Partial<Record<1 | 2 | 3, number>>>({});
   const formYear = useCallback((section: 1 | 2 | 3, year: number) =>
     setFormYears((p) => (p[section] === year ? p : { ...p, [section]: year })), []);
-  const scanYear = (scanSection !== null ? formYears[scanSection as 1 | 2 | 3] : undefined) ?? null;
+  const scanYear = (formSection !== null ? formYears[formSection as 1 | 2 | 3] : undefined) ?? null;
 
   // --- Экран «Поиск» (Роман 03.10 и 09.10.2026) ---
   // Открывается кнопкой на «Деле» и Ctrl+F из любого места. Из блока персоны
@@ -355,7 +359,7 @@ export default function App() {
 
   return (
     <ScanProvider year={scanYear} section={scanSection}
-                  arch={scanSection !== null ? tabArch[scanSection as 1 | 2 | 3] ?? null : null}
+                  arch={formSection !== null ? tabArch[formSection as 1 | 2 | 3] ?? null : null}
                   ready={!!startup && !startup.error}>
     <ScanShell>
     <div className={screen === "search" ? "app wide" : "app"}>

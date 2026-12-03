@@ -1851,6 +1851,11 @@ pub fn delete_entry(conn: &Connection, entry_id: i64) -> Result<i64, String> {
     tx.execute(&statement("entry_delete_origin")?, rusqlite::named_params! { ":id": entry_id }).map_err(e)?;
     tx.execute(&statement("entry_delete_review")?, rusqlite::named_params! { ":id": entry_id }).map_err(e)?;
     drop_orphan_lookups(&tx, &forgotten)?;
+    // Опустевший год уходит из дела и из названия (Олег 03.12.2026, Бэклог
+    // р. 3 п. 75: удалил единственную запись 1861 года — название осталось
+    // «1860–1861»).
+    tx.execute(&statement("case_drop_if_empty")?, rusqlite::named_params! { ":id": case_id }).map_err(e)?;
+    crate::cases::refresh_titles(&tx)?;
     tx.commit().map_err(e)?;
     Ok(section)
 }
@@ -2294,7 +2299,7 @@ mod tests {
         let next = save_entry_window(&conn, &entry(None, 3, 1911, 1), Some(d6)).unwrap();
         assert_eq!((delo_of(next.id), archs(), years()), ("6".to_string(), 2, 3));
         assert_eq!(crate::cases::list(&conn).unwrap().iter().find(|r| r.case.id == d6).unwrap().shown,
-                   "Борисоглебское 1910–1911, смерти");
+                   "Борисоглебское 1910–1911");
         // Правка без «изменить» — дело прежнее; со сменой года — своё дело.
         let again = save_entry_window(&conn, &entry(Some(birth.id), 1, 1910, 1), None).unwrap();
         assert_eq!(again.case_id, birth.case_id);

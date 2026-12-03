@@ -1873,8 +1873,9 @@ def incident_20261103_tiff_i_pdf_i_dolg_e2e():
           and "fn object_stream_length_inside_itself_is_an_error()" in pdf and "fn huge_length_and_broken_kid()" in pdf)
     check("ответ протокола scan — всегда, и при панике; папка PDF — не в главном потоке (ревьюер)",
           "genmetric_core::caught(|| sheets.serve(&full))" in serve
-          # С 01.12.2026 — и выбор вложенной папки дела (scan_set_sub).
-          and main.count("#[tauri::command(async)]\nfn scan_") == 4)
+          # С 01.12.2026 — и выбор вложенной папки дела (scan_set_sub); с
+          # 03.12.2026 — и показ папки из окна дела (scan_preview_dir, п. 71).
+          and main.count("#[tauri::command(async)]\nfn scan_") == 5)
     check("место в картинках и в листах PDF помнится раздельно (проверяющий)",
           # С 24.11.2026 (задача 3) ключ — ещё и по разделу.
           # С 01.12.2026 (схема 15) ключ — дела («case_<номер>») или года.
@@ -2829,7 +2830,8 @@ def incident_20261124_skan_god_vkladki():
     app = strip_comments(read("src/App.tsx"))
     check("окно скана — на году формы видимой вкладки, а не на общем году окна",
           "<ScanProvider year={scanYear} section={scanSection}" in app
-          and "formYears[scanSection as 1 | 2 | 3]" in app
+          # С 03.12.2026 у «Дел» свой раздел скана (0, п. 72); год — формы.
+          and "formYears[formSection as 1 | 2 | 3]" in app
           and "<ScanProvider year={mkCase?.year" not in app)
     for form, n in (("BirthForm", 1), ("MarriageForm", 2), ("DeathForm", 3)):
         src = strip_comments(read(f"src/{form}.tsx"))
@@ -2862,7 +2864,7 @@ def incident_20261124_skan_zapisi_drugogo_goda():
           0 <= i and ('if (entryYear === null || (year === null && !otherCase)) return "другое дело";' + chr(10)
                       + '          visit(name, entryYear, away === "edit" ? "edit" : "link", otherCase ? entryArch : null);' + chr(10)
                       + '          return "ok";') in scan[i:i + 700]
-          and 'invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: arch ?? archRef.current })' in scan
+          and 'invoke<ScanFiles>("scan_state", { year: y, section: null, peek: true, arch: arch ?? archRef.current, open: name })' in scan
           and "arch={e.book_arch ?? null}" in read("src/SearchScreen.tsx"))
     check("место набора отложено и возвращается «к набору»; новая запись чужой лист не получает",
           "const base = visitBase.current;" in scan
@@ -3057,6 +3059,59 @@ def incident_20261202_veroispovedanie_ne_zapominaetsya():
     check("прежняя память заполняется при обновлении", "CREATE TEMP TABLE m_conf AS" in read("db/migrate.sql"))
 
 
+def incident_20261203_skany_posle_perehoda():
+    """Олег 02.12.2026 (ответы на 1.0.5, Бэклог р. 3 п. 70): «в 1858 году …
+    Скан почему-то от 1914 года и часть пути тоже присутствует»; «когда я
+    выбираю папку …\\1858, он ищет файл …\\1858\\1858\\img_XXXX.jpg». Переход на
+    дела учёл папку пустого дела года (1914 с номером дела 1858 года) — делу
+    досталась общая папка всех книг, записям дописан путь «1858/»; окно не
+    показывало лист из другой вложенной папки, мягкая проверка отвергала
+    настоящую папку года.
+
+    Защита: переход — только годы с записями (`arch_entry_years_of`); при
+    открытии прихода дело с одним путём года у всех записей получает папку
+    этого года, путь снимается (`year_prefix_repairs`, копия «-до-починки-
+    сканов-»); смена папки на вложенную или на папку над прежней пересчитывает
+    путь записей (`dir_move`); показ записи из другой вложенной папки
+    переключает папку (`inOtherSub`). Тесты крейта, копия прихода Олега
+    (`cases_real`).
+    """
+    cases = read("src-tauri/core/src/cases.rs")
+    main = read("src-tauri/src/main.rs")
+    check("переход — папки лет только у годов с записями",
+          'years_by(statement("arch_entry_years_of")?)?' in cases
+          and "AND EXISTS (SELECT 1 FROM entry e WHERE e.case_id = c.id)" in read("db/statements.sql"))
+    check("при открытии прихода — починка с копией",
+          "crate::cases::year_prefix_repairs(&conn)?" in read("src-tauri/core/src/parish.rs")
+          and "crate::db::SCANS_FIX_MARK" in read("src-tauri/core/src/parish.rs")
+          and "name.contains(SCANS_FIX_MARK)" in read("src-tauri/core/src/db.rs"))
+    check("смена папки на вложенную — путь записей пересчитан, проверка ищет по нему",
+          "genmetric_core::cases::moved_name(moved.as_ref(), f)" in main
+          and "genmetric_core::cases::apply_dir_move(&tx, a, m)?;" in main)
+    check("лист из другой вложенной папки дела показывается",
+          main.count("arch: Option<i64>, open: Option<String>) -> Result<ScanState, String>") == 1
+          and read("src/scan.tsx").count("inOtherSub(") >= 4)
+    check("поведение держат тесты крейта",
+          "fn adopt_ignores_empty_year_cases()" in cases and "fn repair_year_prefix_after_transition()" in cases
+          and "fn dir_move_and_names()" in cases)
+
+
+def incident_20261203_dela_posle_udaleniya():
+    """Олег 02.12.2026 (ответы на 1.0.5, п. 11; Бэклог р. 3 п. 75): «после
+    удаления единственной записи в 1861 году, название осталось 1860-1861 и в
+    делах указано, что в 1861 году рождений 1». Удаление записи не убирало
+    опустевший год и не пересчитывало название; список «Дела» не перечитывался.
+    """
+    rec = read("src-tauri/core/src/records.rs")
+    i = rec.find("pub fn delete_entry(")
+    body = rec[i:i + 2500]
+    check("удаление записи убирает опустевший год и пересчитывает название",
+          'statement("case_drop_if_empty")' in body and "crate::cases::refresh_titles(&tx)?;" in body)
+    for form in ("BirthForm", "MarriageForm", "DeathForm"):
+        check(f"{form}: после удаления список «Дела» перечитывается",
+              "onDeleted={() => { restoreAfterEdit(); refresh(); onSaved(mkCase.id); }} />" in read(f"src/{form}.tsx"))
+
+
 def incident_20261130_papka_ushla_k_chuzhomu_godu():
     """Олег 30.11.2026 (ответ на 1.0.4, переписка с Романом): «привязалась
     папка 1859ого к 1858 году. Не открываются в ней сканы»; «назад вернуть
@@ -3073,7 +3128,7 @@ def incident_20261130_papka_ushla_k_chuzhomu_godu():
     main = read("src-tauri/src/main.rs")
     check("ключ настроек скана — дело, а не год", 'Some(a) => format!("case_{a}"),' in main
           and "let slot = scan_slot(year, arch);" in main)
-    check("блок скана получает дело вкладки", "arch={scanSection !== null ? tabArch[scanSection as 1 | 2 | 3] ?? null : null}" in read("src/App.tsx")
+    check("блок скана получает дело вкладки", "arch={formSection !== null ? tabArch[formSection as 1 | 2 | 3] ?? null : null}" in read("src/App.tsx")
           and 'invoke<ScanFiles>("scan_state", { year, section, arch })' in read("src/scan.tsx"))
     check("кнопка папки на «Делах» называет дело", "<ScanCaseBlock caseTitle=" in read("src/App.tsx")
           and "дела «${caseTitle}»…" in read("src/scan.tsx"))
@@ -3392,6 +3447,8 @@ def incident_20261126_polosa_uezzhaet():
 
 ИНЦИДЕНТЫ = [
     incident_20261202_veroispovedanie_ne_zapominaetsya,
+    incident_20261203_skany_posle_perehoda,
+    incident_20261203_dela_posle_udaleniya,
     incident_20261130_papka_ushla_k_chuzhomu_godu,
     incident_20261130_delo_zavodilos_molcha,
     incident_20261130_flazhki_ochistki_obrezany,

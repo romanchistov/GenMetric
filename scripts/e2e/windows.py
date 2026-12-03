@@ -887,8 +887,23 @@ def run(driver, wait, archive):
     check("«→» — следующий разворот «лист 2.JPG», и он показан",
           wait_for(lambda: scan_attr("data-scan-loaded") == "лист 2.JPG", 20), str(scan_attr("data-scan-loaded")))
     # Щелчок в скане не уводит курсор из поля формы; Alt+PageDown листает из поля.
+    # С 03.12.2026 у «Дел» свой лист (п. 72): «Рождения» читают своё место —
+    # ждём, пока оно показано, иначе листание шло бы по листу «Дел», а
+    # пришедшее место его перебивало (сборка 03.12.2026, test/skan-dela).
+    order = ["лист 1.jpg", "лист 2.JPG", "лист 10.jpg", "обложка.png"]
     tab(driver, 'Рождения')
     time.sleep(0.5)
+    seen = []
+
+    def place_settled():
+        # Лист показан и не менялся около секунды (6 опросов по 0,2 с).
+        cur = (scan_attr("data-scan-file"), scan_attr("data-scan-loaded"))
+        seen.append(cur)
+        return cur[0] in order and cur[0] == cur[1] and seen[-6:] == [cur] * 6
+    settled = wait_for(place_settled, 20)
+    start = scan_attr("data-scan-file")
+    check("«Рождения» показали своё место в папке", settled and start in order[:-1], str(start))
+    after = order[min(order.index(start) + 1, len(order) - 1)] if start in order else "лист 2.JPG"
     child_field = field(driver, "Ребёнок")
     driver.execute_script("arguments[0].scrollIntoView({block: 'center'}); arguments[0].focus();", child_field)
     view = driver.find_element(By.CSS_SELECTOR, "[data-scan] .scanview")
@@ -899,10 +914,15 @@ def run(driver, wait, archive):
         "return !!f && f.querySelector('label').textContent.trim() === 'Ребёнок';"),
         str(driver.execute_script("const a = document.activeElement; return a ? a.tagName + '.' + a.className : null;")))
     ActionChains(driver).key_down(Keys.ALT).send_keys(Keys.PAGE_DOWN).key_up(Keys.ALT).perform()
-    check("Alt+PageDown из поля — следующий разворот «лист 10.jpg»",
-          wait_for(lambda: scan_attr("data-scan-file") == "лист 10.jpg", 5), str(scan_attr("data-scan-file")))
+    check(f"Alt+PageDown из поля — следующий разворот «{after}»",
+          wait_for(lambda: scan_attr("data-scan-file") == after, 5), str(scan_attr("data-scan-file")))
     # PNG из папки показывается настоящим окном (протокол asset отдаёт его тип).
-    ActionChains(driver).key_down(Keys.ALT).send_keys(Keys.PAGE_DOWN).key_up(Keys.ALT).perform()
+    for _ in range(3):
+        if scan_attr("data-scan-file") == "обложка.png":
+            break
+        was = scan_attr("data-scan-file")
+        ActionChains(driver).key_down(Keys.ALT).send_keys(Keys.PAGE_DOWN).key_up(Keys.ALT).perform()
+        wait_for(lambda: scan_attr("data-scan-file") != was, 5)
     check("PNG показан в окне",
           wait_for(lambda: scan_attr("data-scan-loaded") == "обложка.png", 20) and not scan_attr("data-scan-problem"),
           f"показан: {scan_attr('data-scan-loaded')!r}, беда: {scan_attr('data-scan-problem')!r}")

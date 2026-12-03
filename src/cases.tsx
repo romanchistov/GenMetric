@@ -23,6 +23,8 @@ export type ArchCase = {
   guberniya: string | null;
   title: string | null;
   title_manual: boolean;
+  /** Дело набрано (схема 17): на «Делах» — в свёрнутой группе «Готовые». */
+  done?: boolean;
 };
 
 export type YearCount = { year: number | null; births: number; marriages: number; deaths: number };

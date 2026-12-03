@@ -967,6 +967,12 @@ fn arch_delete(app: State<App>, id: i64) -> Result<bool, String> {
     with_conn_shared(&app, "Удаление дела", |conn| genmetric_core::cases::delete(conn, id))
 }
 
+/// «Набрано» / «Вернуть в работу» на «Делах» (Олег 02.12.2026).
+#[tauri::command]
+fn arch_set_done(app: State<App>, id: i64, done: bool) -> Result<bool, String> {
+    with_conn_shared(&app, "Отметка «дело набрано»", |conn| genmetric_core::cases::set_done(conn, id, done))
+}
+
 /// Дело вкладки по умолчанию (спека п. 13): дело последней записи раздела,
 /// нет — последнее созданное.
 #[tauri::command]
@@ -3499,6 +3505,7 @@ fn main() {
             arch_list,
             arch_save,
             arch_delete,
+            arch_set_done,
             arch_default,
             entry_arch,
             arch_pick_dir,

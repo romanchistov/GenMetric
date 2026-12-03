@@ -1,6 +1,6 @@
 // Проверка шага по номеру страницы (src/page.ts). Запуск:
 //     node --experimental-strip-types scripts/test_page.mjs
-import { knownPages, pageForSheet, stepPage, normalizePage, pageOverflow, turnPage, panStep, PAN_TAP, PAN_CRAWL, pdfPage, sheetLabel, viaRust, zoomFactor } from "../src/page.ts";
+import { knownPages, pageForSheet, stepPage, normalizePage, pageOverflow, turnPage, panStep, PAN_TAP, PAN_CRAWL, pdfPage, sheetLabel, viaRust, zoomFactor, fullPath } from "../src/page.ts";
 import { zoomStep } from "../src/keys.ts";
 
 let ok = 0, fail = 0;
@@ -99,6 +99,14 @@ check("свой набранный файл важнее сдвига", pageForS
 check("титул до набранных — страницу не трогать", pageForSheet(files, 0, known), "keep");
 check("ничего не набрано — шаг на шаг", pageForSheet(files, 3, new Map()), "step");
 check("разворот — шагом разворота", pageForSheet(["a", "b"], 1, new Map([["a", "96об-97"]])), "97об-98");
+
+// «Скопировать полный путь» (Олег 02.12.2026).
+check("полный путь — Windows", fullPath("D:\\Книги\\Горелое", "\\", "IMG_1.JPG"), "D:\\Книги\\Горелое\\IMG_1.JPG");
+check("вложенная папка — разделителем системы", fullPath("D:\\Горелое", "\\", "1858/IMG_1.JPG"), "D:\\Горелое\\1858\\IMG_1.JPG");
+check("лист PDF — сам файл", fullPath("/Users/n/Книги", "/", "дело.pdf#3"), "/Users/n/Книги/дело.pdf");
+check("«#» в имени PDF — файл целиком", fullPath("/k", "/", "Дело #3.PDF#2"), "/k/Дело #3.PDF");
+check("«#» в имени картинки — не страница", fullPath("/k", "/", "лист #2.jpg"), "/k/лист #2.jpg");
+check("папка с разделителем на конце", fullPath("D:\\", "\\", "лист.jpg"), "D:\\лист.jpg");
 
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);
 process.exit(fail ? 1 : 0);

@@ -252,9 +252,14 @@ SELECT c.id FROM mk_case c
 -- @case_drop_if_empty
 -- Дело, из которого ушла последняя запись (правка «изменить» реквизиты),
 -- — по номеру, не по году: у года бывает несколько дел (задача 16).
+-- Дело с записанным причтом остаётся: иначе причт уходил каскадом, и при
+-- новой записи года его вводили заново (ревьюер 03.12.2026, Бэклог р. 3
+-- п. 80, Роман 03.12). В названии и списке «Дела» год без записей не виден.
 DELETE FROM mk_case
  WHERE id = :id
    AND NOT EXISTS (SELECT 1 FROM entry e WHERE e.case_id = mk_case.id)
+   AND NOT EXISTS (SELECT 1 FROM clergy c WHERE c.case_id = mk_case.id
+                     AND (trim(coalesce(c.fio, '')) <> '' OR trim(coalesce(c.rank, '')) <> ''))
    AND (SELECT count(*) FROM mk_case) > 1;
 
 -- @case_spread_key
@@ -356,11 +361,16 @@ UPDATE mk_case
 UPDATE mk_case SET arch_id = :arch WHERE id = :id;
 
 -- @arch_by_id
-SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual
+SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, done
   FROM arch_case WHERE id = :id;
 
+-- @arch_set_done
+-- «Набрано» / «Вернуть в работу» (схема 17, Олег 02.12.2026): 1 — набрано,
+-- пусто — в работе.
+UPDATE arch_case SET done = :done, updated_at = datetime('now') WHERE id = :id;
+
 -- @arch_all
-SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual
+SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, done
   FROM arch_case ORDER BY id;
 
 -- @arch_counts

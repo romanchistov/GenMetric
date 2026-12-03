@@ -46,7 +46,7 @@ export type Case = {
 
 const EMPTY: ArchCase = {
   id: 0, archive: null, fond: null, opis: null, delo: null, church: null,
-  village: null, uyezd: null, guberniya: null, title: null, title_manual: false,
+  village: null, uyezd: null, guberniya: null, title: null, title_manual: false, done: false,
 };
 
 /** «Новое дело» — с реквизитами последнего заведённого дела прихода (Роман
@@ -105,6 +105,47 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
   // Запись сохранена — список дел (годы, число записей, название) перечитать.
   useEffect(() => { load(); }, [reload]);
 
+  /** «Набрано» / «Вернуть в работу» (Олег 02.12.2026). */
+  async function markDone(row: ArchRow, done: boolean) {
+    try {
+      await invoke<boolean>("arch_set_done", { id: row.case.id, done });
+      setOkText(done ? `Дело «${row.shown}» — в готовых.` : `Дело «${row.shown}» — снова в работе.`);
+      load();
+    } catch (e) {
+      report("Не удалось отметить дело", e);
+    }
+  }
+
+  /** Строка дела в списке: название, шифр и место, годы с числом записей. */
+  function caseRow(r: ArchRow) {
+    return (
+      <div key={r.case.id} className="archrow" data-arch={r.case.id} data-arch-done={r.case.done ? "" : undefined}>
+        <div className="archhead">
+          <b data-arch-title>{r.case.done ? "✓ " : ""}{r.shown}</b>
+          <span className="archbtns">
+            <button type="button" className="linkish" data-case-fix={r.case.id}
+                    onClick={() => { setOkText(""); setEditing({ ...r.case }); }}>Исправить</button>
+            {r.case.done ? (
+              <button type="button" className="linkish" data-case-undone={r.case.id} onClick={() => void markDone(r, false)}>Вернуть в работу</button>
+            ) : r.entries > 0 && (
+              <button type="button" className="linkish" data-case-mark-done={r.case.id} onClick={() => void markDone(r, true)}>Набрано</button>
+            )}
+            {r.entries === 0 && (
+              <button type="button" className="linkish" data-case-delete={r.case.id} onClick={() => void remove(r)}>Удалить</button>
+            )}
+          </span>
+        </div>
+        <div className="fieldhint">
+          {[cipher(r.case) || "шифр не заполнен", [r.case.church, r.case.village].filter((v) => (v ?? "").trim()).join(", ")]
+            .filter(Boolean).join(" · ")}
+        </div>
+        {r.years.filter((y) => y.births + y.marriages + y.deaths > 0).map((y) => (
+          <div key={y.year ?? "x"} className="archyear" data-arch-year={y.year ?? ""}>{yearLine(y)}</div>
+        ))}
+      </div>
+    );
+  }
+
   async function remove(row: ArchRow) {
     try {
       const done = await invoke<boolean>("arch_delete", { id: row.case.id });
@@ -153,29 +194,20 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
           Годы и разделы (рождения, браки, смерти) у дела любые — их ставит форма.
         </p>
       )}
+      {/* Готовые дела — свёрнутой группой ниже (Олег 02.12.2026: «В работе»
+          раскрыт, «Готовые» скрыт, можно раскрыть). Готовых нет — список как был. */}
+      {rows.some((r) => r.case.done) && <h3 className="archgroup" data-case-group="work">В работе</h3>}
       <div className="archlist" data-case-list>
-        {rows.map((r) => (
-          <div key={r.case.id} className="archrow" data-arch={r.case.id}>
-            <div className="archhead">
-              <b data-arch-title>{r.shown}</b>
-              <span className="archbtns">
-                <button type="button" className="linkish" data-case-fix={r.case.id}
-                        onClick={() => { setOkText(""); setEditing({ ...r.case }); }}>Исправить</button>
-                {r.entries === 0 && (
-                  <button type="button" className="linkish" data-case-delete={r.case.id} onClick={() => void remove(r)}>Удалить</button>
-                )}
-              </span>
-            </div>
-            <div className="fieldhint">
-              {[cipher(r.case) || "шифр не заполнен", [r.case.church, r.case.village].filter((v) => (v ?? "").trim()).join(", ")]
-                .filter(Boolean).join(" · ")}
-            </div>
-            {r.years.filter((y) => y.births + y.marriages + y.deaths > 0).map((y) => (
-              <div key={y.year ?? "x"} className="archyear" data-arch-year={y.year ?? ""}>{yearLine(y)}</div>
-            ))}
-          </div>
-        ))}
+        {rows.filter((r) => !r.case.done).map((r) => caseRow(r))}
       </div>
+      {rows.some((r) => r.case.done) && (
+        <details className="archdone" data-case-done-group>
+          <summary><h3 className="archgroup">Готовые ({rows.filter((r) => r.case.done).length})</h3></summary>
+          <div className="archlist" data-case-done-list>
+            {rows.filter((r) => r.case.done).map((r) => caseRow(r))}
+          </div>
+        </details>
+      )}
       <button type="button" className="primary" data-case-new onClick={() => { setOkText(""); setEditing(fromLast(rows)); }}>
         Новое дело
       </button>

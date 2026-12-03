@@ -213,6 +213,7 @@ CREATE TABLE arch_case (
   guberniya     TEXT,
   title         TEXT,          -- название; пересчитывает программа, пока title_manual = 0
   title_manual  INTEGER,       -- 1 — название поправлено руками
+  done          INTEGER,       -- 1 — дело набрано (схема 17), пусто — в работе
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at    TEXT
 );

@@ -36,7 +36,7 @@ REPO = DB_DIR.parent
 # каждую сборку, поэтому проверять надо переход с предыдущей, а не с самой
 # первой. Слепки схем лежат в db/fixtures.
 FROM_VERSION = 6
-TO_VERSION = 16
+TO_VERSION = 17
 
 ok_count = 0
 fail_count = 0
@@ -426,6 +426,8 @@ def main() -> int:
               one("SELECT group_concat(iof || '=' || coalesce(confession, '-'), ', ') FROM "
                   "(SELECT iof, confession FROM person_index ORDER BY iof)")
               == "Иван Петров=-, Пётр Сидоров=римско-католического")
+        check("отметка «дело набрано» у архивного дела (схема 17)",
+              "done" in [r[1] for r in db.execute("PRAGMA table_info(arch_case)")])
         check("«ИФ»: причт, сохранённый фамилией, — с отметкой",
               one("SELECT group_concat(name_surname) FROM clergy_index WHERE iof='Иоанн Скворцов'") == "1")
         check("дубли причта без звания слиты, частоты сложены",

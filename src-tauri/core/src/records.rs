@@ -2259,6 +2259,46 @@ mod tests {
         }
     }
 
+    /// Удаление последней записи года (Бэклог р. 3 пп. 75, 80): дело года
+    /// без причта уходит; с записанным причтом — остаётся вместе с причтом,
+    /// а в названии год без записей не виден (Роман 03.12.2026).
+    #[test]
+    fn delete_keeps_year_with_clergy() {
+        let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
+        if !seed.exists() {
+            crate::seed_missing("тест удаления с причтом пропущен");
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("genmetric-clergy-del-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::copy(&seed, &path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let d = crate::cases::save(&conn, &crate::cases::ArchCase {
+            archive: Some("ГАКО".into()), fond: Some("56".into()), opis: Some("6".into()), delo: Some("6".into()),
+            village: Some("Борисоглебское".into()), ..Default::default()
+        }, false).unwrap().id;
+        let entry = |year: i64| EntryInput {
+            id: None, case_id: 0, section: 3, page: None, no_male: Some(1), no_female: None,
+            event_day: Some(1), event_month: Some(2), event_year: Some(year),
+            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
+        };
+        let exists = |id: i64| -> bool { conn.query_row("SELECT count(*) FROM mk_case WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap() > 0 };
+        save_entry_window(&conn, &entry(1910), Some(d)).unwrap();
+        let with_clergy = save_entry_window(&conn, &entry(1911), Some(d)).unwrap();
+        conn.execute("INSERT INTO clergy (case_id, slot, fio, rank) VALUES (?1, 1, 'Петр Тестов', 'иерей')", [with_clergy.case_id]).unwrap();
+        delete_entry(&conn, with_clergy.id).unwrap();
+        assert!(exists(with_clergy.case_id), "дело года с причтом осталось");
+        let clergy: i64 = conn.query_row("SELECT count(*) FROM clergy WHERE case_id = ?1", [with_clergy.case_id], |r| r.get(0)).unwrap();
+        assert_eq!(clergy, 1, "причт на месте");
+        assert_eq!(crate::cases::list(&conn).unwrap().iter().find(|r| r.case.id == d).unwrap().shown, "Борисоглебское 1910",
+                   "год без записей в названии не виден");
+        let bare = save_entry_window(&conn, &entry(1912), Some(d)).unwrap();
+        delete_entry(&conn, bare.id).unwrap();
+        assert!(!exists(bare.case_id), "дело года без причта ушло");
+        std::mem::drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
     /// Архивные дела (схема 15, спека 2026-12-01-dela-arhivnye, Г): запись
     /// ложится в дело года выбранного дела; новое архивное дело само не
     /// заводится; правка без «изменить» — своё дело (и при смене года);

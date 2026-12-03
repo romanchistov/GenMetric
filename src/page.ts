@@ -170,3 +170,12 @@ export function sheetLabel(name: string): string {
 export function viaRust(name: string): boolean {
   return pdfPage(name) !== null || /\.tiff?$/i.test(name);
 }
+
+/** Полный путь к файлу листа на диске (Олег 02.12.2026: «скопировать полный
+ *  путь» — вставить в окно выбора файла другой программы). Лист PDF
+ *  («дело.pdf#3») — сам файл PDF; вложенная папка («1858/IMG.jpg») —
+ *  разделителем системы. */
+export function fullPath(dir: string, sep: string, name: string): string {
+  const file = (pdfPage(name)?.file ?? name).split("/").join(sep);
+  return dir.endsWith(sep) ? `${dir}${file}` : `${dir}${sep}${file}`;
+}

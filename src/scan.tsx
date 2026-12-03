@@ -4,7 +4,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { report, warn } from "./errors";
 import ErrorBar from "./ErrorBar";
 import { focusNextField } from "./focus";
-import { pageForSheet, panStep, pdfPage, sheetLabel, viaRust, zoomFactor } from "./page";
+import { fullPath, pageForSheet, panStep, pdfPage, sheetLabel, viaRust, zoomFactor } from "./page";
 import { listen, send, type ScanAct, type ScanSync, type ScanView } from "./scanlink";
 
 /**
@@ -42,6 +42,25 @@ export function sheetUrl(dir: string | null, sep: string, name: string): string 
   return viaRust(name) ? convertFileSrc(path, "scan") : convertFileSrc(path);
 }
 
+/** Текст — в буфер обмена. Сначала обычный способ окна; не вышло (старый
+ *  WebView, нет разрешения) — через скрытое поле и «копировать». */
+export async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch { /* ниже — запасной способ */ }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  const done = document.execCommand("copy");
+  area.remove();
+  if (!done) throw new Error("буфер обмена недоступен");
+}
+
 type Scan = {
   /** Скан показан: блоком рядом с формой или отдельным окном. */
   on: boolean;
@@ -74,6 +93,8 @@ type Scan = {
   file: string | null;
   /** Адрес открытого файла для окна. */
   url: (name: string) => string;
+  /** Полный путь к файлу листа (`fullPath`); папки нет — null. */
+  path: (name: string) => string | null;
   /** Листание человеком. */
   step: (by: 1 | -1) => void;
   /** Переход к развороту по порядковому номеру с нуля (Роман 12.10.2026:
@@ -419,17 +440,24 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     const asked = hook
       ? Promise.resolve(hook()).then((path) => (path ? invoke<ScanFiles>("scan_set_dir", { year, path, section, arch }) : null))
       : invoke<ScanFiles | null>("scan_pick_dir", { year, section, arch });
+    // Выбор отменил чтение места вкладки, а папку не сменили (отмена, отказ,
+    // ошибка) — место перечитать: иначе «Стр.» не шла бы за сканом до
+    // следующего чтения (ревьюер 03.12.2026, Бэклог р. 3 п. 83).
+    const wasLoading = loading.current;
+    const reread = () => { if (wasLoading && mine === loadSeq.current) setReloadDir((n) => n + 1); };
     asked
       .then(async (s) => {
         // Мягкая проверка (спека п. 22): в новой папке нашлась только часть
         // сканов записей дела — спросить; согласие — сменить всё равно.
         if (s?.confirm) {
-          if (!s.dir || !window.confirm(`${s.confirm}\n\nСменить папку дела всё равно?`)) return;
+          if (!s.dir || !window.confirm(`${s.confirm}\n\nСменить папку дела всё равно?`)) { reread(); return; }
           s = await invoke<ScanFiles>("scan_set_dir", { year, path: s.dir, section, arch, force: true });
         }
         if (s && mine === loadSeq.current) { loadedFor(year, section, arch); chosen(s); }
+        else if (!s) reread();
       })
       .catch((e) => {
+        reread();
         // Отказ мягкой проверки — не поломка, а объяснение: жёлтой полосой
         // (красная «Это не ваша ошибка» — e2e 01.12.2026).
         const text = String(e).replace(/^Error: /, "");
@@ -686,6 +714,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       on, setOn, detached, showIn, year, dir: state.dir, files: state.files, otherCount: state.other.length,
       missing: state.missing, index: at, file, away, visiting, visitLabel, preview,
       url: (name) => sheetUrl(state.dir, state.sep, name),
+      path: (name) => (state.dir ? fullPath(state.dir, state.sep, name) : null),
       step: (by) => {
         if (placeLoading()) return;
         // Листают после ссылки «скан» — значит, работают уже здесь: место
@@ -697,7 +726,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         go(to);
         // Страница формы идёт за сканом, только если скан и правда сменился
         // и показан разворот набора, а не чужой записи.
-        if (to !== at && !wasAway && !loading.current) {
+        if (to !== at && !wasAway && !placeLoading()) {
           turnListeners.current.forEach((fn) => fn(by, { from: at, to, files: state.files, typed: false }));
         }
       },
@@ -721,7 +750,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         go(to);
         // Номер набран руками — страница формы идёт за ним, как если бы до
         // кадра долистали стрелками (п. 29): по шагу на кадр.
-        if (typed && to !== at && !wasAway && !loading.current) {
+        if (typed && to !== at && !wasAway && !placeLoading()) {
           const by: 1 | -1 = to > at ? 1 : -1;
           turnListeners.current.forEach((fn) => fn(by, { from: at, to, files: state.files, typed: true }));
         }
@@ -1341,6 +1370,20 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
     window.addEventListener("mousedown", away, true);
     return () => { window.removeEventListener("keydown", esc, true); window.removeEventListener("mousedown", away, true); };
   }, [fileMenu]);
+  // «Скопировать полный путь» — синхронно в щелчке: на Mac буфер обмена
+  // доступен только из самого нажатия, ответа Rust ждать нельзя.
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+  function copyPath() {
+    setFileMenu(false);
+    const path = scan.file ? scan.path(scan.file) : null;
+    if (!path) return;
+    copyText(path).then(() => setCopied(true)).catch((e) => report("Путь к скану не скопирован", e));
+  }
   function fileAct(command: "scan_reveal" | "scan_open_external") {
     setFileMenu(false);
     if (!scan.dir || !scan.file) return;
@@ -1405,10 +1448,11 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
               {fileShown ? (
                 <button type="button" className="scanfile" data-scan-file-menu {...keep} aria-haspopup="menu" aria-expanded={fileMenu}
                         onClick={(e) => { setFileMenuLeft(e.currentTarget.offsetLeft); setFileMenu((v) => !v); }}
-                        title="Показать в папке или открыть во внешней программе">
+                        title="Показать в папке, открыть во внешней программе, скопировать путь">
                   {sheetLabel(scan.file ?? "")}
                 </button>
               ) : sheetLabel(scan.file ?? "")}
+              {copied && <span className="scancopied" data-scan-copied> · путь скопирован</span>}
             </>
           ) : "скан"}
         </span>
@@ -1416,6 +1460,7 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
           <div className="scanfilemenu" role="menu" data-scan-file-items style={{ left: fileMenuLeft }}>
             <button type="button" role="menuitem" data-scan-reveal {...keep} onClick={() => fileAct("scan_reveal")}>Показать в папке</button>
             <button type="button" role="menuitem" data-scan-open-external {...keep} onClick={() => fileAct("scan_open_external")}>Открыть во внешней программе</button>
+            <button type="button" role="menuitem" data-scan-copy-path {...keep} onClick={copyPath}>Скопировать полный путь</button>
           </div>
         )}
         {scan.kind && !scan.missing && (
@@ -1736,6 +1781,7 @@ export function ScanWindow() {
       year: sync.year, dir: sync.dir, files: sync.files, otherCount: 0, missing: sync.missing, index,
       file: count > 0 && !sync.missing ? sync.files[index] : null,
       url: (name) => sheetUrl(sync.dir, sync.sep, name),
+      path: (name) => (sync.dir ? fullPath(sync.dir, sync.sep, name) : null),
       kind: sync.kind, bad: sync.bad, setKind: (k) => act({ kind: "sheets", value: k }),
       step: (by) => act({ kind: "step", by }), goTo: (i, typed) => act({ kind: "goto", index: i, typed }),
       show: () => "ok", pickDir: () => act({ kind: "pick" }), askDir: () => undefined, current: () => null,

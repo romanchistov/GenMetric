@@ -26,7 +26,7 @@
 
     python3 db/build_seed.py src-tauri/resources/seed.sqlite   # собрать базу поставки
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 50, ошибок 0»
-    python3 db/test_upgrade.py                                  # → «Итог: успешно 99, ошибок 0»
+    python3 db/test_upgrade.py                                  # → «Итог: успешно 100, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 141, ошибок 0»
     python3 db/test_suggest.py                                  # → «Итого: 92 ок, 0 ошибок»
@@ -35,7 +35,7 @@
     python3 db/test_export.py                                   # → «Итог: успешно 166, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
     python3 db/test_parish.py                                   # → «Итог: успешно 50, ошибок 0» (приходы, общие справочники, объединение пунктов)
     node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 36, ошибок 0» (счёт по полу, цвет строк «Набрано», группы «Дел прихода»)
-    node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 69, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
+    node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 75, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
     node --experimental-strip-types scripts/test_month.mjs      # → «Итог: успешно 75, ошибок 0» (месяц сам: по дню обряда, первая цифра дня, смена года)
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 53, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 130 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 132 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -118,6 +118,11 @@ Familio (`import_familio.rs`: колонки по подписям, нескол
 (архив, фонд, опись, дело; `twin_by_cipher`, ищется только при смене
 шифра), объединение заполняет пустые церковь и село остающегося дела
 (`arch_fill_empty`); переход `attach` сверяет все реквизиты (`twin_of`).
+Схема 17: `arch_case.done` — «дело набрано» (`arch_set_done`), на «Делах» —
+свёрнутая группа «Готовые». Дело года с записанным причтом при удалении
+последней записи остаётся (`case_drop_if_empty`). Пути папок сравниваются
+без учёта регистра (`rel_slash`). Меню имени файла скана — и «Скопировать
+полный путь» (`fullPath` в `page.ts`, буфер — в самом щелчке).
 Описание ниже про «текущие реквизиты» и
 `scan_dir_<год>` — история до схемы 15.
 **Дело — год книги + реквизиты** (с 23.11.2026,

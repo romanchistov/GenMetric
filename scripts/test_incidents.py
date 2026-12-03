@@ -1170,10 +1170,10 @@ def incident_20261008_chistaya_postavka():
     check("«законная жена его» вне поля матери — по званию мужа",
           'hint.rank = Some(genmetric_core::records::wife_rank(rank.as_deref()).to_string());' in main_rs
           and "keepWifeRank" in read("src/BirthForm.tsx").split('title="Мать"', 1)[-1][:500])
-    check("версия схемы 16 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
+    check("версия схемы 17 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
           "12 — объединённые пункты, 13 — слияние приходов, 14 — «чей родственник», 15 — архивные дела, "
-          "16 — вероисповедание в памяти персон)",
-          "SCHEMA_VERSION = 16" in build and "SCHEMA_VERSION: i64 = 16" in read("src-tauri/core/src/db.rs"))
+          "16 — вероисповедание в памяти персон, 17 — «дело набрано»)",
+          "SCHEMA_VERSION = 17" in build and "SCHEMA_VERSION: i64 = 17" in read("src-tauri/core/src/db.rs"))
 
 
 def incident_20261009_otvet_na_sborku_08_10():
@@ -1546,10 +1546,10 @@ def incident_20261014_stranica_i_dovodka():
     # номеру скана … смену страницы делать не нужно» этим отменено.
     go_to = scan.split("goTo: (i, typed) => {", 1)[1].split("\n      },", 1)[0]
     check("страница за сканом: листание на один файл и номер, набранный руками, с разворота набора",
-          # С 24.11.2026 (задача 3) — и не пока место вкладки читается.
-          "if (to !== at && !wasAway && !loading.current) {" in scan
+          # С 24.11.2026 (задача 3) — и не пока место вкладки читается (с 03.12 — placeLoading, Бэклог р. 3 п. 83).
+          "if (to !== at && !wasAway && !placeLoading()) {" in scan
           and "turnListeners.current.forEach((fn) => fn(by, { from: at, to, files: state.files, typed: false }));" in scan
-          and "if (typed && to !== at && !wasAway && !loading.current) {" in go_to
+          and "if (typed && to !== at && !wasAway && !placeLoading()) {" in go_to
           and "if (busy || !file || !fn || frozen.current) return;" in scan
           and "root.current.offsetParent === null" in scan)
     forms = [read(f"src/{f}.tsx") for f in ("BirthForm", "MarriageForm", "DeathForm")]

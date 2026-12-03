@@ -29,6 +29,10 @@ pub struct ArchCase {
     /// Название поправлено руками — программа его не пересчитывает.
     #[serde(default)]
     pub title_manual: bool,
+    /// Дело набрано полностью — на «Делах» в свёрнутой группе «Готовые»
+    /// (схема 17, Олег 02.12.2026). Сохранение реквизитов его не меняет.
+    #[serde(default)]
+    pub done: bool,
 }
 
 /// Год дела в списке «Дела»: записей по разделам.
@@ -63,7 +67,15 @@ fn read(r: &rusqlite::Row) -> rusqlite::Result<ArchCase> {
         id: r.get(0)?, archive: r.get(1)?, fond: r.get(2)?, opis: r.get(3)?, delo: r.get(4)?,
         church: r.get(5)?, village: r.get(6)?, uyezd: r.get(7)?, guberniya: r.get(8)?,
         title: r.get(9)?, title_manual: r.get::<_, Option<i64>>(10)?.unwrap_or(0) != 0,
+        done: r.get::<_, Option<i64>>(11)?.unwrap_or(0) != 0,
     })
+}
+
+/// Отметить дело набранным или вернуть в работу. false — дела нет.
+pub fn set_done(conn: &Connection, id: i64, done: bool) -> Result<bool, String> {
+    let n = conn.execute(&statement("arch_set_done")?, rusqlite::named_params! { ":id": id, ":done": done.then_some(1i64) })
+        .map_err(|e| e.to_string())?;
+    Ok(n > 0)
 }
 
 /// Дело по номеру.
@@ -389,11 +401,18 @@ pub enum DirMove {
 
 /// Путь от папки `outer` до вложенной в неё `inner` через «/» с «/» на конце;
 /// не вложена (или та же) — None.
+/// Регистр букв не в счёт (Бэклог р. 3 п. 81): на Windows и Mac «D:\Горелое»
+/// и «d:\горелое858» — одна папка; путь возвращается в написании `inner`.
 fn rel_slash(outer: &str, inner: &str) -> Option<String> {
     use std::path::Path;
-    let rel = Path::new(inner.trim()).strip_prefix(Path::new(outer.trim())).ok()?;
-    let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
-    (!parts.is_empty()).then(|| format!("{}/", parts.join("/")))
+    let parts = |p: &str| -> Vec<String> {
+        Path::new(p.trim()).components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect()
+    };
+    let (o, i) = (parts(outer), parts(inner));
+    if o.is_empty() || i.len() <= o.len() || o.iter().zip(&i).any(|(a, b)| a.to_lowercase() != b.to_lowercase()) {
+        return None;
+    }
+    Some(format!("{}/", i[o.len()..].join("/")))
 }
 
 /// Отметка в настройках прихода: починка `year_prefix_repairs` уже прошла.
@@ -898,6 +917,25 @@ mod tests {
         assert!(save(&conn, &other, false).unwrap().twin.is_none(), "без архива и фонда — не двойник");
     }
 
+    /// «Дело набрано» (схема 17, Олег 02.12.2026): отметка ставится и
+    /// снимается, видна в списке; сохранение реквизитов её не трогает.
+    #[test]
+    fn done_mark() {
+        let conn = base();
+        let a = save(&conn, &ArchCase { village: Some("Горелое".into()), fond: Some("56".into()), delo: Some("1".into()), ..Default::default() }, false).unwrap().id;
+        assert!(!by_id(&conn, a).unwrap().unwrap().done, "новое дело — в работе");
+        assert!(set_done(&conn, a, true).unwrap());
+        assert!(list(&conn).unwrap()[0].case.done);
+        let mut c = by_id(&conn, a).unwrap().unwrap();
+        c.church = Some("Никольская".into());
+        c.done = false;
+        save(&conn, &c, false).unwrap();
+        assert!(by_id(&conn, a).unwrap().unwrap().done, "«Исправить» отметку не снимает");
+        assert!(set_done(&conn, a, false).unwrap());
+        assert!(!by_id(&conn, a).unwrap().unwrap().done);
+        assert!(!set_done(&conn, a + 99, true).unwrap(), "нет дела — false");
+    }
+
     /// Объединение по шифру не стирает церковь и село (ревьюер 03.12.2026):
     /// пустые у остающегося дела берутся из уходящего, заполненные остаются.
     /// Два дела с одним шифром (заведены до п. 76) правятся без вопроса, пока
@@ -1035,6 +1073,10 @@ mod tests {
         assert_eq!(dir_move("D:/Книги/Горелое/1858", "D:/Книги/Горелое"), Some(DirMove::Add("1858/".into())));
         assert_eq!(dir_move("D:/Книги/Горелое/1858", "D:/Книги/Горелое/1859"), None);
         assert_eq!(dir_move("D:/a", "D:/a"), None);
+        // Регистр букв не в счёт (п. 81); путь — в написании вложенной папки.
+        assert_eq!(dir_move("D:/Книги/Горелое", "d:/книги/горелое/1858"), Some(DirMove::Strip("1858/".into())));
+        assert_eq!(dir_move("d:/книги/горелое/Год 1858", "D:/Книги/Горелое"), Some(DirMove::Add("Год 1858/".into())));
+        assert_eq!(dir_move("D:/Книги/Горелое", "D:/Книги/Горелое2/1858"), None, "соседняя папка — не вложенная");
         let strip = DirMove::Strip("1858/".into());
         assert_eq!(moved_name(Some(&strip), "1858/IMG_1.JPG").as_deref(), Some("IMG_1.JPG"));
         assert_eq!(moved_name(Some(&strip), "1914/IMG_1.JPG"), None);

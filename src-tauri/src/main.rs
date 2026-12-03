@@ -453,9 +453,6 @@ fn suggest(
     gender: Option<String>,
     // Год формы — звания этих лет первыми (задача 12); у других перечней не нужен.
     year: Option<i64>,
-    // Документальное имя первым (спека 2026-12-03-dokumentalnye-imena) — только
-    // поле ИОФ: «Найти и заменить» ищет написанное в книге.
-    doc: Option<bool>,
 ) -> Result<Vec<Suggestion>, String> {
     // Звания в книгах — в старой орфографии («крестьянинъ»): каждое слово
     // без конечного «ъ», с «і», «ѣ», «ѳ» по-современному (техдолг 23.09.2026).
@@ -524,21 +521,6 @@ fn suggest(
         // Закрытый перечень — в своём порядке, не по частоте (п. 64).
         out = genmetric_core::records::closed_list_order(conn, &kind, out, |r| r.value.as_str())?;
         out.truncate(limit as usize);
-        if kind == "first_name" && doc.unwrap_or(false) {
-            let docs = genmetric_core::docnames::suggest(conn, &prefix, female_of(&gender))?;
-            if !docs.is_empty() {
-                // Документальные — первыми, с комментарием второй строкой; то же
-                // имя ниже не повторяется.
-                let mine: std::collections::HashSet<String> =
-                    docs.iter().map(|d| genmetric_core::text::normalize(&d.name)).collect();
-                out.retain(|r| !mine.contains(&genmetric_core::text::normalize(&r.value)));
-                let mut rows: Vec<Suggestion> = docs.into_iter()
-                    .map(|d| Suggestion { value: d.name, tier: 4, count: 0, area: Some(d.comment) }).collect();
-                rows.append(&mut out);
-                out = rows;
-                out.truncate(limit as usize);
-            }
-        }
         if kind == "place" {
             let find = statement("place_where")?;
             for row in &mut out {
@@ -556,7 +538,7 @@ fn suggest(
     })
 }
 
-/// Пол роли для документальных имён: «Ж» — женщина, «М» — мужчина, иначе неизвестен.
+/// Пол роли для документальных имён окна сверки: «Ж» — женщина, «М» — мужчина, иначе неизвестен.
 fn female_of(gender: &Option<String>) -> Option<bool> {
     match gender.as_deref() {
         Some("Ж") => Some(true),

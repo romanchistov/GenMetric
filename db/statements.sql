@@ -1366,10 +1366,11 @@ SELECT form, 3, 0 FROM name_alias
 
 -- @name_known
 -- Есть ли в словаре имя (или его вариант), начинающееся с набранного:
--- тогда документальное имя ищется буква в букву, без аканья «о» = «а»
--- (docnames, спека 2026-12-03-dokumentalnye-imena: «Иван» не должен через
--- простонародное «Ивон» давать «Иону»).
-SELECT EXISTS (SELECT 1 FROM name_form WHERE kind IN ('name','variant') AND form_norm LIKE :prefix ESCAPE '\');
+-- тогда окно сверки сравнивает формы базы без аканья «о» = «а» (docnames,
+-- спека 2026-12-03-dokumentalnye-imena: иначе «Иван» через «Ивон» дал бы
+-- «Иону»). С полом: мужчине женская «Фетинья» не мешает.
+SELECT EXISTS (SELECT 1 FROM name_form WHERE kind IN ('name','variant') AND form_norm LIKE :prefix ESCAPE '\'
+                 AND (:gender IS NULL OR gender = :gender));
 
 -- @suggest_patronymic
 -- Отчество мужчины и отчество женщины — разные формы одного имени. Пол берётся

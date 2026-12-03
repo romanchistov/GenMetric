@@ -325,9 +325,6 @@ export default function IofField({
             // Пол роли важнее пола, угаданного по имени: «Никита» словарь
             // знает и как мужское, и как основу женских вариантов.
             gender: askedGender,
-            // Документальное имя первым: «Фетис» → «Феоктист» (спека
-            // 2026-12-03-dokumentalnye-imena). Только здесь, в поле ИОФ.
-            doc: kind === "first_name",
           })
         : Promise.resolve([] as Item[]),
     ])
@@ -366,7 +363,7 @@ export default function IofField({
         // «Щербаков» из списка «так и остается в мужском роде»). Фильтр в
         // запросе прячет мужскую форму, только когда женская уже известна;
         // остальное склоняем здесь тем же правилом, что фамилию матери.
-        const sexedAll = kind === "surname" && askedGender === "Ж"
+        const sexed = kind === "surname" && askedGender === "Ж"
           ? foundWords.map((w) => ({ ...w, value: feminineSurname(w.value) }))
               .filter((w, i, all) => all.findIndex((x) => x.value === w.value) === i)
           : kind === "surname" && askedGender === "М"
@@ -401,12 +398,6 @@ export default function IofField({
         // (ревьюер 03.11.2026; грабля «подсказка шире набранного»).
         const typedNorm = currentWord.toLowerCase().replace(/ъ$/, "");
         const used = (w: Item) => w.tier < 4;
-        // Документальное имя (строка с комментарием, `area`) — выше всех, и
-        // выше набранного целиком: «Аким» → первой «Иаким» (Роман 03.12.2026).
-        // Остальные строки (sexed) упорядочиваются без них, как прежде: иначе
-        // набранное слово считалось бы «поднятым» и под ним вставала лишняя строка.
-        const docs = kind === "first_name" ? sexedAll.filter((w) => w.area) : [];
-        const sexed = docs.length ? sexedAll.filter((w) => !w.area) : sexedAll;
         const exactFound = sexed.findIndex((w) => w.value.toLowerCase().replace(/ъ$/, "") === typedNorm);
         const exactAt = exactFound >= 0 && (typedNorm.length > 3 || used(sexed[exactFound]) || !sexed.some(used)) ? exactFound : -1;
         // Не поднятое словарное слово в свёрнутом виде не показывается: «Ив»
@@ -414,8 +405,7 @@ export default function IofField({
         // должен… выдавать только одно релевантное имя» (06.11.2026, п. 128).
         // Вторая строка — только у поднятого набранного слова: под ним самое
         // частое из остальных («Александр» и «Александра»).
-        const raised = exactAt > 0 ? [sexed[exactAt], ...sexed.filter((_, i) => i !== exactAt)] : sexed;
-        const ordered = [...docs, ...raised];
+        const ordered = exactAt > 0 ? [sexed[exactAt], ...sexed.filter((_, i) => i !== exactAt)] : sexed;
         // Исключение для одной группы (Роман 11.11.2026, п. 134: «жёсткое
         // исключение», «глобальную логику… менять не нужно»): на «Ал»…«Алекс»
         // — сразу и Александр, и Алексей (пол неизвестен — и Александра), в
@@ -425,7 +415,7 @@ export default function IofField({
           ? ordered.filter((w) => alexPins.includes(w.value.toLowerCase().replace(/ъ$/, "")))
           : [];
         const shownWords = early && foundPersons.length > 0
-          ? (alex.length > 1 ? alex : ordered.slice(0, docs.length + (exactAt > 0 ? 2 : 1)))
+          ? (alex.length > 1 ? alex : ordered.slice(0, exactAt > 0 ? 2 : 1))
           : ordered;
         setWords(shownWords);
         const namesFirst = early && shownWords.length > 0;
@@ -803,11 +793,7 @@ export default function IofField({
                   pickWord(w);
                 }}
               >
-                <span className="val">
-                  {w.value}
-                  {/* «Фетис — простонародная форма» под документальным именем. */}
-                  {w.area && <span className="sub docnote" data-doc-note>{w.area}</span>}
-                </span>
+                <span className="val">{w.value}</span>
                 <span className={`tier t${w.tier}`}>{KIND_TITLE}</span>
               </li>
             ));

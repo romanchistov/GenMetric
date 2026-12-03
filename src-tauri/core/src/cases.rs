@@ -184,6 +184,15 @@ pub fn twin_of(conn: &Connection, c: &ArchCase, skip: i64) -> Result<Option<i64>
         .optional().map_err(|e| e.to_string())
 }
 
+/// Двойник в окне дела (п. 76, Роман 03.12.2026): другое дело с тем же
+/// шифром — архив, фонд, опись, номер дела (не пуст); церковь и село не в
+/// счёт. Переход с дел года по-прежнему сверяет все реквизиты (`twin_of`).
+pub fn twin_by_cipher(conn: &Connection, c: &ArchCase, skip: i64) -> Result<Option<i64>, String> {
+    conn.query_row(&statement("arch_find_cipher")?, rusqlite::named_params! {
+        ":archive": t(&c.archive), ":fond": t(&c.fond), ":opis": t(&c.opis), ":delo": t(&c.delo), ":skip": skip,
+    }, |r| r.get(0)).optional().map_err(|e| e.to_string())
+}
+
 fn insert(conn: &Connection, c: &ArchCase) -> Result<i64, String> {
     let manual = nz(&c.title).is_some() && c.title_manual;
     conn.execute(&statement("arch_insert")?, rusqlite::named_params! {
@@ -518,7 +527,7 @@ pub struct Saved {
 /// Копию прихода перед объединением делает вызывающий. Без своей транзакции.
 pub fn save(conn: &Connection, c: &ArchCase, merge: bool) -> Result<Saved, String> {
     let e = |e: rusqlite::Error| e.to_string();
-    if let Some(twin) = twin_of(conn, c, c.id)? {
+    if let Some(twin) = twin_by_cipher(conn, c, c.id)? {
         if !merge || c.id == 0 {
             let title = list(conn)?.into_iter().find(|r| r.case.id == twin).map(|r| r.shown);
             return Ok(Saved { id: c.id, twin: Some(twin), twin_title: title, ..Default::default() });
@@ -857,6 +866,24 @@ mod tests {
         assert!(a.twin.is_none() && b.twin.is_none() && a.id != b.id);
         let rows = list(&conn).unwrap();
         assert!(rows[0].shown.ends_with(&format!("(д. {})", a.id)), "{rows:?}");
+    }
+
+    /// Двойник — по шифру (п. 76, Олег и Роман 03.12.2026): тот же архив,
+    /// фонд, опись и дело при пустых церкви и селе — «такое дело уже есть».
+    #[test]
+    fn twin_by_cipher_only() {
+        let conn = base();
+        let full = ArchCase { archive: Some("ГА КО".into()), fond: Some("130".into()), opis: Some("8".into()), delo: Some("5701".into()),
+                              church: Some("Никольская".into()), village: Some("Горелое".into()), ..Default::default() };
+        let a = save(&conn, &full, false).unwrap().id;
+        let bare = ArchCase { church: None, village: None, ..full.clone() };
+        assert_eq!(save(&conn, &bare, false).unwrap().twin, Some(a), "пустые церковь и село — тот же шифр");
+        let other = ArchCase { village: Some("Жары".into()), ..full.clone() };
+        assert_eq!(save(&conn, &other, false).unwrap().twin, Some(a), "другое село — тот же шифр");
+        let next = ArchCase { delo: Some("5702".into()), ..full.clone() };
+        assert!(save(&conn, &next, false).unwrap().twin.is_none(), "другой номер — новое дело");
+        let opis = ArchCase { opis: Some("9".into()), ..full };
+        assert!(save(&conn, &opis, false).unwrap().twin.is_none(), "другая опись — новое дело");
     }
 
     fn scan_entry(conn: &Connection, case_id: i64, file: &str) {

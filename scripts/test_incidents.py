@@ -3120,6 +3120,36 @@ def incident_20261203_dela_posle_udaleniya():
               "onDeleted={() => { restoreAfterEdit(); refresh(); onSaved(mkCase.id); }} />" in read(f"src/{form}.tsx"))
 
 
+def incident_20261203_dvoynik_po_shifru():
+    """Олег 02.12.2026 (ответы на 1.0.5, п. 13; Бэклог р. 3 п. 76): «Такое
+    дело уже есть» не сработало — у нового дела тот же архив и шифр, но пустые
+    церковь и село. Проверка двойника сравнивала все реквизиты.
+
+    Защита (Роман 03.12.2026): в окне дела двойник — совпадение архива,
+    фонда, описи и номера дела (`arch_find_cipher`); церковь и село не в счёт.
+    """
+    cases = read("src-tauri/core/src/cases.rs")
+    sql = read("db/statements.sql")
+    i = sql.find("-- @arch_find_cipher")
+    block = sql[i:sql.find("-- @", i + 5)]
+    check("двойник в окне дела — по шифру, без церкви и села",
+          "if let Some(twin) = twin_by_cipher(conn, c, c.id)? {" in cases
+          and "a.delo" in block and "church" not in block.split("SELECT", 1)[1] and "village" not in block.split("SELECT", 1)[1])
+    check("поведение держит тест крейта", "fn twin_by_cipher_only()" in cases)
+
+
+def incident_20261203_knopka_papki_uzkaya():
+    """Нинель 03.12.2026 (ответы на 1.0.5, снимок; Бэклог р. 3 п. 78): на узкой
+    панели надпись «Сменить папку сканов дела «…»» вылезает за кнопку —
+    у кнопок запрещён перенос строки.
+
+    Защита: у кнопки папки сканов в блоке скана перенос разрешён.
+    """
+    check("кнопка папки сканов переносит длинное название дела",
+          ".scanblock button.toggle[data-scan-pick] { white-space: normal; overflow-wrap: anywhere; }" in read("src/styles.css")
+          and '<button type="button" className="toggle" data-scan-pick onClick={scan.pickDir}>' in read("src/scan.tsx"))
+
+
 def incident_20261130_papka_ushla_k_chuzhomu_godu():
     """Олег 30.11.2026 (ответ на 1.0.4, переписка с Романом): «привязалась
     папка 1859ого к 1858 году. Не открываются в ней сканы»; «назад вернуть
@@ -3457,6 +3487,8 @@ def incident_20261126_polosa_uezzhaet():
     incident_20261202_veroispovedanie_ne_zapominaetsya,
     incident_20261203_skany_posle_perehoda,
     incident_20261203_dela_posle_udaleniya,
+    incident_20261203_dvoynik_po_shifru,
+    incident_20261203_knopka_papki_uzkaya,
     incident_20261130_papka_ushla_k_chuzhomu_godu,
     incident_20261130_delo_zavodilos_molcha,
     incident_20261130_flazhki_ochistki_obrezany,

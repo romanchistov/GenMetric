@@ -194,6 +194,10 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   /** Место вкладки ещё читается: листание в это время страницу формы не
    *  двигает (лист — ещё прежней вкладки). */
   const loading = useRef(false);
+  /** Чтение места какой вкладки идёт (`loadSeq`): более позднее чтение
+   *  (выбор папки, вида листов) его отменило — уже не ждём, даже если оно
+   *  кончилось ошибкой и `loading` не сброшен. */
+  const loadingSeq = useRef(0);
   /** Запоминание, которое ждёт своих 0,6 с: смена вкладки делает его сразу. */
   const pendingRemember = useRef<{ year: number | null; section: number | null; file: string; arch: number | null } | null>(null);
   /** Задача 10: показан скан записи другого года — место набора (папка и лист
@@ -277,6 +281,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         .catch((e) => report("Открытый скан не запомнен", e));
     }
     loading.current = true;
+    loadingSeq.current = mine;
     invoke<ScanFiles>("scan_state", { year, section, arch })
       .then((s) => {
         if (mine !== loadSeq.current) return;
@@ -652,6 +657,10 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
 
   const scan = useMemo<Scan>(() => {
     const go = (i: number) => setIndex(Math.min(Math.max(0, count - 1), Math.max(0, i)));
+    // Пока читается место новой вкладки, на экране ещё лист прежней: листать
+    // его незачем — пришедшее место перебило бы листание, а лист запомнился бы
+    // под прежнюю вкладку (сборка 03.12.2026, Бэклог р. 3 п. 82).
+    const placeLoading = () => loading.current && loadingSeq.current === loadSeq.current;
     /** Поменять местами виды листов: показать другой. */
     const flip = () => setState((s) => ({ ...s, files: s.other, other: s.files,
                                           kind: s.kind === "pdf" ? "images" : "pdf" }));
@@ -678,6 +687,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       missing: state.missing, index: at, file, away, visiting, visitLabel, preview,
       url: (name) => sheetUrl(state.dir, state.sep, name),
       step: (by) => {
+        if (placeLoading()) return;
         // Листают после ссылки «скан» — значит, работают уже здесь: место
         // набора теперь тут. При правке записи место набора ждёт её конца.
         const wasAway = away !== null;
@@ -702,6 +712,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
           .catch((e) => report("Как вести скан при перелистывании — изменено, но не сохранено", e));
       },
       goTo: (i, typed) => {
+        if (placeLoading()) return;
         const wasAway = away !== null;
         if (away === "link" && !visitBase.current) settle();
         // Номер из окна скана посчитан по его списку — обрезаем по своему

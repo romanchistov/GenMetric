@@ -987,6 +987,9 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
   border-top: 1px solid var(--line);
 }
 .findblock .toggle { margin-bottom: 0.3em; }
+/* Длинное название дела на кнопке папки сканов — переносится внутри кнопки,
+   а не вылезает за неё на узкой панели (Нинель 03.12.2026, Бэклог р. 3 п. 78). */
+.scanblock button.toggle[data-scan-pick] { white-space: normal; overflow-wrap: anywhere; }
 
 .searchhead { display: flex; align-items: baseline; gap: 0.8em; }
 .searchhead h2 { margin: 0; flex: 1; }

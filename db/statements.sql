@@ -303,6 +303,16 @@ SELECT a.id FROM arch_case a
    AND coalesce(trim(a.uyezd), '') = :uyezd AND coalesce(trim(a.guberniya), '') = :guberniya
  ORDER BY a.id LIMIT 1;
 
+-- @arch_find_cipher
+-- Двойник дела в окне «Новое дело» / «Исправить»: тот же шифр — архив,
+-- фонд, опись и номер дела; церковь и село не сравниваются (Олег и Роман
+-- 03.12.2026, Бэклог р. 3 п. 76). Номер дела пуст — двойника нет.
+SELECT a.id FROM arch_case a
+ WHERE :delo <> '' AND a.id <> :skip
+   AND coalesce(trim(a.archive), '') = :archive AND coalesce(trim(a.fond), '') = :fond AND coalesce(trim(a.opis), '') = :opis
+   AND coalesce(trim(a.delo), '') = :delo
+ ORDER BY a.id LIMIT 1;
+
 -- @arch_insert
 INSERT INTO arch_case (archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, updated_at)
 VALUES (:archive, :fond, :opis, :delo, :church, :village, :uyezd, :guberniya, :title, :title_manual, datetime('now'));

@@ -49,6 +49,16 @@ const EMPTY: ArchCase = {
   village: null, uyezd: null, guberniya: null, title: null, title_manual: false,
 };
 
+/** «Новое дело» — с реквизитами последнего заведённого дела прихода (Роман
+ *  03.12.2026): обычно меняется только номер дела. Папка сканов и название —
+ *  свои у каждого дела, не переносятся. */
+function fromLast(rows: ArchRow[]): ArchCase {
+  const last = rows.reduce<ArchCase | null>((m, r) => (!m || r.case.id > m.id ? r.case : m), null);
+  if (!last) return { ...EMPTY };
+  const { archive, fond, opis, delo, church, village, uyezd, guberniya } = last;
+  return { ...EMPTY, archive, fond, opis, delo, church, village, uyezd, guberniya };
+}
+
 /** «1858 — рождений 112, браков 20, смертей 85». */
 function yearLine(y: ArchRow["years"][number]): string {
   const parts = [[y.births, "рождений"], [y.marriages, "браков"], [y.deaths, "смертей"]]
@@ -166,7 +176,7 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
           </div>
         ))}
       </div>
-      <button type="button" className="primary" data-case-new onClick={() => { setOkText(""); setEditing({ ...EMPTY }); }}>
+      <button type="button" className="primary" data-case-new onClick={() => { setOkText(""); setEditing(fromLast(rows)); }}>
         Новое дело
       </button>
       {okText && <p className="hint" data-case-ok>{okText}</p>}
@@ -261,10 +271,14 @@ function CaseDialog({ initial, onClose, onDone }: {
       focusNextField(e.currentTarget, -1);
     }
   }
+  // Новое дело с реквизитами прошлого — курсор в номере дела, номер выделен:
+  // набирается новый поверх (Роман 03.12.2026).
+  const fresh = created && !!(initial.delo ?? "").trim();
   const text = (label: string, k: "fond" | "opis" | "delo") => (
     <div className="field">
       <label>{label}</label>
-      <input data-field data-case-field={k} value={c[k] ?? ""} onChange={(e) => set(k)(e.target.value)}
+      <input data-field data-case-field={k} data-autofocus={fresh && k === "delo" ? "" : undefined}
+             value={c[k] ?? ""} onChange={(e) => set(k)(e.target.value)}
              onKeyDown={plainKeys} autoComplete="off" spellCheck={false} />
     </div>
   );

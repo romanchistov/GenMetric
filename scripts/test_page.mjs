@@ -75,6 +75,11 @@ check("Alt+минус цифровой клавиатуры — мельче", k
 check("Alt+«=» и Alt+«-» основного ряда — так же", [k("Equal"), k("Minus")].join(), "1,-1");
 check("на Mac ⌥+«-» и ⌥+«=» — тире и «≠» полю, не масштаб", [zoomStep({ code: "Minus", altKey: true, ctrlKey: false, metaKey: false }, true),
   zoomStep({ code: "Equal", altKey: true, ctrlKey: false, metaKey: false }, true), zoomStep({ code: "NumpadAdd", altKey: true, ctrlKey: false, metaKey: false }, true)].join(), "0,0,1");
+// п. 77 (Нинель 03.12.2026): на Mac без цифровой клавиатуры — ⌘+«=» / ⌘+«−».
+const cmd = (code, alt = false) => zoomStep({ code, altKey: alt, ctrlKey: false, metaKey: true }, true);
+check("на Mac ⌘+«=» — крупнее, ⌘+«−» — мельче", [cmd("Equal"), cmd("Minus")].join(), "1,-1");
+check("⌘ с другой клавишей и ⌘+⌥ — не масштаб", [cmd("KeyS"), cmd("Equal", true)].join(), "0,0");
+check("на Windows Ctrl/Win+«=» — не масштаб", zoomStep({ code: "Equal", altKey: false, ctrlKey: false, metaKey: true }, false), 0);
 check("без Alt и с Ctrl — не масштаб", [k("NumpadAdd", false), k("NumpadAdd", true, true)].join(), "0,0");
 check("крупнее и мельче — взаимно обратны", Math.abs(zoomFactor(1, false) * zoomFactor(-1, false) - 1) < 1e-9, true);
 check("удержание — шаг мельче нажатия", zoomFactor(1, true) < zoomFactor(1, false) && zoomFactor(1, true) > 1, true);

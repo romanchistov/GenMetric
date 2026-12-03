@@ -404,7 +404,12 @@ mod tests {
                  INSERT INTO lookup_seed_removed (kind, value_norm)
                  SELECT kind, value_norm FROM lookup WHERE kind = 'rank_m' AND origin = 'seed' ORDER BY id LIMIT 1;
                  DELETE FROM lookup WHERE kind = 'rank_m' AND origin = 'seed'
-                    AND value_norm IN (SELECT value_norm FROM lookup_seed_removed);",
+                    AND value_norm IN (SELECT value_norm FROM lookup_seed_removed);
+                 -- Схема 16 (ревьюер 03.12.2026): у архивного дела ещё нет
+                 -- отметки «дело набрано» — колонку добавит add_missing_columns.
+                 INSERT INTO arch_case (id, delo, village) VALUES (1, '5', 'Никольское');
+                 ALTER TABLE arch_case DROP COLUMN done;
+                 DELETE FROM schema_version WHERE version > 16;",
             ).unwrap();
         }
         let conn = open_database(&seed, &path).expect("обновление прошло");
@@ -427,6 +432,8 @@ mod tests {
         let stamp: String = conn.query_row("SELECT value FROM setting WHERE key = 'seed_stamp'", [], |r| r.get(0)).unwrap();
         assert_ne!(stamp, "прежняя", "отпечаток поставки обновлён");
         assert_eq!(num("SELECT max(version) FROM schema_version"), SCHEMA_VERSION);
+        assert_eq!(num("SELECT count(*) FROM pragma_table_info('arch_case') WHERE name = 'done'"), 1, "колонка «дело набрано» доехала");
+        assert_eq!(num("SELECT count(*) FROM arch_case WHERE id = 1 AND done IS NULL"), 1, "дело — в работе");
         drop(conn);
         // Копия «до-обновления» сделана.
         let copies = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok())

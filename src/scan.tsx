@@ -1622,8 +1622,7 @@ export function ScanShell({ children }: { children: React.ReactNode }) {
         stepRef.current(sheet);
         return;
       }
-      if (!e.altKey || e.ctrlKey || e.metaKey) return;
-      // Alt+плюс / Alt+минус — крупнее и мельче (п. 50).
+      // Alt+плюс / Alt+минус — крупнее и мельче (п. 50); на Mac ⌘+«=» / ⌘+«−» (п. 77).
       const zoom = zoomStep(e);
       if (zoom !== 0) {
         e.preventDefault();
@@ -1633,6 +1632,7 @@ export function ScanShell({ children }: { children: React.ReactNode }) {
         else zoomView(factor, e.repeat);
         return;
       }
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
       // Alt+стрелки двигают увеличенный лист (Роман 12.10.2026: «не снимать
       // руки с клавиатуры при чтении документа»). Стрелка — куда идёт
       // взгляд: Alt+↓ показывает то, что ниже. Числовое поле при видимом
@@ -1744,13 +1744,13 @@ export function ScanWindow() {
         act({ kind: "step", by: sheet });
         return;
       }
+      const zoom = zoomStep(e);
+      if (zoom !== 0 && live.viewer) {
+        e.preventDefault();
+        zoomView(zoomFactor(zoom, e.repeat), e.repeat);
+        return;
+      }
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        const zoom = zoomStep(e);
-        if (zoom !== 0 && live.viewer) {
-          e.preventDefault();
-          zoomView(zoomFactor(zoom, e.repeat), e.repeat);
-          return;
-        }
         const pan = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key];
         if (pan && live.viewer) {
           e.preventDefault();

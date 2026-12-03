@@ -1191,11 +1191,12 @@ def pdf_tiff_scans(driver, root, scan_attr):
           wait_until(lambda: scan_attr("data-scan-loaded") == "дело 1897.pdf#3" and not scan_attr("data-scan-problem"), 20),
           f"показан: {scan_attr('data-scan-loaded')!r}, беда: {scan_attr('data-scan-problem')!r}")
     def state():
-        # Дело на экране — 1897 года (шаг 5е открывал «дело 1897»).
+        # Дело на экране — 1897 года (шаг 5е открывал «дело 1897»). Листали на
+        # «Делах» — их место своё (раздел 0, п. 72, 03.12.2026).
         try:
             return driver.execute_async_script(
                 "const done = arguments[arguments.length - 1];"
-                "window.__TAURI_INTERNALS__.invoke('arch_list', {}).then((l) => window.__TAURI_INTERNALS__.invoke('scan_state', {year: 1897, arch: l[0].case.id})).then("
+                "window.__TAURI_INTERNALS__.invoke('arch_list', {}).then((l) => window.__TAURI_INTERNALS__.invoke('scan_state', {year: 1897, section: 0, arch: l[0].case.id})).then("
                 "  (s) => done({kind: s.kind, files: s.files, bad: Object.keys(s.bad), open: s.open}), (e) => done({error: String(e)}));")
         except TimeoutException as e:
             return {"error": str(e).splitlines()[0]}

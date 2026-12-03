@@ -104,7 +104,21 @@ pub fn resolve(conn: &rusqlite::Connection, word: &str, female: Option<bool>) ->
         return Ok(Vec::new());
     }
     let known = known_in(conn, &t, female)?;
-    Ok(for_word(word, female, |_| known))
+    let mut out = Vec::new();
+    for d in for_word(word, female, |_| known) {
+        if headword(conn, &normalize_name(&d.name), d.female)? {
+            out.push(d);
+        }
+    }
+    Ok(out)
+}
+
+/// Есть ли документальное имя в словаре заголовочным (блок `name_headword`):
+/// иначе выбор открыл бы окно сверки снова — уже на «Наассон».
+fn headword(conn: &rusqlite::Connection, norm: &str, female: bool) -> Result<bool, String> {
+    conn.query_row(&statement("name_headword")?,
+                   rusqlite::named_params! { ":norm": norm, ":gender": if female { "Ж" } else { "М" } }, |r| r.get(0))
+        .map_err(|e| e.to_string())
 }
 
 /// Одно документальное имя — одной строкой, не больше `most`.
@@ -163,6 +177,7 @@ mod tests {
         assert_eq!(first("Сафон", false).as_deref(), Some("Софоний"), "в словаре нет «сафон…» — по аканью");
         assert_eq!(first("Иван", false), None, "словарь знает «Иван» — «о» и «а» различаются");
         assert_eq!(first("Аким", false).as_deref(), Some("Иаким"));
+        assert_eq!(first("Насон", false), None, "«Наассона» в словаре нет — не предлагаем (ревьюер 03.12)");
         for (t, f) in [("Федор", false), ("Лука", false), ("Лев", false), ("Иван", false), ("Мария", true)] {
             assert_eq!(first(t, f), None, "«{t}» — книжное имя, без документальной строки");
         }

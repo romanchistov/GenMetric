@@ -1372,6 +1372,13 @@ SELECT form, 3, 0 FROM name_alias
 SELECT EXISTS (SELECT 1 FROM name_form WHERE kind IN ('name','variant') AND form_norm LIKE :prefix ESCAPE '\'
                  AND (:gender IS NULL OR gender = :gender));
 
+-- @name_headword
+-- Документальное имя окна сверки должно быть заголовочным именем словаря
+-- (ревьюер 03.12.2026: «Насон → Наассон», а «Наассона» в словаре нет — цель
+-- соответствия обязана быть словарным именем, Роман 24.09.2026).
+SELECT EXISTS (SELECT 1 FROM name_form WHERE kind = 'name' AND form_norm = :norm
+                 AND (:gender IS NULL OR gender = :gender));
+
 -- @suggest_patronymic
 -- Отчество мужчины и отчество женщины — разные формы одного имени. Пол берётся
 -- из роли персоны: отец всегда мужчина, мать всегда женщина. Если пол

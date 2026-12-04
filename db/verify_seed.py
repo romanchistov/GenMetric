@@ -226,6 +226,17 @@ def main() -> int:
           f"{row['patr_m']} / {row['patr_f']} / старое: {row['patr_old_m']}")
     check("варианты написания сохранены",
           one("SELECT count(*) FROM name_dict WHERE variant IS NOT NULL") > 400)
+    # Бэклог р. 3 п. 84 (ревьюер 04.12.2026): «Кдиентова» вставала первой
+    # строкой окна отчества; «Аэ́Тиевич», «Гостомы́Слович» — ударение и
+    # заглавная внутри слова. Отчество (варианты — через запятую) — без
+    # ударений, с одной заглавной в начале.
+    patr = [w.strip() for col in ("patr_old_m", "patr_old_f", "patr_m", "patr_f")
+            for r in db.execute(f"SELECT {col} FROM name_dict WHERE {col} IS NOT NULL")
+            for w in r[0].split(",")]
+    odd = [p for p in patr if "́" in p or any(c.isupper() for c in p[1:])]
+    check("отчества словаря без ударений и заглавных внутри слова", not odd, ", ".join(odd[:5]))
+    check("старое женское отчество от «Климент» — «Климентова»",
+          one("SELECT patr_old_f FROM name_dict WHERE name='Климент' LIMIT 1") == "Климентова")
 
     print("\n9. Настройки по умолчанию")
     stamp = one("SELECT value FROM setting WHERE key='seed_stamp'")

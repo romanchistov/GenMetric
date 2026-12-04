@@ -121,12 +121,12 @@ fn headword(conn: &rusqlite::Connection, norm: &str, female: bool) -> Result<boo
         .map_err(|e| e.to_string())
 }
 
-/// Окончания отчества и вид его формы в словаре: сначала длинные («‑ович»
-/// раньше «‑ич», «‑ова» раньше «‑ов»).
+/// Окончания отчества и вид его формы в словаре: сначала длинные («‑инична»
+/// раньше «‑ична», «‑ович» раньше «‑ич», «‑ова» раньше «‑ов»).
 const PATR_ENDS: [(&str, &str); 13] = [
-    ("ович", "patr_m"), ("евич", "patr_m"), ("овна", "patr_f"), ("евна", "patr_f"),
+    ("инична", "patr_f"), ("ович", "patr_m"), ("евич", "patr_m"), ("овна", "patr_f"), ("евна", "patr_f"),
     ("ична", "patr_f"), ("ова", "patr_old_f"), ("ева", "patr_old_f"), ("ина", "patr_old_f"),
-    ("ич", "patr_m"), ("ов", "patr_old_m"), ("ев", "patr_old_m"), ("ин", "patr_old_m"), ("", ""),
+    ("ич", "patr_m"), ("ов", "patr_old_m"), ("ев", "patr_old_m"), ("ин", "patr_old_m"),
 ];
 
 /// Отчество по документальному имени — окну сверки отчества (спека
@@ -137,7 +137,7 @@ const PATR_ENDS: [(&str, &str); 13] = [
 /// окна имени (`resolve`). Отчества нет в словаре — строки нет.
 pub fn resolve_patr(conn: &rusqlite::Connection, word: &str) -> Result<Vec<DocName>, String> {
     let t = normalize_name(word.trim());
-    let Some((end, kind)) = PATR_ENDS.iter().find(|(e, _)| !e.is_empty() && t.ends_with(e)) else {
+    let Some((end, kind)) = PATR_ENDS.iter().find(|(e, _)| t.ends_with(e)) else {
         return Ok(Vec::new());
     };
     let stem = &t[..t.len() - end.len()];
@@ -235,6 +235,8 @@ mod tests {
         assert!(resolve_patr(&conn, "Фетисова").unwrap()[0].female);
         assert_eq!(patr("Сафонов"), vec!["Софоньев", "Софониев"], "аканье, как у имени; порядок словаря");
         assert!(patr("Насонов").is_empty(), "«Наассона» в словаре нет");
+        assert_eq!(patr("Хоминична"), vec!["Фоминична"], "«‑инична» раньше «‑ична» (ревьюер 04.12)");
+        assert_eq!(patr("Хомич"), vec!["Фомич"], "основа + «а»: Хома → Фома");
         assert_eq!(patr("Акимов"), vec!["Иакимов"], "как «Аким» → «Иаким» (окно на него не откроется: «Акимов» в словаре)");
         for t in ["Иванов", "Петрович", "Ов", "Фетис", ""] {
             assert!(patr(t).is_empty(), "«{t}» — без документальной строки");

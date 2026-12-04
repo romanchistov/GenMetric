@@ -121,6 +121,52 @@ fn headword(conn: &rusqlite::Connection, norm: &str, female: bool) -> Result<boo
         .map_err(|e| e.to_string())
 }
 
+/// Окончания отчества и вид его формы в словаре: сначала длинные («‑ович»
+/// раньше «‑ич», «‑ова» раньше «‑ов»).
+const PATR_ENDS: [(&str, &str); 13] = [
+    ("ович", "patr_m"), ("евич", "patr_m"), ("овна", "patr_f"), ("евна", "patr_f"),
+    ("ична", "patr_f"), ("ова", "patr_old_f"), ("ева", "patr_old_f"), ("ина", "patr_old_f"),
+    ("ич", "patr_m"), ("ов", "patr_old_m"), ("ев", "patr_old_m"), ("ин", "patr_old_m"), ("", ""),
+];
+
+/// Отчество по документальному имени — окну сверки отчества (спека
+/// 2026-12-04-otchestva-po-dokumentalnomu-imeni, Роман 03.12.2026): «Фетисов»
+/// → «Феоктистов», того же вида, что набрано; комментарий — формы имени
+/// («Фетис — простонародная форма»). Имя отца — основа набранного, она же
+/// с «й», «а», «я» («Евсеев» → «Евсей», «Фомин» → «Фома»); сверка — как у
+/// окна имени (`resolve`). Отчества нет в словаре — строки нет.
+pub fn resolve_patr(conn: &rusqlite::Connection, word: &str) -> Result<Vec<DocName>, String> {
+    let t = normalize_name(word.trim());
+    let Some((end, kind)) = PATR_ENDS.iter().find(|(e, _)| !e.is_empty() && t.ends_with(e)) else {
+        return Ok(Vec::new());
+    };
+    let stem = &t[..t.len() - end.len()];
+    if stem.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let female = kind.ends_with('f');
+    let mut out: Vec<DocName> = Vec::new();
+    for tail in ["", "й", "а", "я"] {
+        let name = format!("{stem}{tail}");
+        for d in resolve(conn, &name, Some(false))? {
+            for form in patr_of(conn, &normalize_name(&d.name), kind)? {
+                if !out.iter().any(|o| o.name == form) {
+                    out.push(DocName { name: form, female, comment: d.comment.clone() });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Отчества вида `kind` у заголовочного мужского имени (блок `patr_of_name`).
+fn patr_of(conn: &rusqlite::Connection, norm: &str, kind: &str) -> Result<Vec<String>, String> {
+    let mut stmt = conn.prepare(&statement("patr_of_name")?).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(rusqlite::named_params! { ":norm": norm, ":kind": kind }, |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
 /// Одно документальное имя — одной строкой, не больше `most`.
 fn pick(found: Vec<&Form>, most: usize) -> Vec<DocName> {
     let mut out: Vec<DocName> = Vec::new();
@@ -178,6 +224,21 @@ mod tests {
         assert_eq!(first("Иван", false), None, "словарь знает «Иван» — «о» и «а» различаются");
         assert_eq!(first("Аким", false).as_deref(), Some("Иаким"));
         assert_eq!(first("Насон", false), None, "«Наассона» в словаре нет — не предлагаем (ревьюер 03.12)");
+        // Отчества (спека 2026-12-04-otchestva-po-dokumentalnomu-imeni).
+        let patr = |t: &str| resolve_patr(&conn, t).unwrap().into_iter().map(|d| d.name).collect::<Vec<_>>();
+        assert_eq!(patr("Фетисов"), vec!["Феоктистов"]);
+        assert_eq!(patr("Фетисова"), vec!["Феоктистова"]);
+        assert_eq!(patr("Фетисович"), vec!["Феоктистович"]);
+        assert_eq!(patr("Фетисовна"), vec!["Феоктистовна"]);
+        assert_eq!(patr("Фетисовъ"), vec!["Феоктистов"], "конечный «ъ»");
+        assert_eq!(resolve_patr(&conn, "Фетисов").unwrap()[0].comment, "Фетис — простонародная форма");
+        assert!(resolve_patr(&conn, "Фетисова").unwrap()[0].female);
+        assert_eq!(patr("Сафонов"), vec!["Софоньев", "Софониев"], "аканье, как у имени; порядок словаря");
+        assert!(patr("Насонов").is_empty(), "«Наассона» в словаре нет");
+        assert_eq!(patr("Акимов"), vec!["Иакимов"], "как «Аким» → «Иаким» (окно на него не откроется: «Акимов» в словаре)");
+        for t in ["Иванов", "Петрович", "Ов", "Фетис", ""] {
+            assert!(patr(t).is_empty(), "«{t}» — без документальной строки");
+        }
         for (t, f) in [("Федор", false), ("Лука", false), ("Лев", false), ("Иван", false), ("Мария", true)] {
             assert_eq!(first(t, f), None, "«{t}» — книжное имя, без документальной строки");
         }

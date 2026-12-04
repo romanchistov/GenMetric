@@ -660,9 +660,15 @@ fn similar_names(app: State<App>, text: String, kind: String, gender: Option<Str
         let max_dist = (q.chars().count() / 3).max(3);
         let mut out = rank_similar(&q, items, limit.unwrap_or(12).clamp(1, 50) as usize, max_dist);
         // Просторечная форма из базы имён — её документальное имя первым
-        // («Фетис» → «Феоктист»; Роман 03.12.2026).
-        if kind == "name" {
-            let docs = genmetric_core::docnames::resolve(conn, &text, female_of(&gender))?;
+        // («Фетис» → «Феоктист»; Роман 03.12.2026), у отчества — отчество
+        // от него («Фетисов» → «Феоктистов», спека 2026-12-04).
+        if kind == "name" || kind == "patr" {
+            let docs = if kind == "name" {
+                genmetric_core::docnames::resolve(conn, &text, female_of(&gender))?
+            } else {
+                genmetric_core::docnames::resolve_patr(conn, &text)?
+                    .into_iter().filter(|d| female_of(&gender).is_none_or(|w| w == d.female)).collect()
+            };
             out.retain(|r| !docs.iter().any(|d| d.name == r.value));
             let mut rows: Vec<Similar> = docs.into_iter().map(|d| Similar {
                 value: d.name, gender: Some(if d.female { "Ж" } else { "М" }.to_string()), distance: 0, note: Some(d.comment),

@@ -1379,6 +1379,15 @@ SELECT EXISTS (SELECT 1 FROM name_form WHERE kind IN ('name','variant') AND form
 SELECT EXISTS (SELECT 1 FROM name_form WHERE kind = 'name' AND form_norm = :norm
                  AND (:gender IS NULL OR gender = :gender));
 
+-- @patr_of_name
+-- Отчества одного вида (:kind — patr_old_m, patr_old_f, patr_m, patr_f) у
+-- заголовочного мужского имени словаря — окну сверки отчества
+-- («Фетисов» → «Феоктистов», спека 2026-12-04-otchestva-po-dokumentalnomu-imeni).
+SELECT DISTINCT f.form FROM name_form f
+  JOIN name_form h ON h.name_id = f.name_id AND h.kind = 'name'
+ WHERE h.form_norm = :norm AND h.gender = 'М' AND f.kind = :kind
+ ORDER BY f.id;
+
 -- @suggest_patronymic
 -- Отчество мужчины и отчество женщины — разные формы одного имени. Пол берётся
 -- из роли персоны: отец всегда мужчина, мать всегда женщина. Если пол

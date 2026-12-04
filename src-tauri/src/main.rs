@@ -2711,6 +2711,10 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
         // лежат в папках лет) — менять нечего, проверка не нужна: иначе общую
         // папку лет было бы не выбрать (проверяющий и ревьюер 01.12.2026).
         let before = with_conn(&app, "Папка сканов", |conn| Ok(parish::setting_get(conn, &dir_key)?.filter(|d| !d.trim().is_empty())))?;
+        // Папку над папкой дела не выбрать (п. 89, Роман 04.12.2026).
+        if let Some(text) = with_conn(&app, "Папка сканов", |conn| genmetric_core::cases::dir_above(conn, a, &dir, before.as_deref()))? {
+            return Err(fail(text));
+        }
         // Новая папка — вложенная в прежнюю или над ней (п. 70, Олег
         // 03.12.2026): листы записей ищутся с пересчитанным путём, и путь
         // у записей при смене меняется так же.

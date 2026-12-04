@@ -187,6 +187,25 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
         />
       )}
 
+      {/* Кнопки — над списком дел (Роман 04.12.2026, п. 88: «блок с кнопками
+          … не уходил из видимого поля когда появляется много дел»). */}
+      <button type="button" className="primary" data-case-new onClick={() => { setOkText(""); setEditing(fromLast(rows)); }}>
+        Новое дело
+      </button>
+      {okText && <p className="hint" data-case-ok>{okText}</p>}
+      {editing && (
+        <CaseDialog initial={editing} onClose={() => setEditing(null)}
+                    onDone={(id, created) => {
+                      setEditing(null);
+                      dismissWarn();
+                      setOkText(created ? `Дело создано. ${onCreated(id)}` : "Сохранено: реквизиты изменились у всех записей дела.");
+                      load();
+                    }} />
+      )}
+
+      {viewBlock}
+
+      {rows.length > 0 && exportCase && <ExportPanel mkCase={exportCase} />}
       <h2 className="caseyear">Дела прихода</h2>
       {rows.length === 0 && (
         <p className="hint" data-case-empty>
@@ -208,23 +227,6 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
           </div>
         </details>
       )}
-      <button type="button" className="primary" data-case-new onClick={() => { setOkText(""); setEditing(fromLast(rows)); }}>
-        Новое дело
-      </button>
-      {okText && <p className="hint" data-case-ok>{okText}</p>}
-      {editing && (
-        <CaseDialog initial={editing} onClose={() => setEditing(null)}
-                    onDone={(id, created) => {
-                      setEditing(null);
-                      dismissWarn();
-                      setOkText(created ? `Дело создано. ${onCreated(id)}` : "Сохранено: реквизиты изменились у всех записей дела.");
-                      load();
-                    }} />
-      )}
-
-      {viewBlock}
-
-      {rows.length > 0 && exportCase && <ExportPanel mkCase={exportCase} />}
     </section>
   );
 }

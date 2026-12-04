@@ -179,7 +179,17 @@ pub fn list(conn: &Connection) -> Result<Vec<CaseRow>, String> {
         let years = counts.get(&c.id).cloned().unwrap_or_default();
         let entries = years.iter().map(|y| y.births + y.marriages + y.deaths).sum();
         CaseRow { case: c, shown, years, entries }
-    }).collect())
+    }).collect::<Vec<_>>()).map(by_years)
+}
+
+/// Дела по первому году с записями (Нинель и Олег 04.12.2026, п. 86: «Надо
+/// чтобы они сортировались по годам»), равные — по порядку заведения; дела
+/// без записей — в конце.
+fn by_years(mut rows: Vec<CaseRow>) -> Vec<CaseRow> {
+    let first = |r: &CaseRow| r.years.iter()
+        .filter(|y| y.births + y.marriages + y.deaths > 0).filter_map(|y| y.year).min();
+    rows.sort_by_cached_key(|r| (first(r).is_none(), first(r), r.case.id));
+    rows
 }
 
 fn reqs_params(c: &ArchCase) -> [(&'static str, String); 8] {
@@ -431,6 +441,25 @@ pub fn moved_name(m: Option<&DirMove>, name: &str) -> Option<String> {
         Some(DirMove::Strip(p)) => name.strip_prefix(p.as_str()).filter(|r| !r.is_empty()).map(str::to_string),
         Some(DirMove::Add(p)) => Some(format!("{p}{name}")),
     }
+}
+
+/// Почему папку `new` нельзя сделать папкой дела `arch` (п. 89, Роман
+/// 04.12.2026: «по общей папке надо убрать возможность выбирать папку над
+/// папкой дела»; Олег выбрал общую папку дел — в списке остался один 1758):
+/// она над прежней папкой этого дела или над папкой другого дела прихода.
+/// Папка многолетнего дела с папками лет внутри — не над папкой дела, её
+/// выбрать можно. None — можно.
+pub fn dir_above(conn: &Connection, arch: i64, new: &str, before: Option<&str>) -> Result<Option<String>, String> {
+    if let Some(b) = before.filter(|b| rel_slash(new, b).is_some()) {
+        return Ok(Some(format!("«{new}» — папка над папкой этого дела «{b}». Выберите саму папку дела — ту, где лежат его сканы. Папка не изменена.")));
+    }
+    for c in all(conn)?.into_iter().filter(|c| c.id != arch) {
+        let other = crate::parish::setting_get(conn, &format!("scan_dir_case_{}", c.id))?;
+        if let Some(o) = other.filter(|o| rel_slash(new, o).is_some()) {
+            return Ok(Some(format!("В «{new}» лежит папка другого дела — «{o}». Выберите папку самого дела — ту, где лежат его сканы. Папка не изменена.")));
+        }
+    }
+    Ok(None)
 }
 
 /// Сменить путь у записей дела `arch` (и места вкладок дела) после смены
@@ -704,6 +733,35 @@ mod tests {
         // Год без записей (дело года осталось пустым) в название не идёт.
         assert_eq!(auto_title(&c, &[y(1860, 1, 0, 0), y(1861, 0, 0, 0)]), "Горелое 1860");
         assert_eq!(auto_title(&ArchCase { church: Some("Никольская".into()), ..Default::default() }, &[]), "Никольская, новое дело");
+    }
+
+    /// П. 86 (Нинель и Олег 04.12.2026): дела — по первому году с записями,
+    /// без записей — в конце, в порядке заведения.
+    /// П. 89 (Роман 04.12.2026): папку над папкой дела не выбрать.
+    #[test]
+    fn no_dir_above_case() {
+        let conn = base();
+        let a = |v: &str| { conn.execute("INSERT INTO arch_case (village) VALUES (?1)", [v]).unwrap(); conn.last_insert_rowid() };
+        let (c1758, c1858, c1861) = (a("Горелое"), a("Горелое"), a("Горелое"));
+        crate::parish::setting_set(&conn, &format!("scan_dir_case_{c1758}"), "D:/Горелое/1758").unwrap();
+        crate::parish::setting_set(&conn, &format!("scan_dir_case_{c1861}"), "D:/Горелое/1861-1867").unwrap();
+        let no = |arch, new: &str, before| dir_above(&conn, arch, new, before).unwrap();
+        assert!(no(c1858, "D:/Горелое", Some("D:/Горелое/1858")).is_some(), "над своей папкой (Олег, п. 20)");
+        assert!(no(c1858, "d:/горелое", None).is_some(), "над папками других дел, регистр не в счёт");
+        assert!(no(c1858, "D:/Горелое/1858", None).is_none(), "своя папка");
+        assert!(no(c1858, "D:/Горелое/1858/Рождения", Some("D:/Горелое/1858")).is_none(), "вложенная — как прежде");
+        assert!(no(c1861, "D:/Горелое/1861-1867", None).is_none(), "многолетнее дело с папками лет внутри");
+        assert!(no(c1858, "D:/Горелое/1758", None).is_none(), "та же папка, что у другого дела, — не над ней");
+    }
+
+    #[test]
+    fn list_by_years() {
+        let y = |year, b| YearCount { year: Some(year), births: b, marriages: 0, deaths: 0 };
+        let row = |id, years: Vec<YearCount>| CaseRow { case: ArchCase { id, ..Default::default() }, shown: String::new(), years, entries: 0 };
+        let rows = vec![row(1, vec![y(1863, 2), y(1864, 1)]), row(2, vec![y(1918, 1)]), row(3, vec![]),
+                        row(4, vec![y(1904, 3)]), row(5, vec![y(1860, 0), y(1905, 1)]), row(6, vec![]), row(7, vec![y(1858, 1)])];
+        let ids: Vec<i64> = by_years(rows).iter().map(|r| r.case.id).collect();
+        assert_eq!(ids, vec![7, 1, 4, 5, 2, 3, 6], "год без записей (1860 у дела 5) не в счёт");
     }
 
     /// Переход (спека п. 26): одинаковые реквизиты с номером — одно дело,

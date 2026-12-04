@@ -3489,7 +3489,33 @@ def incident_20261126_polosa_uezzhaet():
           'const app = el.closest(".app");' in fill and "if (app) sized.observe(app);" in fill)
 
 
+def incident_20261204_obshchaya_papka_del():
+    """Олег 04.12.2026 (ответы на 1.0.6, Бэклог р. 3 пп. 87, 89): «завожу
+    новое дело, выбираю общую папку дел … открывается скан самого первого
+    дела 1758 года и этот год я не могу сменить». Роман: «по общей папке
+    надо убрать возможность выбирать папку над папкой дела». И: «когда
+    выбираешь дела из списка во вкладках рождения, браки, смерти … было бы
+    удобно чтобы там эти написания присутствовали, сейчас их там нет» —
+    разделы ушли из названия дела (п. 74) и пропали и над формой.
+
+    Защита: `cases::dir_above` — отказ папке над своей прежней папкой и над
+    папкой другого дела, `scan_set_dir` зовёт его до смены; над формой —
+    `withSections` (название в базе — без разделов). Тест крейта
+    `no_dir_above_case`, стенд s126.
+    """
+    cases = read("src-tauri/core/src/cases.rs")
+    main = read("src-tauri/src/main.rs")
+    ui = read("src/cases.tsx")
+    check("папку над папкой дела не выбрать — отказ до смены",
+          "pub fn dir_above(" in cases and "fn no_dir_above_case()" in cases
+          and "genmetric_core::cases::dir_above(conn, a, &dir, before.as_deref())" in main)
+    check("над формой — название дела с разделами",
+          "export function withSections(" in ui
+          and "{withSections(r)}</option>" in ui and "<b data-case-title>{row ? withSections(row)" in ui)
+
+
 ИНЦИДЕНТЫ = [
+    incident_20261204_obshchaya_papka_del,
     incident_20261202_veroispovedanie_ne_zapominaetsya,
     incident_20261203_skany_posle_perehoda,
     incident_20261203_dela_posle_udaleniya,

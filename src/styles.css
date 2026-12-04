@@ -694,6 +694,8 @@ h2 .linkish.side, h3 .linkish.side { margin-left: 0.6em; font-weight: normal; }
 
 /* Дело — на год книги (02.10.2026): выбор года рядом с заголовком экрана
    «Дело» и год в заголовке списка «Набрано». */
+/* П. 88: кнопки «Дел» над списком — заголовок списка отделён чертой. */
+h2.caseyear { margin-top: 0.8em; padding-top: 0.6em; border-top: 0.0625em solid var(--line); }
 h2.caseyear select { margin-left: 0.8em; font: inherit; font-weight: normal; }
 h2 .ofyear { font-weight: normal; color: var(--muted, #666); }
 /* «Набрано» — заголовок и справа переключатель порядка (задача 19). */

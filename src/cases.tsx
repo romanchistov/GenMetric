@@ -50,6 +50,16 @@ export function startYear(row: ArchRow | undefined, section: 1 | 2 | 3): number 
   return (own[own.length - 1] ?? any[any.length - 1])?.year ?? null;
 }
 
+/** Название с разделами, где есть записи, — только для списка над формой
+ *  (Олег и Роман 04.12.2026, п. 87: на «Делах» — без разделов, «в
+ *  выпадающем списке … дописывалось как ранее»): «Горелое 1858, рождения,
+ *  браки, смерти». Название дела в базе не меняется. */
+export function withSections(row: ArchRow): string {
+  const words = ([["рождения", "births"], ["браки", "marriages"], ["смерти", "deaths"]] as const)
+    .filter(([, k]) => row.years.some((y) => y[k] > 0)).map(([w]) => w);
+  return words.length ? `${row.shown}, ${words.join(", ")}` : row.shown;
+}
+
 /** Ключ настройки прихода: дело вкладки (спека п. 13). */
 export const tabKey = (section: 1 | 2 | 3) => `tab_case_${section}`;
 
@@ -64,7 +74,8 @@ export function CaseLine({ section, rows, value, onChange }: {
 }) {
   const row = rows.find((r) => r.case.id === value);
   const own = (r: ArchRow) => r.years.some((y) => y[COUNT_OF[section]] > 0);
-  // Сначала дела, где у этой вкладки есть записи, потом остальные.
+  // Сначала дела, где у этой вкладки есть записи, потом остальные; внутри —
+  // по годам (порядок `arch_list`, п. 86).
   const ordered = [...rows.filter(own), ...rows.filter((r) => !own(r))];
   return (
     <div className="caseline" data-case-line={section}>
@@ -81,10 +92,10 @@ export function CaseLine({ section, rows, value, onChange }: {
                   }
                   onChange(Number(e.target.value));
                 }}>
-          {ordered.map((r) => <option key={r.case.id} value={r.case.id}>{r.shown}</option>)}
+          {ordered.map((r) => <option key={r.case.id} value={r.case.id}>{withSections(r)}</option>)}
         </select>
       ) : (
-        <b data-case-title>{row?.shown ?? ""}</b>
+        <b data-case-title>{row ? withSections(row) : ""}</b>
       )}
     </div>
   );

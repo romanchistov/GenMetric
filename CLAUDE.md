@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 53, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 184, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 691, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 693, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 134 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 136 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -123,6 +123,12 @@ Familio (`import_familio.rs`: колонки по подписям, нескол
 таблицу `clergy` программа не пишет. Пути папок сравниваются
 без учёта регистра (`rel_slash`). Меню имени файла скана — и «Скопировать
 полный путь» (`fullPath` в `page.ts`, буфер — в самом щелчке).
+С 04.12.2026 (спека 2026-12-04-spisok-del-i-papka, пп. 86–89) дела
+идут по первому году с записями (`cases::list` → `by_years`), без
+записей — в конце; над формой название — с разделами, где есть записи
+(`withSections` в `src/cases.tsx`; в базе и на «Делах» — без них);
+кнопки «Дел» стоят над списком; папку над прежней папкой дела и над
+папкой другого дела не выбрать (`cases::dir_above` в `scan_set_dir`).
 Описание ниже про «текущие реквизиты» и
 `scan_dir_<год>` — история до схемы 15.
 **Дело — год книги + реквизиты** (с 23.11.2026,

@@ -9,7 +9,7 @@
  * Инцидент 13.09.2026: счёт всегда ложился в мужскую колонку. Половина
  * записей с неверным номером, на экране не видно.
  */
-import { eventYearOf, riteBeforeEvent, splitCount, nextCount, rowSex, rowSexClass } from "../src/count.ts";
+import { eventYearOf, riteBeforeEvent, splitCount, nextCount, isThrough, rowSex, rowSexClass } from "../src/count.ts";
 
 let ok = 0, bad = 0;
 const check = (title, cond, detail = "") => {
@@ -49,8 +49,10 @@ check("отмечено — событие в предыдущем году", ev
 check("отмечено, но месяцы уже не наоборот — год книги", eventYearOf(1887, 5, 6, true) === 1887);
 
 console.log("\nСледующий номер — по полу (Роман 08.10.2026)\n");
-// Список «Набрано» идёт от последней записи к первой.
-const list = [{ no_male: 15, no_female: null }, { no_male: null, no_female: 12 }, { no_male: 14, no_female: null }];
+// Список «Набрано» идёт от последней записи к первой. Раздельный счёт:
+// номера мальчиков и девочек повторяются (12 у обоих).
+const list = [{ no_male: 15, no_female: null }, { no_male: null, no_female: 12 }, { no_male: 14, no_female: null },
+              { no_male: 12, no_female: null }];
 check("тот же пол, что у последней записи: мальчик 15 → 16", nextCount(list, "М") === 16);
 check("другой пол: последняя девочка 12 → 13", nextCount(list, "Ж") === 13);
 check("пол ещё не известен — как у последней записи", nextCount(list, null) === 16);
@@ -62,7 +64,24 @@ check("записи без номера пропускаются",
 check("добрали пропущенный № 2 после № 40 — следующему 41, а не 3",
   nextCount([{ no_male: 2, no_female: null }, { no_male: 40, no_female: null }], "М") === 41);
 check("то же, пока пол не известен: по полу последней записи, наибольший номер",
-  nextCount([{ no_male: 2, no_female: null }, { no_male: null, no_female: 9 }, { no_male: 40, no_female: null }], null) === 41);
+  nextCount([{ no_male: 2, no_female: null }, { no_male: null, no_female: 2 }, { no_male: 40, no_female: null }], null) === 41);
+
+console.log("\nСквозной счёт (спека 2026-12-04-skvoznoj-schyot, Роман 04.12.2026)\n");
+const M = (n) => ({ no_male: n, no_female: null }), F = (n) => ({ no_male: null, no_female: n });
+const through = [M(3), F(2), M(1)];
+check("номера обоих полов не повторяются — сквозной", isThrough(through));
+check("сквозной: мальчику — наибольший + 1", nextCount(through, "М") === 4);
+check("сквозной: девочке — наибольший + 1, а не 3", nextCount(through, "Ж") === 4);
+check("сквозной: пол не известен — наибольший + 1", nextCount(through, null) === 4);
+check("номер повторяется (мальчик 1, девочка 1) — раздельный", !isThrough([M(2), F(1), M(1)]));
+check("раздельный: девочке 2, мальчику 3", nextCount([M(2), F(1), M(1)], "Ж") === 2 && nextCount([M(2), F(1), M(1)], "М") === 3);
+check("один пол в году — не сквозной, первая девочка — 1 (начало года как прежде)",
+  !isThrough([M(3), M(2), M(1)]) && nextCount([M(3), M(2), M(1)], "Ж") === 1);
+check("девочке руками поставили 4 после мальчиков 1–3 — дальше сквозной: мальчику 5",
+  nextCount([F(4), M(3), M(2), M(1)], "М") === 5);
+check("исправили девочку на 1 — снова раздельный: мальчику 4, девочке 2",
+  nextCount([F(1), M(3), M(2), M(1)], "М") === 4 && nextCount([F(1), M(3), M(2), M(1)], "Ж") === 2);
+check("записи без номера не мешают", isThrough([{ no_male: null, no_female: null }, M(1), F(2)]));
 
 console.log("\nЦвет строки «Набрано» по полу (задача 4, 19.11.2026)\n");
 check("рождение № м. → мальчик", rowSex({ no_male: 4, no_female: null }) === "М");

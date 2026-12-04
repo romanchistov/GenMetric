@@ -75,6 +75,24 @@ export function eventYearOf(year: number | null, eventMonth: number | null, rite
 export type Counted = { no_male: number | null; no_female: number | null };
 
 /**
+ * Сквозной счёт года (спека 2026-12-04-skvoznoj-schyot, Роман 04.12.2026:
+ * «по умолчанию было как сейчас, но если человек сам руками … меняет его
+ * на сквозной, то он должен переключаться»): в году есть номера обоих
+ * полов, и ни один номер не стоит и у мальчика, и у девочки. В книге с
+ * раздельным счётом номера повторяются (мальчик 1, девочка 1).
+ */
+export function isThrough(saved: Counted[]): boolean {
+  const m = new Set<number>(), f = new Set<number>();
+  for (const e of saved) {
+    if (e.no_male !== null) m.add(e.no_male);
+    if (e.no_female !== null) f.add(e.no_female);
+  }
+  if (!m.size || !f.size) return false;
+  for (const n of m) if (f.has(n)) return false;
+  return true;
+}
+
+/**
  * Следующий номер записи — по полу (Роман 08.10.2026: «выбираем точный
  * вариант с привязкой к полу»).
  *
@@ -95,6 +113,11 @@ export type Counted = { no_male: number | null; no_female: number | null };
  */
 export function nextCount(saved: Counted[], sex: Sex | null): number {
   const numbered = saved.filter((e) => e.no_male !== null || e.no_female !== null);
+  if (isThrough(numbered)) {
+    let top = 0;
+    for (const e of numbered) top = Math.max(top, e.no_male ?? 0, e.no_female ?? 0);
+    return top + 1;
+  }
   let of: Sex | null = sex;
   if (of === null) {
     const last = numbered[0];

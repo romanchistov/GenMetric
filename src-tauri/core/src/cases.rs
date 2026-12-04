@@ -425,6 +425,16 @@ fn rel_slash(outer: &str, inner: &str) -> Option<String> {
     Some(format!("{}/", i[o.len()..].join("/")))
 }
 
+/// Одна и та же папка (без учёта регистра и вида разделителя).
+fn same_dir(a: &str, b: &str) -> bool {
+    use std::path::Path;
+    let parts = |p: &str| -> Vec<String> {
+        Path::new(p.trim()).components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
+    };
+    let (x, y) = (parts(a), parts(b));
+    !x.is_empty() && x == y
+}
+
 /// Отметка в настройках прихода: починка `year_prefix_repairs` уже прошла.
 pub const PREFIX_REPAIR_DONE: &str = "scan_prefix_repair_done";
 
@@ -446,12 +456,13 @@ pub fn moved_name(m: Option<&DirMove>, name: &str) -> Option<String> {
 /// Почему папку `new` нельзя сделать папкой дела `arch` (п. 89, Роман
 /// 04.12.2026: «по общей папке надо убрать возможность выбирать папку над
 /// папкой дела»; Олег выбрал общую папку дел — в списке остался один 1758):
-/// она над прежней папкой этого дела или над папкой другого дела прихода.
-/// Папка многолетнего дела с папками лет внутри — не над папкой дела, её
-/// выбрать можно. None — можно.
+/// в ней лежит папка другого дела прихода. Папку над прежней папкой
+/// этого дела выбрать можно (ревьюер 04.12: у многолетнего дела с папкой
+/// года «…\Д5861» иначе не выбрать «…\Д5»; путь записей пересчитает
+/// `dir_move`), свою же папку — тоже. None — можно.
 pub fn dir_above(conn: &Connection, arch: i64, new: &str, before: Option<&str>) -> Result<Option<String>, String> {
-    if let Some(b) = before.filter(|b| rel_slash(new, b).is_some()) {
-        return Ok(Some(format!("«{new}» — папка над папкой этого дела «{b}». Выберите саму папку дела — ту, где лежат его сканы. Папка не изменена.")));
+    if before.is_some_and(|b| same_dir(new, b)) {
+        return Ok(None);
     }
     for c in all(conn)?.into_iter().filter(|c| c.id != arch) {
         let other = crate::parish::setting_get(conn, &format!("scan_dir_case_{}", c.id))?;
@@ -746,8 +757,11 @@ mod tests {
         crate::parish::setting_set(&conn, &format!("scan_dir_case_{c1758}"), "D:/Горелое/1758").unwrap();
         crate::parish::setting_set(&conn, &format!("scan_dir_case_{c1861}"), "D:/Горелое/1861-1867").unwrap();
         let no = |arch, new: &str, before| dir_above(&conn, arch, new, before).unwrap();
-        assert!(no(c1858, "D:/Горелое", Some("D:/Горелое/1858")).is_some(), "над своей папкой (Олег, п. 20)");
+        assert!(no(c1858, "D:/Горелое", Some("D:/Горелое/1858")).is_some(), "общая папка дел (Олег, п. 20)");
         assert!(no(c1858, "d:/горелое", None).is_some(), "над папками других дел, регистр не в счёт");
+        assert!(no(c1861, "D:/Горелое/1861-1867", Some("D:/Горелое/1861-1867/1861")).is_none(),
+                "многолетнее дело: над своей папкой года — можно (ревьюер 04.12)");
+        assert!(no(c1758, "D:/Горелое", Some("d:/горелое/")).is_none(), "своя же папка — можно, хоть в ней и папки других дел");
         assert!(no(c1858, "D:/Горелое/1858", None).is_none(), "своя папка");
         assert!(no(c1858, "D:/Горелое/1858/Рождения", Some("D:/Горелое/1858")).is_none(), "вложенная — как прежде");
         assert!(no(c1861, "D:/Горелое/1861-1867", None).is_none(), "многолетнее дело с папками лет внутри");

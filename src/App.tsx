@@ -84,7 +84,8 @@ export default function App() {
           if (known(id)) { next[s] = id!; continue; }
           const def = await invoke<number | null>("arch_default", { section: s });
           if (known(def)) next[s] = def!;
-          else if (archs.length) next[s] = archs[archs.length - 1].case.id;
+          // Последнее заведённое: список идёт по годам (п. 86), не по заведению.
+          else if (archs.length) next[s] = Math.max(...archs.map((a) => a.case.id));
         } catch (e) {
           report("Не удалось прочитать дело вкладки", e);
         }

@@ -1395,6 +1395,14 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
   // возвращается в поле формы, из которого пришли.
   const [typedNo, setTypedNo] = useState<string | null>(null);
   const cameFrom = useRef<HTMLElement | null>(null);
+  /** Поле формы, из которого щёлкнули в список вложенных папок (п. 90). */
+  const subFrom = useRef<HTMLElement | null>(null);
+  function leaveSub() {
+    const back = subFrom.current;
+    subFrom.current = null;
+    if (back && back.isConnected) back.focus();
+    else (document.activeElement as HTMLElement | null)?.blur();
+  }
   function leaveNo(apply: boolean) {
     const n = Number(typedNo);
     if (apply && typedNo && Number.isInteger(n) && n >= 1) scan.goTo(Math.min(count, n) - 1, true);
@@ -1412,7 +1420,9 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
            // продолжается в том же поле (спека, п. 2.3). Перетаскивание и
            // колесо у просмотрщика — на событиях указателя, им это не мешает.
            // Поле номера разворота — исключение: в него щёлкают, чтобы набрать.
-           onMouseDownCapture={(e) => { if (!(e.target as HTMLElement).closest("[data-scan-no]")) e.preventDefault(); }}>
+           // Список вложенных папок — тоже: без нажатия он не раскрывается
+           // (Роман 07.12.2026, п. 90); выбор возвращает курсор в поле.
+           onMouseDownCapture={(e) => { if (!(e.target as HTMLElement).closest("[data-scan-no], [data-scan-sub]")) e.preventDefault(); }}>
       <div className="scanbar">
         <button type="button" className="toggle small" data-scan-prev disabled={count === 0 || scan.index === 0} {...keep}
                 onClick={() => scan.step(-1)} title={`Предыдущий разворот (${PREV_SHEET_KEY})`}>←</button>
@@ -1505,8 +1515,21 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
           </button>
           {/* Вложенные папки папки дела (по годам, разделам…) — у вкладки своя. */}
           {(scan.subs?.length ?? 0) > 0 && scan.setSub && (
-            <select className="scansub" data-scan-sub value={scan.sub ?? ""} title="Папка внутри папки дела"
-                    onChange={(e) => scan.setSub?.(e.target.value)}>
+            <select className="scansub" data-scan-sub value={scan.sub ?? ""} title="Папка внутри папки дела" tabIndex={-1}
+                    onFocus={(e) => { subFrom.current = e.relatedTarget as HTMLElement | null; }}
+                    onChange={(e) => { scan.setSub?.(e.target.value); leaveSub(); }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" || e.key === "Enter" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); leaveSub(); }
+                    }}
+                    onBlur={(e) => {
+                      // Ушли щелчком в другое поле — провести курсор через
+                      // поле, откуда пришли (его правила ухода), как у номера.
+                      const back = subFrom.current, to = e.relatedTarget as HTMLElement | null;
+                      subFrom.current = null;
+                      if (back && back.isConnected && to && to !== back && to.matches?.("input, textarea")) {
+                        setTimeout(() => { back.focus(); to.focus(); }, 0);
+                      }
+                    }}>
               <option value="">(папка дела)</option>
               {scan.subs!.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>

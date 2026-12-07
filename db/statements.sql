@@ -223,7 +223,15 @@ SELECT DISTINCT d.entry_id
   JOIN person_mention r ON r.entry_id = d.entry_id AND r.role_code LIKE 'deceased\_%' ESCAPE '\'
                        AND substr(trim(r.kinship), 1, 4) IN ('мать', 'Мать') AND trim(coalesce(r.surname, '')) <> ''
  WHERE d.role_code = 'deceased' AND trim(coalesce(d.surname, '')) = '' AND trim(coalesce(d.patronymic, '')) = ''
-   AND trim(coalesce(d.first_name, '')) <> '';
+   AND trim(coalesce(d.first_name, '')) <> ''
+-- Ребёнок в «Рождениях» без отца (Роман 07.12.2026, п. 93).
+UNION
+SELECT DISTINCT c.entry_id
+  FROM person_mention c
+  JOIN person_mention m ON m.entry_id = c.entry_id AND m.role_code = 'mother'
+                       AND trim(coalesce(m.surname, '')) <> ''
+ WHERE c.role_code = 'child' AND trim(coalesce(c.surname, '')) = '' AND trim(coalesce(c.patronymic, '')) = ''
+   AND trim(coalesce(c.first_name, '')) <> '';
 
 -- @case_twin_drop
 DELETE FROM mk_case WHERE id = :id;

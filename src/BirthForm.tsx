@@ -13,13 +13,13 @@ import PageField from "./PageField";
 import ClergyBlock from "./ClergyBlock";
 import NextYear from "./NextYear";
 import { useFormClergy } from "./clergy";
-import { eventYearOf, nextCount, riteBeforeEvent, rowSexClass, splitCount, type Sex } from "./count";
+import { columnSex, countOnSexChange, eventYearOf, nextCount, riteBeforeEvent, rowSexClass, splitCount, type Sex } from "./count";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
 import { AUTO_RANK_GODPARENT, useParishFlag } from "./flags";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
-import { feminineSurname, maskFragment, wifeWithHusbandSurname, nameLost, rankForRole, titleCase, dayMonth } from "./names";
+import { feminineSurname, masculineSurname, maskFragment, wifeWithHusbandSurname, nameLost, rankForRole, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
 import { useNewYear } from "./newyear";
@@ -628,6 +628,13 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const childSex = (childParsed?.gender as Sex | null | undefined) ?? childSexManual;
   // Полное ИОФ ребёнка — в строке разбора под полем (только показ).
   const fullChild = useFullIof(child, childSex, fatherRaw.iof, nameSurnameNow(fatherRaw));
+  // Отца нет, у матери фамилия — ребёнку фамилия матери (Роман 07.12.2026,
+  // п. 93; в запись её пишет сохранение — `with_mother_surname`), здесь — показ.
+  const motherSurnameOf = !fatherRaw.iof.trim() ? motherRaw.parsed?.surname?.split("(")[0].trim() : null;
+  const childWord = child.trim();
+  const childByMother = motherSurnameOf && childSex && childWord && !/\s/.test(childWord) && !childWord.includes("*")
+    ? `${childParsed?.first_name_modern ?? childWord} ${childSex === "Ж" ? feminineSurname(motherSurnameOf) : masculineSurname(motherSurnameOf)}`
+    : null;
   useEffect(() => {
     if (editingId === null && illegitimate && childSex) setIllegitimate(true);
   }, [childSex]);
@@ -648,6 +655,14 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     // года (проверяющий 08.10.2026).
     setCount(nextCount(saved, childSex ?? null));
   }, [saved, childSex, editingId]);
+  // Запись на правке: сменился пол ребёнка — номер из счёта нового пола
+  // (Роман 07.12.2026, п. 92), пока номер не трогали руками.
+  const editSex = useRef<Sex | null>(null);
+  useEffect(() => {
+    if (editingId === null || countManual.current || !childSex || childSex === editSex.current) return;
+    if (editSex.current !== null) setCount((c) => countOnSexChange(saved, editingId, childSex, c));
+    editSex.current = childSex;
+  }, [childSex, editingId]);
 
   // Предохранитель «забытая страница» — по сохранённым записям года.
   const pageGuard = editingId === null ? pageOverflow(saved.map((e) => e.page), page) : null;
@@ -892,7 +907,10 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     // Ctrl+Enter сразу после имени: разбор пола мог ещё не дойти до поля
     // «Счёт», и в нём стоит номер прежнего пола — считаем здесь тем же
     // правилом, что и эффект. Набранный руками номер остаётся.
-    const auto = editingId === null && !countManual.current ? nextCount(saved, sexForSave) : null;
+    const auto = editingId === null && !countManual.current ? nextCount(saved, sexForSave)
+      // Правка: пол сменили и сразу Ctrl+Enter — номер тем же правилом (п. 92).
+      : editingId !== null && !countManual.current && sexForSave && editSex.current && sexForSave !== editSex.current
+        ? countOnSexChange(saved, editingId, sexForSave, count) : null;
     const columns = splitCount(auto ?? count, sexForSave);
     if (columns === null) {
       // Кнопки выбора пола есть только под набранным именем. Счёт без имени
@@ -1079,6 +1097,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
       setAskSex(false);
       setPage(e.page);
       setCount(e.no_male ?? e.no_female ?? null);
+      countManual.current = false;
+      editSex.current = columnSex(e) ?? ((ch?.gender as Sex | null | undefined) ?? null);
       setBirthDay(e.event_day);
       setBirthMonth(e.event_month);
       // Год формы — год книги, то есть год крещения (у записи «в предыдущем
@@ -1263,7 +1283,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
         <IofField
           label="Ребёнок"
           singleWord
-          modernOverride={fullChild}
+          modernOverride={fullChild ?? childByMother}
           value={child}
           onChange={(text, parsed) => {
             setChild(text);

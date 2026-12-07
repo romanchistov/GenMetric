@@ -9,7 +9,7 @@
  * Инцидент 13.09.2026: счёт всегда ложился в мужскую колонку. Половина
  * записей с неверным номером, на экране не видно.
  */
-import { eventYearOf, riteBeforeEvent, splitCount, nextCount, isThrough, rowSex, rowSexClass } from "../src/count.ts";
+import { eventYearOf, riteBeforeEvent, splitCount, nextCount, isThrough, rowSex, rowSexClass, countOnSexChange, columnSex } from "../src/count.ts";
 
 let ok = 0, bad = 0;
 const check = (title, cond, detail = "") => {
@@ -86,6 +86,21 @@ check("вторая девочка руками 6 (и мальчик 5) — ск
 check("исправили девочку на 1 — снова раздельный: мальчику 6, девочке 5",
   nextCount([F(1), M(5), F(4), M(3), M(2), M(1)], "М") === 6 && nextCount([F(1), M(5), F(4), M(3), M(2), M(1)], "Ж") === 5);
 check("записи без номера не мешают", isThrough([{ no_male: null, no_female: null }, M(1), F(2), M(3), F(4)]));
+
+console.log("\nПравка пола меняет номер (Роман 07.12.2026, п. 92)\n");
+// Список «Набрано» — от последней к первой; у записей id и место в книге.
+const R = (id, book, row) => ({ id, book, ...row });
+const year = [R(6, 6, F(4)), R(5, 5, M(3)), R(4, 4, F(3)), R(3, 3, F(2)), R(2, 2, M(2)), R(1, 1, F(1)), R(0, 0, M(1))];
+check("девочка 4 стала мальчиком — мальчик перед ней 3 → 4", countOnSexChange(year, 6, "М", 4) === 4);
+check("девочка 3 стала мальчиком — мальчик перед ней 2 → 3 (дальше — не смотрим)", countOnSexChange(year, 4, "М", 3) === 3);
+check("мальчик 3 стал девочкой — девочка перед ним 3 → 4", countOnSexChange(year, 5, "Ж", 3) === 4);
+check("первая запись года сменила пол — 1", countOnSexChange(year, 0, "Ж", 1) === 1);
+check("без места в книге — по порядку ввода",
+  countOnSexChange([{ id: 3, ...F(40) }, { id: 2, ...F(39) }, { id: 1, ...M(35) }], 3, "М", 40) === 36);
+const thr = [R(5, 5, F(5)), R(4, 4, M(4)), R(3, 3, F(3)), R(2, 2, M(2)), R(1, 1, M(1))];
+check("сквозной год — номер не меняется", countOnSexChange(thr, 5, "М", 5) === 5);
+check("запись не в списке — номер не меняется", countOnSexChange(year, 99, "М", 7) === 7);
+check("пол записи по колонке номера", columnSex(M(2)) === "М" && columnSex(F(2)) === "Ж" && columnSex({ no_male: null, no_female: null }) === null);
 
 console.log("\nЦвет строки «Набрано» по полу (задача 4, 19.11.2026)\n");
 check("рождение № м. → мальчик", rowSex({ no_male: 4, no_female: null }) === "М");

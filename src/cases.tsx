@@ -73,10 +73,10 @@ export function CaseLine({ section, rows, value, onChange }: {
   section: 1 | 2 | 3; rows: ArchRow[]; value: number; onChange: (id: number) => void;
 }) {
   const row = rows.find((r) => r.case.id === value);
-  const own = (r: ArchRow) => r.years.some((y) => y[COUNT_OF[section]] > 0);
-  // Сначала дела, где у этой вкладки есть записи, потом остальные; внутри —
-  // по годам (порядок `arch_list`, п. 86).
-  const ordered = [...rows.filter(own), ...rows.filter((r) => !own(r))];
+  // Все дела — по годам (порядок `arch_list`, п. 86) на каждой вкладке
+  // (Олег 07.12.2026, п. 91: на «Браках» и «Смертях» дела с записями этой
+  // вкладки стояли первыми, и список выглядел не по годам).
+  const ordered = rows;
   return (
     <div className="caseline" data-case-line={section}>
       <span className="caseline-label">Дело:</span>{" "}

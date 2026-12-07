@@ -14,7 +14,7 @@ import Suggest from "./Suggest";
 import { EntryOrderToggle, shownOrder, useEntryOrder } from "./entryorder";
 import { useFormClergy } from "./clergy";
 import { useFullIof } from "./FullIof";
-import { eventYearOf, nextCount, riteBeforeEvent, rowSexClass, splitCount, type Sex } from "./count";
+import { columnSex, countOnSexChange, eventYearOf, nextCount, riteBeforeEvent, rowSexClass, splitCount, type Sex } from "./count";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
 import { parseAge } from "./age";
@@ -526,6 +526,14 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
     // года (проверяющий 08.10.2026).
     setCount(nextCount(saved, deadSex));
   }, [saved, deadSex, editingId]);
+  // Запись на правке: сменился пол умершего — номер из счёта нового пола
+  // (как в «Рождениях», п. 92), пока номер не трогали руками.
+  const editSex = useRef<Sex | null>(null);
+  useEffect(() => {
+    if (editingId === null || countManual.current || !deadSex || deadSex === editSex.current) return;
+    if (editSex.current !== null) setCount((c) => countOnSexChange(saved, editingId, deadSex, c));
+    editSex.current = deadSex;
+  }, [deadSex, editingId]);
 
   // Предохранитель «забытая страница» — по сохранённым записям года.
   const pageGuard = editingId === null ? pageOverflow(saved.map((e) => e.page), page) : null;
@@ -732,7 +740,10 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       }
     }
     // И счёт: разбор пола мог ещё не дойти до поля — считаем тем же правилом.
-    const auto = editingId === null && !countManual.current ? nextCount(saved, sex) : null;
+    const auto = editingId === null && !countManual.current ? nextCount(saved, sex)
+      // Правка: пол сменили и сразу Ctrl+Enter — номер тем же правилом (п. 92).
+      : editingId !== null && !countManual.current && sex && editSex.current && sex !== editSex.current
+        ? countOnSexChange(saved, editingId, sex, count) : null;
     const columns = splitCount(auto ?? count, sex);
     if (columns === null) {
       const buttons = root.current?.querySelector<HTMLButtonElement>(".sexpick button");
@@ -897,6 +908,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       const rm = by("deceased_relative");
       setPage(e.page);
       setCount(e.no_male ?? e.no_female ?? null);
+      countManual.current = false;
+      editSex.current = columnSex(e) ?? ((dm?.gender as Sex | null | undefined) ?? null);
       setDeathDay(e.event_day); setDeathMonth(e.event_month);
       setBurialDay(e.rite_day); setBurialMonth(e.rite_month);
       setBurialNextYear(e.rite_year !== null && e.event_year !== null && e.event_year < e.rite_year);

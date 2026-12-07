@@ -32,6 +32,36 @@ export function splitCount(count: number | null, sex: Sex | null): CountColumns 
   return null;
 }
 
+/** Пол записи по колонке её номера; номера нет — null. */
+export function columnSex(row: Counted): Sex | null {
+  return row.no_male !== null ? "М" : row.no_female !== null ? "Ж" : null;
+}
+
+/**
+ * Номер записи на правке, когда у неё сменился пол (Роман 07.12.2026, п. 92:
+ * «Евдокия» → «Евдоким» — колонка стала мужской, а число осталось из счёта
+ * девочек). Номер предыдущей по книге записи нового пола + 1, такой нет — 1.
+ * В сквозном году номер общий — не меняется. Другие записи не трогаются.
+ * Порядок книги — `book` (у всех записей), иначе порядок ввода (список
+ * «Набрано» — от последней записи к первой).
+ */
+export function countOnSexChange(saved: (Counted & { id: number; book?: number })[], id: number, sex: Sex,
+                                  current: number | null): number | null {
+  if (isThrough(saved)) return current;
+  const byBook = saved.every((e) => e.book !== undefined);
+  const at = (e: { book?: number }, i: number) => byBook ? e.book! : saved.length - i;
+  const me = saved.findIndex((e) => e.id === id);
+  if (me < 0) return current;
+  const mine = at(saved[me], me);
+  let best: { at: number; no: number } | null = null;
+  saved.forEach((e, i) => {
+    const no = sex === "М" ? e.no_male : e.no_female;
+    if (e.id === id || no === null || at(e, i) >= mine) return;
+    if (!best || at(e, i) > best.at) best = { at: at(e, i), no };
+  });
+  return best === null ? 1 : (best as { no: number }).no + 1;
+}
+
 /**
  * Пол строки списка «Набрано» — для цвета (задача 4, 19.11.2026: мужчины
  * голубые, женщины розовые). Сначала пол человека, если он известен

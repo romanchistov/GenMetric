@@ -133,22 +133,34 @@ pub fn surname_pair(surname: &str) -> (String, String) {
 /// отчества, с именем и полом; родственник «мать» с фамилией; родственника
 /// «отец» с именем нет. Фамилия — без девичьей в скобках и «(?)», в форме пола
 /// умершего. Нечего менять — None.
+///
+/// С 07.12.2026 (Роман, Бэклог р. 3 п. 93: «незаконнорожденным детям не
+/// присваиваются фамилии от матери. Должны присваиваться») — и ребёнку в
+/// «Рождениях»: отца (роль `father`) с именем нет, у матери (`mother`) есть
+/// фамилия. Пол — у ребёнка, нет его — по колонке номера.
 pub fn with_mother_surname(entry: &EntryInput) -> Option<EntryInput> {
     let text = |v: &Option<String>| v.as_deref().map(str::trim).unwrap_or("").to_string();
+    let birth = entry.section == 1;
     let kin = |p: &PersonInput, word: &str| p.role_code.starts_with("deceased_")
         && normalize(&text(&p.kinship)).starts_with(word);
-    if entry.persons.iter().any(|p| kin(p, "отец") && !(text(&p.first_name).is_empty() && text(&p.surname).is_empty())) {
+    let is_father = |p: &PersonInput| if birth { p.role_code == "father" } else { kin(p, "отец") };
+    let is_mother = |p: &PersonInput| if birth { p.role_code == "mother" } else { kin(p, "мать") };
+    if entry.persons.iter().any(|p| is_father(p) && !(text(&p.first_name).is_empty() && text(&p.surname).is_empty())) {
         return None;
     }
-    let mother = entry.persons.iter().find(|p| kin(p, "мать"))?;
+    let mother = entry.persons.iter().find(|p| is_mother(p))?;
     let surname = text(&mother.surname).split('(').next().unwrap_or("").trim().to_string();
     if surname.is_empty() {
         return None;
     }
-    let i = entry.persons.iter().position(|p| p.role_code == "deceased")?;
+    let who = if birth { "child" } else { "deceased" };
+    let i = entry.persons.iter().position(|p| p.role_code == who)?;
     let dead = &entry.persons[i];
     let first = text(&dead.first_name);
-    let female = match dead.gender.as_deref() { Some("Ж") => true, Some("М") => false, _ => return None };
+    let by_column = if entry.no_female.is_some() { Some("Ж") } else if entry.no_male.is_some() { Some("М") } else { None };
+    let female = match dead.gender.as_deref().or(if birth { by_column } else { None }) {
+        Some("Ж") => true, Some("М") => false, _ => return None,
+    };
     if first.is_empty() || is_no_name(&first) || first.contains('*') || !text(&dead.surname).is_empty() || !text(&dead.patronymic).is_empty() {
         return None;
     }
@@ -2150,6 +2162,34 @@ mod tests {
         assert_eq!(mother_surnames_fill(&conn, &[son]).unwrap(), 1);
         assert_eq!(dead_surname(son).as_deref(), Some("Пробов"));
         assert!(mother_surname_pending(&conn).unwrap().is_empty(), "второй раз — нечего");
+
+        // Рождения (Роман 07.12.2026, п. 93): незаконнорожденный — отца нет.
+        let birth = |male: Option<i64>, female: Option<i64>, persons: Vec<PersonInput>| EntryInput {
+            id: None, case_id: 1, section: 1, page: None, no_male: male, no_female: female,
+            event_day: None, event_month: None, event_year: Some(1897), rite_day: None, rite_month: None,
+            rite_year: Some(1897), note: None, uncertain: None, scan_file: None, persons,
+        };
+        let child_surname = |id: i64| -> Option<String> {
+            conn.query_row("SELECT surname FROM person_mention WHERE entry_id = ?1 AND role_code = 'child'", [id], |r| r.get(0)).unwrap()
+        };
+        let girl = save_entry(&conn, &birth(None, Some(1), vec![p("child", "Христина", "", "", "Ж", None),
+                                                               p("mother", "Домника", "Ефимова", "Пробова", "Ж", None)])).unwrap().id;
+        assert_eq!(child_surname(girl).as_deref(), Some("Пробова"), "дочери без отца — фамилия матери");
+        let boy = save_entry(&conn, &birth(Some(1), None, vec![p("child", "Евдоким", "", "", "М", None),
+                                                              p("mother", "Домника", "Ефимова", "Пробова", "Ж", None)])).unwrap().id;
+        assert_eq!(child_surname(boy).as_deref(), Some("Пробов"), "сыну — мужская форма");
+        let mut no_sex = p("child", "Савва", "", "", "М", None);
+        no_sex.gender = None;
+        let by_col = save_entry(&conn, &birth(Some(2), None, vec![no_sex, p("mother", "Анна", "Петрова", "Пробова", "Ж", None)])).unwrap().id;
+        assert_eq!(child_surname(by_col).as_deref(), Some("Пробов"), "пола нет — по колонке номера");
+        let fathered = save_entry(&conn, &birth(Some(3), None, vec![p("child", "Илья", "", "", "М", None),
+                                                                   p("father", "Петр", "Иванов", "Тестов", "М", None),
+                                                                   p("mother", "Анна", "Петрова", "Тестова", "Ж", None)])).unwrap().id;
+        assert_eq!(child_surname(fathered), None, "отец записан — фамилия ребёнку не пишется");
+        conn.execute("UPDATE person_mention SET surname = NULL WHERE entry_id = ?1 AND role_code = 'child'", [girl]).unwrap();
+        assert_eq!(mother_surname_pending(&conn).unwrap(), vec![girl], "набранное раньше рождение — к дописыванию");
+        assert_eq!(mother_surnames_fill(&conn, &[girl]).unwrap(), 1);
+        assert_eq!(child_surname(girl).as_deref(), Some("Пробова"));
         drop(conn);
         let _ = std::fs::remove_file(&path);
     }

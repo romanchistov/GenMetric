@@ -1348,7 +1348,8 @@ def incident_20261010_skany_ryadom_s_formoj():
     scan = read("src/scan.tsx")
     check("щелчок в скане не уводит курсор из поля: просмотрщик фокус не берёт, нажатие мыши не переводит его",
           "v.canvas.focus = () => undefined;" in scan
-          and 'onMouseDownCapture={(e) => { if (!(e.target as HTMLElement).closest("[data-scan-no]")) e.preventDefault(); }}' in scan
+          # С 07.12.2026 (п. 90) нажатие пропускает и список вложенных папок.
+          and 'onMouseDownCapture={(e) => { if (!(e.target as HTMLElement).closest("[data-scan-no], [data-scan-sub]")) e.preventDefault(); }}' in scan
           and "keyboardNavEnabled: false" in scan)
     check("кнопки блока скана курсор у формы не забирают",
           "const keep = { onMouseDown: (e: React.MouseEvent) => e.preventDefault() };" in scan and scan.count("{...keep}") >= 7)
@@ -2562,7 +2563,7 @@ def incident_20261019_oshibki_svyazej():
           "pub fn strip_place_type(" in read("src-tauri/core/src/text.rs")
           and "crate::text::strip_place_type(name)" in read("src-tauri/core/src/lib.rs")
           and "WHEN substr(n, 1, 2) IN ('д.', 'с.'" in blocks["export_prepare"])
-    check("полное ИОФ — в строке разбора, без второй строки", "modernOverride={fullChild}" in read("src/BirthForm.tsx")
+    check("полное ИОФ — в строке разбора, без второй строки", "modernOverride={fullChild ?? childByMother}" in read("src/BirthForm.tsx")
           and "data-full-iof" not in read("src/FullIof.tsx"))
 
 
@@ -3515,7 +3516,45 @@ def incident_20261204_obshchaya_papka_del():
           and "{withSections(r)}</option>" in ui and "<b data-case-title>{row ? withSections(row)" in ui)
 
 
+def incident_20261207_otvety_na_1_0_8():
+    """Роман и Олег 07.12.2026 (ответы на 1.0.8, Бэклог р. 3 пп. 90–93):
+    список вложенных папок скана не раскрывался мышью («тыкаю в него и
+    ничего не происходит»); на «Браках» и «Смертях» дела над формой — «не по
+    годам»; правка «Евдокия» → «Евдоким» оставила номер из счёта девочек;
+    незаконнорожденному не досталась фамилия матери.
+
+    Защита: перехват нажатия в блоке скана пропускает `[data-scan-sub]`, и
+    уход в список — не уход из поля (`toScanNo`); `CaseLine` — порядок
+    `arch_list` без деления на «свои» дела; `countOnSexChange` на правке —
+    в эффекте и в `save()` обеих форм (тесты `test_count.mjs`);
+    `with_mother_surname` знает «Рождения», отбор набранных — UNION по
+    ребёнку (тест крейта `infant_gets_mother_surname`). Стенды s128, s129.
+    """
+    scan = read("src/scan.tsx")
+    focus = read("src/focus.ts")
+    cases = read("src/cases.tsx")
+    count = read("src/count.ts")
+    birth = read("src/BirthForm.tsx")
+    death = read("src/DeathForm.tsx")
+    rec = read("src-tauri/core/src/records.rs")
+    sql = read("db/statements.sql")
+    check("список вложенных папок скана получает нажатие мыши",
+          'closest("[data-scan-no], [data-scan-sub]")) e.preventDefault()' in scan
+          and 'matches("[data-scan-no], [data-scan-sub]")' in focus and "function leaveSub()" in scan)
+    check("дела над формой — по годам на всех вкладках",
+          "const ordered = rows;" in cases and "rows.filter(own)" not in cases)
+    check("правка пола меняет номер — в эффекте и при Ctrl+Enter, обе формы",
+          "export function countOnSexChange(" in count
+          and all(f.count("countOnSexChange(saved, editingId") == 2 for f in (birth, death))
+          and all("editSex.current = columnSex(e)" in f for f in (birth, death)))
+    check("ребёнку без отца в «Рождениях» — фамилия матери",
+          'let who = if birth { "child" } else { "deceased" };' in rec
+          and "WHERE c.role_code = 'child' AND trim(coalesce(c.surname, '')) = ''" in sql
+          and "fn infant_gets_mother_surname()" in rec and "Рождения (Роман 07.12.2026, п. 93)" in rec)
+
+
 ИНЦИДЕНТЫ = [
+    incident_20261207_otvety_na_1_0_8,
     incident_20261204_obshchaya_papka_del,
     incident_20261202_veroispovedanie_ne_zapominaetsya,
     incident_20261203_skany_posle_perehoda,

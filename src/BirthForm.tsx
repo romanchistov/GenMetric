@@ -1300,7 +1300,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
           label="Ребёнок"
           singleWord
           nameSurname={nameSurnameNow({ iof: child, nameSurname: childIF })}
-          onNameSurname={setChildIF}
+          onNameSurname={childIF ? setChildIF : undefined}
           modernOverride={fullChild ?? childByMother}
           value={child}
           onChange={(text, parsed) => {

@@ -13,7 +13,7 @@ import PageField from "./PageField";
 import ClergyBlock from "./ClergyBlock";
 import NextYear from "./NextYear";
 import { useFormClergy } from "./clergy";
-import { columnSex, countOnSexChange, eventYearOf, nextCount, riteBeforeEvent, rowSexClass, splitCount, type Sex } from "./count";
+import { columnSex, countOnSexChange, eventYearOf, isThrough, nextCount, riteBeforeEvent, rowSexClass, splitCount, THROUGH_TITLE, type Sex } from "./count";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
 import { AUTO_RANK_GODPARENT, useParishFlag } from "./flags";
@@ -1272,6 +1272,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
               08.10.2026). Мышью и кнопками «+/−» поправить можно. */}
           <NumberField
             label="Счёт"
+            note={isThrough(saved) ? "сквозной" : null}
+            noteTitle={THROUGH_TITLE}
             value={count}
             onChange={typeCount}
             min={1}

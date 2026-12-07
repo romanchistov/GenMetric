@@ -14,7 +14,7 @@ import Suggest from "./Suggest";
 import { EntryOrderToggle, shownOrder, useEntryOrder } from "./entryorder";
 import { useFormClergy } from "./clergy";
 import { useFullIof } from "./FullIof";
-import { columnSex, countOnSexChange, eventYearOf, nextCount, riteBeforeEvent, rowSexClass, splitCount, type Sex } from "./count";
+import { columnSex, countOnSexChange, eventYearOf, isThrough, nextCount, riteBeforeEvent, rowSexClass, splitCount, THROUGH_TITLE, type Sex } from "./count";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
 import { parseAge } from "./age";
@@ -1143,7 +1143,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
           <PageField label="Стр." value={page} onChange={setPage} />
           {/* Вне обхода клавишами: счёт ставится сам, по полу умершего (Роман
               08.10.2026). Мышью и кнопками «+/−» поправить можно. */}
-          <NumberField label="Счёт" value={count} onChange={typeCount} min={1} inputRef={countField} noTab />
+          <NumberField label="Счёт" note={isThrough(saved) ? "сквозной" : null} noteTitle={THROUGH_TITLE}
+                       value={count} onChange={typeCount} min={1} inputRef={countField} noTab />
         </div>
         {entryScan.pageHint(page)}
         <div className="row wrap">

@@ -32,6 +32,11 @@ export function splitCount(count: number | null, sex: Sex | null): CountColumns 
   return null;
 }
 
+/** Пояснение к слову «сквозной» у поля «Счёт» (Роман 07.12.2026: «чтобы
+ *  пользователь как-то понимал что сквозной счет уже включился»). */
+export const THROUGH_TITLE = "В этом году номера мальчиков и девочек идут подряд — так набраны записи. "
+  + "Чтобы вернуть счёт по полу, поправьте номер руками";
+
 /** Пол записи по колонке её номера; номера нет — null. */
 export function columnSex(row: Counted): Sex | null {
   return row.no_male !== null ? "М" : row.no_female !== null ? "Ж" : null;

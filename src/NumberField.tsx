@@ -32,10 +32,14 @@ type Props = {
    *  «+» из пустого давал 1700, и скан уносил выбранную папку на 1700 год —
    *  долг п. 17, ревьюер 24.11.2026). */
   noEmptyStep?: boolean;
+  /** Слово после подписи (счёт «сквозной», Роман 07.12.2026) и пояснение
+   *  к нему при наведении. Дописывается стилем, текст подписи тот же. */
+  note?: string | null;
+  noteTitle?: string;
 };
 
 export default function NumberField({
-  label, value, onChange, min = 0, max: limit, width, inputRef, noTab, onLeave, auto, noEmptyStep,
+  label, value, onChange, min = 0, max: limit, width, inputRef, noTab, onLeave, auto, noEmptyStep, note, noteTitle,
 }: Props) {
   const max = limit ?? 9999;
   const own = useRef<HTMLInputElement>(null);
@@ -88,7 +92,7 @@ export default function NumberField({
 
   return (
     <div className="field num" style={width ? { width } : undefined}>
-      <label>{label}</label>
+      <label data-note={note || undefined} title={note ? noteTitle : undefined}>{label}</label>
       <div className="fieldbody numrow">
         <button type="button" onClick={() => click(-1)} tabIndex={-1} aria-label="Меньше">
           −

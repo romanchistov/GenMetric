@@ -909,7 +909,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       setPage(e.page);
       setCount(e.no_male ?? e.no_female ?? null);
       countManual.current = false;
-      editSex.current = columnSex(e) ?? ((dm?.gender as Sex | null | undefined) ?? null);
+      // Пол при открытии — у человека, колонка номера — только без него (проверяющий 07.12).
+      editSex.current = ((dm?.gender as Sex | null | undefined) ?? null) ?? columnSex(e);
       setDeathDay(e.event_day); setDeathMonth(e.event_month);
       setBurialDay(e.rite_day); setBurialMonth(e.rite_month);
       setBurialNextYear(e.rite_year !== null && e.event_year !== null && e.event_year < e.rite_year);

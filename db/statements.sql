@@ -231,7 +231,11 @@ SELECT DISTINCT c.entry_id
   JOIN person_mention m ON m.entry_id = c.entry_id AND m.role_code = 'mother'
                        AND trim(coalesce(m.surname, '')) <> ''
  WHERE c.role_code = 'child' AND trim(coalesce(c.surname, '')) = '' AND trim(coalesce(c.patronymic, '')) = ''
-   AND trim(coalesce(c.first_name, '')) <> '';
+   AND trim(coalesce(c.first_name, '')) <> ''
+   -- Отец с именем или фамилией — не кандидат: иначе отбор брал почти все
+   -- рождения и проверял их при каждом открытии прихода (ревьюер 07.12.2026).
+   AND NOT EXISTS (SELECT 1 FROM person_mention f WHERE f.entry_id = c.entry_id AND f.role_code = 'father'
+                     AND (trim(coalesce(f.first_name, '')) <> '' OR trim(coalesce(f.surname, '')) <> ''));
 
 -- @case_twin_drop
 DELETE FROM mk_case WHERE id = :id;
@@ -2364,7 +2368,9 @@ SELECT e.id AS entry_id,
                      || coalesce(CASE WHEN p.role_code = 'child'
                                       THEN CASE WHEN p.gender = 'Ж' THEN d.patr_f ELSE d.patr_m END
                                       ELSE p.patr_m END || ' ', '')
-                     || coalesce(CASE WHEN p.role_code = 'child' THEN f.surname_base ELSE p.surname_b END, ''))
+                     -- Ребёнок без отца — со своей фамилией (по матери, п. 93): иначе
+                     -- она давала ложное «Имена в МК» (ревьюер 07.12.2026).
+                     || coalesce(CASE WHEN p.role_code = 'child' THEN coalesce(f.surname_base, p.surname_b) ELSE p.surname_b END, ''))
              ORDER BY CASE p.role_code WHEN 'groom' THEN 1 WHEN 'groom_relative' THEN 2 WHEN 'bride' THEN 3
                                        WHEN 'bride_relative' THEN 4 WHEN 'bride_parent' THEN 4
                                        ELSE 10 + p.sort_order END, p.id)) AS author,
@@ -2856,7 +2862,9 @@ WITH p AS (
 ),
 q AS (
     SELECT p.*,
-           CASE WHEN p.role_code = 'child' THEN p.father_surname ELSE p.surname_base END AS fam0,
+           -- Ребёнок без отца — своя фамилия (по матери, п. 93, ревьюер 07.12.2026).
+           CASE WHEN p.role_code = 'child' THEN coalesce(nullif(p.father_surname, ''), nullif(p.surname_base, ''))
+                ELSE p.surname_base END AS fam0,
            CASE WHEN p.role_code = 'child' THEN
                 (SELECT CASE WHEN coalesce(p.gender, CASE WHEN p.no_female IS NOT NULL THEN 'Ж' END) = 'Ж'
                              THEN d.patr_f ELSE d.patr_m END

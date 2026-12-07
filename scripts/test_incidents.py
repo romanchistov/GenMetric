@@ -3546,11 +3546,21 @@ def incident_20261207_otvety_na_1_0_8():
     check("правка пола меняет номер — в эффекте и при Ctrl+Enter, обе формы",
           "export function countOnSexChange(" in count
           and all(f.count("countOnSexChange(saved, editingId") == 2 for f in (birth, death))
-          and all("editSex.current = columnSex(e)" in f for f in (birth, death)))
+          and all("?? null) ?? columnSex(e);" in f for f in (birth, death)))
     check("ребёнку без отца в «Рождениях» — фамилия матери",
           'let who = if birth { "child" } else { "deceased" };' in rec
           and "WHERE c.role_code = 'child' AND trim(coalesce(c.surname, '')) = ''" in sql
           and "fn infant_gets_mother_surname()" in rec and "Рождения (Роман 07.12.2026, п. 93)" in rec)
+    # Ревьюер 07.12.2026: дописанная фамилия в поле ребёнка разбиралась бы
+    # отчеством («Христина Петрова»); отбор брал все рождения; выгрузки.
+    check("дописанная фамилия матери не идёт в поле ребёнка, иная — с «ИФ»",
+          'setChild(ch ? (byMother ? iof({ ...ch, surname: null }) : iof(ch)) : "");' in birth
+          and "nameSurname: nameSurnameNow({ iof: properChild, nameSurname: childIF })" in birth)
+    check("отбор при открытии прихода — только рождения без отца",
+          "AND NOT EXISTS (SELECT 1 FROM person_mention f WHERE f.entry_id = c.entry_id AND f.role_code = 'father'" in sql)
+    check("выгрузки: «МК» — фамилия ребёнка без отца, Familio — без ложного «Имена в МК»",
+          "coalesce(nullif(p.father_surname, ''), nullif(p.surname_base, ''))" in sql
+          and "coalesce(f.surname_base, p.surname_b)" in sql)
 
 
 ИНЦИДЕНТЫ = [

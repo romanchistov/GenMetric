@@ -218,6 +218,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
 
   const [child, setChild] = useState("");
   const [childParsed, setChildParsed] = useState<Parsed | null>(null);
+  /** «ИФ» у ребёнка: запись на правке с фамилией ребёнка без отчества. */
+  const [childIF, setChildIF] = useState(false);
   // Примечание записи: у ребёнка нет своего «Прим.», и пометка «Имя в
   // документе: …» после сверки идёт сюда (entry.note).
   const [entryNote, setEntryNote] = useState("");
@@ -807,7 +809,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
       }
       const properChild = titleCase(childText);
       if (childText.trim() && (!parsedChild || properChild !== child))
-        parsedChild = await invoke<Parsed>("parse_iof", { text: properChild });
+        parsedChild = await invoke<Parsed>("parse_iof", { text: properChild, nameSurname: nameSurnameNow({ iof: properChild, nameSurname: childIF }) });
     } catch (e) {
       report("Не удалось разобрать имена перед сохранением", e);
       return;
@@ -1091,14 +1093,27 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
           : { ...base };
       const by = (role: string) => e.persons.find((m) => m.role_code === role);
       const ch = by("child");
-      setChild(ch ? iof(ch) : "");
+      // Фамилия матери, которую дописала программа (п. 93), в поле не идёт:
+      // поле — имя, и «Христина Петрова» при сохранении разобралась бы как
+      // имя с отчеством (ревьюер 07.12.2026). Сохранение допишет её снова —
+      // в форме пола ребёнка. Иная фамилия ребёнка остаётся, с отметкой «ИФ».
+      const fatherM = by("father");
+      const motherBase = (by("mother")?.surname ?? "").split("(")[0].trim();
+      const chSurname = (ch?.surname ?? "").trim();
+      const byMother = !!ch && !!chSurname && !!motherBase && !ch.patronymic?.trim()
+        && !(fatherM?.first_name?.trim() || fatherM?.surname?.trim())
+        && [motherBase, masculineSurname(motherBase), feminineSurname(motherBase)].includes(chSurname);
+      setChild(ch ? (byMother ? iof({ ...ch, surname: null }) : iof(ch)) : "");
+      setChildIF(!!ch && !byMother && nameSurnameOf(ch));
       setChildParsed(null);
       setChildSexManual((ch?.gender as Sex | null | undefined) ?? null);
       setAskSex(false);
       setPage(e.page);
       setCount(e.no_male ?? e.no_female ?? null);
       countManual.current = false;
-      editSex.current = columnSex(e) ?? ((ch?.gender as Sex | null | undefined) ?? null);
+      // Пол при открытии — у человека, колонка номера — только без него: у старых
+      // записей они расходятся, и открытие само сменило бы номер (проверяющий 07.12).
+      editSex.current = ((ch?.gender as Sex | null | undefined) ?? null) ?? columnSex(e);
       setBirthDay(e.event_day);
       setBirthMonth(e.event_month);
       // Год формы — год книги, то есть год крещения (у записи «в предыдущем
@@ -1188,6 +1203,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     surnameDoneFor.current = null;
     childDocFor.current = {};
     setChild("");
+    setChildIF(false);
     setChildParsed(null);
     setEntryNote("");
     setChildSexManual(null);
@@ -1283,6 +1299,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
         <IofField
           label="Ребёнок"
           singleWord
+          nameSurname={nameSurnameNow({ iof: child, nameSurname: childIF })}
+          onNameSurname={setChildIF}
           modernOverride={fullChild ?? childByMother}
           value={child}
           onChange={(text, parsed) => {

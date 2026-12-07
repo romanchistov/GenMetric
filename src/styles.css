@@ -322,7 +322,7 @@ button.primary:disabled { opacity: 0.6; cursor: default; }
 }
 /* Слово после подписи — стилем, текст подписи тот же («Счёт сквозной»,
    Роман 07.12.2026): сценарии ищут поле по подписи. */
-.field > label[data-note]::after { content: " " attr(data-note); color: var(--accent, #1f5fa8); font-weight: 600; }
+.field > label[data-note]::after { content: " " attr(data-note); color: var(--accent); font-weight: 600; }
 .fieldbody { position: relative; min-width: 0; }
 .fieldbody input { width: 100%; padding: 0.16em 0.5em; line-height: 1.25; }
 

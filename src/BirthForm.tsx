@@ -220,6 +220,9 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const [childParsed, setChildParsed] = useState<Parsed | null>(null);
   /** «ИФ» у ребёнка: запись на правке с фамилией ребёнка без отчества. */
   const [childIF, setChildIF] = useState(false);
+  /** Флажок «ИФ» у ребёнка виден всю правку записи, где он был (ревьюер
+   *  07.12.2026: снятый по ошибке иначе не вернуть). */
+  const [childIFBox, setChildIFBox] = useState(false);
   // Примечание записи: у ребёнка нет своего «Прим.», и пометка «Имя в
   // документе: …» после сверки идёт сюда (entry.note).
   const [entryNote, setEntryNote] = useState("");
@@ -1105,6 +1108,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
         && [motherBase, masculineSurname(motherBase), feminineSurname(motherBase)].includes(chSurname);
       setChild(ch ? (byMother ? iof({ ...ch, surname: null }) : iof(ch)) : "");
       setChildIF(!!ch && !byMother && nameSurnameOf(ch));
+      setChildIFBox(!!ch && !byMother && nameSurnameOf(ch));
       setChildParsed(null);
       setChildSexManual((ch?.gender as Sex | null | undefined) ?? null);
       setAskSex(false);
@@ -1204,6 +1208,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     childDocFor.current = {};
     setChild("");
     setChildIF(false);
+    setChildIFBox(false);
     setChildParsed(null);
     setEntryNote("");
     setChildSexManual(null);
@@ -1302,7 +1307,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
           label="Ребёнок"
           singleWord
           nameSurname={nameSurnameNow({ iof: child, nameSurname: childIF })}
-          onNameSurname={childIF ? setChildIF : undefined}
+          onNameSurname={childIFBox ? setChildIF : undefined}
           modernOverride={fullChild ?? childByMother}
           value={child}
           onChange={(text, parsed) => {

@@ -33,6 +33,21 @@ pub struct ArchCase {
     /// (схема 17, Олег 02.12.2026). Сохранение реквизитов его не меняет.
     #[serde(default)]
     pub done: bool,
+    /// Документ (схема 18): пусто — метрическая книга, «list» — список.
+    #[serde(default)]
+    pub doc_kind: Option<String>,
+    /// Наименование списка и его год (только у списка).
+    #[serde(default)]
+    pub list_title: Option<String>,
+    #[serde(default)]
+    pub list_year: Option<i64>,
+}
+
+impl ArchCase {
+    /// Дело — документ-список, а не метрическая книга.
+    pub fn is_list(&self) -> bool {
+        self.doc_kind.as_deref() == Some(crate::lists::KIND_LIST)
+    }
 }
 
 /// Год дела в списке «Дела»: записей по разделам.
@@ -51,6 +66,7 @@ pub struct CaseRow {
     pub case: ArchCase,
     pub shown: String,
     pub years: Vec<YearCount>,
+    /// Записи дела; у списка — строки (схема 18).
     pub entries: i64,
 }
 
@@ -68,6 +84,7 @@ fn read(r: &rusqlite::Row) -> rusqlite::Result<ArchCase> {
         church: r.get(5)?, village: r.get(6)?, uyezd: r.get(7)?, guberniya: r.get(8)?,
         title: r.get(9)?, title_manual: r.get::<_, Option<i64>>(10)?.unwrap_or(0) != 0,
         done: r.get::<_, Option<i64>>(11)?.unwrap_or(0) != 0,
+        doc_kind: r.get(12)?, list_title: r.get(13)?, list_year: r.get(14)?,
     })
 }
 
@@ -140,12 +157,30 @@ pub fn cipher(c: &ArchCase) -> String {
 /// Бэклог р. 3 п. 74: они и так перечислены под названием).
 pub fn auto_title(c: &ArchCase, years: &[YearCount]) -> String {
     let place = nz(&c.village).or_else(|| nz(&c.church)).unwrap_or_else(|| "Дело".to_string());
+    // Список (схема 18): место, год и наименование — «Горелое 1917, список
+    // избирателей»; годов записей у него нет.
+    if c.is_list() {
+        let head = match c.list_year { Some(y) => format!("{place} {y}"), None => place };
+        return match nz(&c.list_title) {
+            Some(t) => format!("{head}, {}", lower_first(&t)),
+            None => format!("{head}, список"),
+        };
+    }
     let ys: Vec<i64> = years.iter().filter(|y| y.births + y.marriages + y.deaths > 0).filter_map(|y| y.year).collect();
     if ys.is_empty() {
         let cipher = cipher(c);
         return if cipher.is_empty() { format!("{place}, новое дело") } else { format!("{place}, {cipher}") };
     }
     format!("{place} {}", years_text(&ys))
+}
+
+/// Первая буква — строчная: наименование идёт в название после запятой.
+fn lower_first(t: &str) -> String {
+    let mut ch = t.chars();
+    match ch.next() {
+        Some(f) => f.to_lowercase().chain(ch).collect(),
+        None => String::new(),
+    }
 }
 
 /// Пересчитать названия дел, которые не правили руками.
@@ -165,6 +200,7 @@ pub fn refresh_titles(conn: &Connection) -> Result<(), String> {
 /// номер дела в программе), чтобы их можно было различить.
 pub fn list(conn: &Connection) -> Result<Vec<CaseRow>, String> {
     let counts = counts(conn)?;
+    let list_rows = crate::lists::counts(conn)?;
     let cases = all(conn)?;
     let titles: Vec<String> = cases.iter().map(|c| {
         nz(&c.title).unwrap_or_else(|| auto_title(c, counts.get(&c.id).map(Vec::as_slice).unwrap_or(&[])))
@@ -177,7 +213,8 @@ pub fn list(conn: &Connection) -> Result<Vec<CaseRow>, String> {
             titles[i].clone()
         };
         let years = counts.get(&c.id).cloned().unwrap_or_default();
-        let entries = years.iter().map(|y| y.births + y.marriages + y.deaths).sum();
+        let entries = years.iter().map(|y| y.births + y.marriages + y.deaths).sum::<i64>()
+            + list_rows.get(&c.id).copied().unwrap_or(0);
         CaseRow { case: c, shown, years, entries }
     }).collect::<Vec<_>>()).map(by_years)
 }
@@ -186,8 +223,9 @@ pub fn list(conn: &Connection) -> Result<Vec<CaseRow>, String> {
 /// чтобы они сортировались по годам»), равные — по порядку заведения; дела
 /// без записей — в конце.
 fn by_years(mut rows: Vec<CaseRow>) -> Vec<CaseRow> {
-    let first = |r: &CaseRow| r.years.iter()
-        .filter(|y| y.births + y.marriages + y.deaths > 0).filter_map(|y| y.year).min();
+    // У списка — его год (схема 18).
+    let first = |r: &CaseRow| if r.case.is_list() { r.case.list_year } else { r.years.iter()
+        .filter(|y| y.births + y.marriages + y.deaths > 0).filter_map(|y| y.year).min() };
     rows.sort_by_cached_key(|r| (first(r).is_none(), first(r), r.case.id));
     rows
 }
@@ -212,6 +250,7 @@ pub fn twin_of(conn: &Connection, c: &ArchCase, skip: i64) -> Result<Option<i64>
 pub fn twin_by_cipher(conn: &Connection, c: &ArchCase, skip: i64) -> Result<Option<i64>, String> {
     conn.query_row(&statement("arch_find_cipher")?, rusqlite::named_params! {
         ":archive": t(&c.archive), ":fond": t(&c.fond), ":opis": t(&c.opis), ":delo": t(&c.delo), ":skip": skip,
+        ":doc_kind": c.doc_kind.clone().unwrap_or_default(),
     }, |r| r.get(0)).optional().map_err(|e| e.to_string())
 }
 
@@ -221,6 +260,8 @@ fn insert(conn: &Connection, c: &ArchCase) -> Result<i64, String> {
         ":archive": nz(&c.archive), ":fond": nz(&c.fond), ":opis": nz(&c.opis), ":delo": nz(&c.delo),
         ":church": nz(&c.church), ":village": nz(&c.village), ":uyezd": nz(&c.uyezd), ":guberniya": nz(&c.guberniya),
         ":title": if manual { nz(&c.title) } else { None }, ":title_manual": manual as i64,
+        ":doc_kind": c.is_list().then_some(crate::lists::KIND_LIST),
+        ":list_title": nz(&c.list_title), ":list_year": c.list_year,
     }).map_err(|e| e.to_string())?;
     let id = conn.last_insert_rowid();
     // Номер мог быть у удалённого дела — его настройки новому не достаются.
@@ -615,7 +656,13 @@ pub fn save(conn: &Connection, c: &ArchCase, merge: bool) -> Result<Saved, Strin
             ":id": c.id, ":archive": nz(&c.archive), ":fond": nz(&c.fond), ":opis": nz(&c.opis), ":delo": nz(&c.delo),
             ":church": nz(&c.church), ":village": nz(&c.village), ":uyezd": nz(&c.uyezd), ":guberniya": nz(&c.guberniya),
             ":title": if manual { nz(&c.title) } else { None }, ":title_manual": manual as i64,
+            ":list_title": nz(&c.list_title), ":list_year": c.list_year,
         }).map_err(e)?;
+        // Год списка сменили — расчётный год рождения строк за ним.
+        if c.is_list() {
+            conn.execute(&statement("list_birth_years")?, rusqlite::named_params! { ":arch": c.id, ":year": c.list_year })
+                .map_err(e)?;
+        }
         conn.execute(&statement("arch_spread")?, rusqlite::named_params! { ":id": c.id }).map_err(e)?;
         c.id
     };
@@ -703,12 +750,18 @@ pub fn of_year_case(conn: &Connection, case_id: i64) -> Result<Option<i64>, Stri
 /// нет записей — последнее созданное дело.
 pub fn default_for_section(conn: &Connection, section: i64) -> Result<Option<i64>, String> {
     let e = |e: rusqlite::Error| e.to_string();
-    let last: Option<i64> = conn.query_row(&statement("arch_last_of_section")?, rusqlite::named_params! { ":section": section },
-                                           |r| r.get(0)).optional().map_err(e)?;
+    // Раздел 4 — вкладка «Список» (схема 18): дело последней строки списка.
+    let last: Option<i64> = if section == crate::lists::SECTION {
+        conn.query_row(&statement("list_last_arch")?, [], |r| r.get(0)).optional().map_err(e)?
+    } else {
+        conn.query_row(&statement("arch_last_of_section")?, rusqlite::named_params! { ":section": section },
+                       |r| r.get(0)).optional().map_err(e)?
+    };
     if last.is_some() {
         return Ok(last);
     }
-    conn.query_row(&statement("arch_last_created")?, [], |r| r.get(0)).optional().map_err(e)
+    conn.query_row(&statement("arch_last_created")?, rusqlite::named_params! { ":section": section }, |r| r.get(0))
+        .optional().map_err(e)
 }
 
 #[cfg(test)]

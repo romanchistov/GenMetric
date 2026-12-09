@@ -215,8 +215,42 @@ CREATE TABLE arch_case (
   title_manual  INTEGER,       -- 1 — название поправлено руками
   done          INTEGER,       -- 1 — дело набрано (схема 17), пусто — в работе
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at    TEXT
+  updated_at    TEXT,
+  -- Документ дела (схема 18, спека 2026-12-09-dokumenty-spiski): пусто —
+  -- метрическая книга, 'list' — список (строки — в list_row).
+  doc_kind      TEXT,
+  list_title    TEXT,          -- наименование списка («Список избирателей …»)
+  list_year     INTEGER,       -- год списка
+  list_columns  TEXT           -- колонки списка, JSON: [{id, kind, title, repeat}]
 );
+
+-- Строка документа-списка (схема 18): один человек. Колонки дела — в
+-- arch_case.list_columns, значения — в vals (JSON: id колонки → текст).
+-- Человек из колонки ФИО и возраст разобраны в отдельные поля — для
+-- поиска и выгрузки. НП и блок — над формой, номер свой у пары «НП + блок».
+CREATE TABLE list_row (
+  id                INTEGER PRIMARY KEY,
+  arch_id           INTEGER NOT NULL REFERENCES arch_case (id) ON DELETE CASCADE,
+  place             TEXT,
+  block             TEXT,
+  no                INTEGER,
+  page              TEXT,
+  note              TEXT,          -- комментарий набирающего
+  scan_file         TEXT,
+  vals              TEXT NOT NULL DEFAULT '{}',
+  surname           TEXT,
+  first_name        TEXT,
+  patronymic        TEXT,
+  first_name_modern TEXT,
+  patronymic_modern TEXT,
+  gender            TEXT,
+  age_years         INTEGER,
+  age_months        INTEGER,
+  birth_year        INTEGER,       -- год списка − возраст
+  created_at        TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at        TEXT
+);
+CREATE INDEX ix_list_row ON list_row (arch_id, place, block, no);
 
 -- Дело года: часть архивного дела с записями одного года и своим причтом.
 -- Реквизиты — копия реквизитов дела (arch_id), их читают выгрузка, поиск и

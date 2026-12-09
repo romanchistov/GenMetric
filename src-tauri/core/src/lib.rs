@@ -15,6 +15,7 @@ pub mod docnames;
 pub mod export;
 pub mod import;
 pub mod import_familio;
+pub mod lists;
 pub mod merge;
 pub mod parish;
 pub mod pdf;

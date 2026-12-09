@@ -428,6 +428,10 @@ def main() -> int:
               == "Иван Петров=-, Пётр Сидоров=римско-католического")
         check("отметка «дело набрано» у архивного дела (схема 17)",
               "done" in [r[1] for r in db.execute("PRAGMA table_info(arch_case)")])
+        check("документы-списки: колонки дела и таблица строк (схема 18)",
+              {"doc_kind", "list_title", "list_year", "list_columns"} <= {r[1] for r in db.execute("PRAGMA table_info(arch_case)")}
+              and one("SELECT count(*) FROM sqlite_master WHERE name = 'list_row'") == 1
+              and one("SELECT count(*) FROM sqlite_master WHERE name = 'ix_list_row'") == 1)
         check("«ИФ»: причт, сохранённый фамилией, — с отметкой",
               one("SELECT group_concat(name_surname) FROM clergy_index WHERE iof='Иоанн Скворцов'") == "1")
         check("дубли причта без звания слиты, частоты сложены",

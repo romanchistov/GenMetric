@@ -1,0 +1,546 @@
+//! Документы-списки с настраиваемыми колонками (схема 18, спека
+//! 2026-12-09-dokumenty-spiski; Роман 09.12.2026: «Структуру необходимо
+//! настраивать (указывать) перед началом индексации пользователем. Как бы
+//! конструктор данных»).
+//!
+//! Дело-список — `arch_case` с `doc_kind = 'list'`; его колонки — JSON в
+//! `arch_case.list_columns`; строка — `list_row` (один человек). Значения
+//! колонок лежат в `list_row.vals` (id колонки → текст); человек из колонки
+//! ФИО и возраст разобраны в отдельные поля строки — для поиска и выгрузки.
+//! Записи метрик эти таблицы не трогают.
+//!
+//! ФИО в списках записано фамилией вперёд («Губарев Петр Сергеев»): разбор
+//! переставляет фамилию в конец и зовёт обычный разбор ИОФ; два слова —
+//! фамилия и имя (отметка «ИФ»), одно — только фамилия.
+
+use std::collections::{BTreeMap, HashMap};
+
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::statement;
+
+/// `arch_case.doc_kind` дела-списка.
+pub const KIND_LIST: &str = "list";
+/// Раздел вкладки «Список» — для дела вкладки и места скана (у метрик 1–3).
+pub const SECTION: i64 = 4;
+
+/// Виды колонок: известные (их понимает программа, у каждой — колонка
+/// шаблона Familio для переписей) и свои (текст, число, да/нет).
+pub const COLUMN_KINDS: &[&str] = &[
+    "fio", "age", "sex", "estate", "occupation", "residence", "birthplace", "registry",
+    "nationality", "language", "citizenship", "education", "kinship", "family_no",
+    "confession", "note", "text", "number", "bool",
+];
+
+/// Виды, которых в деле может быть не больше одной колонки: из них
+/// разбирается человек строки.
+const SINGLE: &[&str] = &["fio", "age", "sex"];
+
+/// Колонка дела-списка.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Column {
+    /// Постоянный ключ колонки в `vals`: переименование и перестановка
+    /// колонок набранное не теряют.
+    pub id: String,
+    pub kind: String,
+    /// Название как в документе («Соц. положение»).
+    pub title: String,
+    /// Повторять значение из прошлой строки (поле после сохранения не
+    /// очищается) — Роман 09.12.2026, значение «на всю страницу».
+    #[serde(default)]
+    pub repeat: bool,
+}
+
+/// Дело-список: колонки, наименование, год.
+#[derive(Serialize, Debug, Default, PartialEq)]
+pub struct ListCase {
+    pub is_list: bool,
+    pub title: Option<String>,
+    pub year: Option<i64>,
+    pub columns: Vec<Column>,
+}
+
+fn e(err: rusqlite::Error) -> String {
+    err.to_string()
+}
+
+fn nz(v: &Option<String>) -> Option<String> {
+    v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string)
+}
+
+/// Колонки из JSON дела; пусто или испорчено — пустой перечень.
+pub fn parse_columns(json: Option<&str>) -> Vec<Column> {
+    json.and_then(|j| serde_json::from_str::<Vec<Column>>(j).ok()).unwrap_or_default()
+}
+
+/// Дело-список по номеру. Дела нет — ошибка; дело-метрика — `is_list = false`.
+pub fn case_get(conn: &Connection, arch: i64) -> Result<ListCase, String> {
+    let row: Option<(Option<String>, Option<String>, Option<i64>, Option<String>)> = conn
+        .query_row(&statement("list_case_get")?, rusqlite::named_params! { ":arch": arch },
+                   |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .optional().map_err(e)?;
+    let (kind, title, year, columns) = row.ok_or_else(|| format!("Дела {arch} нет"))?;
+    Ok(ListCase {
+        is_list: kind.as_deref() == Some(KIND_LIST),
+        title,
+        year,
+        columns: parse_columns(columns.as_deref()),
+    })
+}
+
+/// Проверка перечня колонок: известный вид, непустой и неповторяющийся id,
+/// ФИО, возраст и пол — не больше одной колонки.
+pub fn check_columns(columns: &[Column]) -> Result<(), String> {
+    let mut ids = std::collections::HashSet::new();
+    for c in columns {
+        if !COLUMN_KINDS.contains(&c.kind.as_str()) {
+            return Err(format!("Неизвестный вид колонки «{}»", c.kind));
+        }
+        if c.id.trim().is_empty() || !ids.insert(c.id.as_str()) {
+            return Err(format!("У колонки «{}» нет своего ключа или он повторяется", c.title));
+        }
+    }
+    for single in SINGLE {
+        if columns.iter().filter(|c| c.kind == *single).count() > 1 {
+            let title = columns.iter().find(|c| c.kind == *single).map(|c| c.title.as_str()).unwrap_or(single);
+            return Err(format!("Колонка вида «{title}» может быть только одна"));
+        }
+    }
+    Ok(())
+}
+
+/// Колонки, в которых у строк дела есть значения: убрать такую колонку
+/// окно даёт только с вопросом.
+pub fn columns_in_use(conn: &Connection, arch: i64) -> Result<Vec<String>, String> {
+    let mut used = std::collections::BTreeSet::new();
+    for row in rows(conn, arch)? {
+        for (id, v) in row.vals {
+            if !v.trim().is_empty() {
+                used.insert(id);
+            }
+        }
+    }
+    Ok(used.into_iter().collect())
+}
+
+/// Сохранить колонки дела-списка. Убранные колонки со значениями остаются
+/// в `vals` строк (их не видно и они не выгружаются), так что вернуть
+/// колонку с тем же id — значит вернуть и набранное.
+pub fn columns_set(conn: &Connection, arch: i64, columns: &[Column]) -> Result<(), String> {
+    check_columns(columns)?;
+    if !case_get(conn, arch)?.is_list {
+        return Err("Колонки бывают только у дела-списка".into());
+    }
+    let json = serde_json::to_string(columns).map_err(|e| e.to_string())?;
+    conn.execute(&statement("list_columns_set")?, rusqlite::named_params! { ":arch": arch, ":columns": json })
+        .map_err(e)?;
+    // Колонки ФИО, возраста или пола могли смениться — разбор строк заново.
+    reparse(conn, arch)
+}
+
+/// Строк в каждом деле-списке.
+pub fn counts(conn: &Connection) -> Result<HashMap<i64, i64>, String> {
+    let mut stmt = conn.prepare(&statement("list_counts")?).map_err(e)?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).map_err(e)?;
+    rows.collect::<Result<HashMap<_, _>, _>>().map_err(e)
+}
+
+/// Строка списка, как её видит окно.
+#[derive(Serialize, Debug, Clone, Default, PartialEq)]
+pub struct Row {
+    pub id: i64,
+    pub place: Option<String>,
+    pub block: Option<String>,
+    pub no: Option<i64>,
+    pub page: Option<String>,
+    pub note: Option<String>,
+    pub scan_file: Option<String>,
+    pub vals: BTreeMap<String, String>,
+    pub surname: Option<String>,
+    pub first_name: Option<String>,
+    pub patronymic: Option<String>,
+    pub first_name_modern: Option<String>,
+    pub patronymic_modern: Option<String>,
+    pub gender: Option<String>,
+    pub age_years: Option<i64>,
+    pub age_months: Option<i64>,
+    pub birth_year: Option<i64>,
+}
+
+/// Строки дела в порядке набора.
+pub fn rows(conn: &Connection, arch: i64) -> Result<Vec<Row>, String> {
+    let mut stmt = conn.prepare(&statement("list_rows")?).map_err(e)?;
+    let out = stmt.query_map(rusqlite::named_params! { ":arch": arch }, |r| {
+        let vals: String = r.get(7)?;
+        Ok(Row {
+            id: r.get(0)?, place: r.get(1)?, block: r.get(2)?, no: r.get(3)?, page: r.get(4)?,
+            note: r.get(5)?, scan_file: r.get(6)?,
+            vals: serde_json::from_str(&vals).unwrap_or_default(),
+            surname: r.get(8)?, first_name: r.get(9)?, patronymic: r.get(10)?,
+            first_name_modern: r.get(11)?, patronymic_modern: r.get(12)?, gender: r.get(13)?,
+            age_years: r.get(14)?, age_months: r.get(15)?, birth_year: r.get(16)?,
+        })
+    }).map_err(e)?;
+    out.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+/// Строка из окна.
+#[derive(Deserialize, Debug, Clone, Default)]
+pub struct RowInput {
+    /// Нет — новая строка.
+    pub id: Option<i64>,
+    pub arch: i64,
+    pub place: Option<String>,
+    pub block: Option<String>,
+    pub no: Option<i64>,
+    pub page: Option<String>,
+    pub note: Option<String>,
+    /// Как у записи: поля нет — прежний файл остаётся; есть — пишется.
+    #[serde(default, deserialize_with = "some_value")]
+    pub scan_file: Option<Option<String>>,
+    #[serde(default)]
+    pub vals: BTreeMap<String, String>,
+}
+
+fn some_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+/// ИОФ из ФИО списка: фамилия первым словом — в конец. Второй ответ —
+/// отметка «ИФ» (два слова — фамилия и имя). Одно слово — фамилия; разбор
+/// тогда не нужен.
+pub fn fio_to_iof(text: &str) -> Option<(String, bool)> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    match words.len() {
+        0 | 1 => None,
+        n => {
+            let mut iof: Vec<&str> = words[1..].to_vec();
+            iof.push(words[0]);
+            Some((iof.join(" "), n == 2))
+        }
+    }
+}
+
+/// Пол из колонки «Пол»: «м», «муж.», «1» — мужской; «ж», «жен.», «2» —
+/// женский; иное — не понят.
+pub fn sex_of(text: &str) -> Option<&'static str> {
+    let t = text.trim().to_lowercase();
+    let t = t.trim_end_matches('.');
+    match t {
+        "м" | "муж" | "мужской" | "1" => Some("М"),
+        "ж" | "жен" | "женский" | "2" => Some("Ж"),
+        _ => None,
+    }
+}
+
+/// Человек строки: что разобрано из колонок ФИО, возраста и пола.
+#[derive(Debug, Default, PartialEq)]
+struct Person {
+    surname: Option<String>,
+    first_name: Option<String>,
+    patronymic: Option<String>,
+    first_name_modern: Option<String>,
+    patronymic_modern: Option<String>,
+    gender: Option<String>,
+    age_years: Option<i64>,
+    age_months: Option<i64>,
+    birth_year: Option<i64>,
+}
+
+fn person_of(conn: &Connection, columns: &[Column], vals: &BTreeMap<String, String>, year: Option<i64>)
+    -> Result<Person, String>
+{
+    let val = |kind: &str| columns.iter().find(|c| c.kind == kind)
+        .and_then(|c| vals.get(&c.id)).map(|v| v.trim()).filter(|v| !v.is_empty());
+    let mut p = Person::default();
+    if let Some(fio) = val("fio") {
+        match fio_to_iof(fio) {
+            None => p.surname = Some(fio.to_string()),
+            Some((iof, two)) => {
+                let parsed = crate::records::parse_iof_with(conn, &iof, two)?;
+                p.surname = parsed.surname;
+                p.first_name = parsed.first_name;
+                p.patronymic = parsed.patronymic;
+                p.first_name_modern = parsed.first_name_modern;
+                p.patronymic_modern = parsed.patronymic_modern;
+                p.gender = parsed.gender;
+            }
+        }
+    }
+    if let Some(sex) = val("sex").and_then(sex_of) {
+        p.gender = Some(sex.to_string());
+    }
+    if let Some(age) = val("age").and_then(crate::age::parse_age) {
+        p.age_years = age.years;
+        p.age_months = age.months;
+        p.birth_year = match (year, age.years) {
+            (Some(y), Some(a)) => Some(y - a),
+            _ => None,
+        };
+    }
+    Ok(p)
+}
+
+/// Сохранить строку. Возвращает её номер в базе.
+pub fn row_save(conn: &Connection, input: &RowInput) -> Result<i64, String> {
+    let case = case_get(conn, input.arch)?;
+    if !case.is_list {
+        return Err("Строку можно сохранить только в дело-список".into());
+    }
+    if let Some(id) = input.id {
+        let arch: Option<i64> = conn.query_row(&statement("list_row_arch")?, rusqlite::named_params! { ":id": id },
+                                               |r| r.get(0)).optional().map_err(e)?;
+        if arch != Some(input.arch) {
+            return Err("Строки нет в этом деле — возможно, её удалили".into());
+        }
+    }
+    // Пустые значения не храним: «колонка с набранным» — только непустая.
+    let vals: BTreeMap<String, String> = input.vals.iter()
+        .filter(|(_, v)| !v.trim().is_empty())
+        .map(|(k, v)| (k.clone(), v.trim().to_string()))
+        .collect();
+    let p = person_of(conn, &case.columns, &vals, case.year)?;
+    let json = serde_json::to_string(&vals).map_err(|e| e.to_string())?;
+    let scan = input.scan_file.clone().flatten().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let params = rusqlite::named_params! {
+        ":arch": input.arch, ":place": nz(&input.place), ":block": nz(&input.block), ":no": input.no,
+        ":page": nz(&input.page), ":note": nz(&input.note), ":scan_file": scan, ":vals": json,
+        ":surname": p.surname, ":first_name": p.first_name, ":patronymic": p.patronymic,
+        ":first_name_modern": p.first_name_modern, ":patronymic_modern": p.patronymic_modern,
+        ":gender": p.gender, ":age_years": p.age_years, ":age_months": p.age_months, ":birth_year": p.birth_year,
+    };
+    match input.id {
+        None => {
+            conn.execute(&statement("list_row_insert")?, params).map_err(e)?;
+            Ok(conn.last_insert_rowid())
+        }
+        Some(id) => {
+            let mut all: Vec<(&str, &dyn rusqlite::ToSql)> = params.to_vec();
+            let keep = input.scan_file.is_none() as i64;
+            all.push((":id", &id));
+            all.push((":keep_scan", &keep));
+            // :arch в запросе правки не участвует — убрать, иначе rusqlite
+            // откажет «лишний параметр».
+            all.retain(|(k, _)| *k != ":arch");
+            conn.execute(&statement("list_row_update")?, all.as_slice()).map_err(e)?;
+            Ok(id)
+        }
+    }
+}
+
+/// Разобрать человека всех строк дела заново (сменились колонки).
+fn reparse(conn: &Connection, arch: i64) -> Result<(), String> {
+    for row in rows(conn, arch)? {
+        row_save(conn, &RowInput {
+            id: Some(row.id), arch, place: row.place, block: row.block, no: row.no, page: row.page,
+            note: row.note, scan_file: None, vals: row.vals,
+        })?;
+    }
+    Ok(())
+}
+
+/// Удалить строку. false — её уже нет.
+pub fn row_delete(conn: &Connection, id: i64) -> Result<bool, String> {
+    Ok(conn.execute(&statement("list_row_delete")?, rusqlite::named_params! { ":id": id }).map_err(e)? > 0)
+}
+
+/// Номер новой строки: свой у пары «НП + блок» — последний + 1.
+pub fn next_no(conn: &Connection, arch: i64, place: &str, block: &str) -> Result<i64, String> {
+    conn.query_row(&statement("list_next_no")?, rusqlite::named_params! {
+        ":arch": arch, ":place": place.trim(), ":block": block.trim(),
+    }, |r| r.get(0)).map_err(e)
+}
+
+/// Порядок показа и выгрузки: НП, блок, номер, порядок набора.
+pub fn book_sorted(mut rows: Vec<Row>) -> Vec<Row> {
+    rows.sort_by(|a, b| {
+        let key = |r: &Row| (r.place.clone().unwrap_or_default(), r.block.clone().unwrap_or_default());
+        key(a).cmp(&key(b)).then(a.no.unwrap_or(i64::MAX).cmp(&b.no.unwrap_or(i64::MAX))).then(a.id.cmp(&b.id))
+    });
+    rows
+}
+
+/// Пустой шаблон листа «Список» (db/tools/make_list_template.py).
+pub const LIST_TEMPLATE: &[u8] = include_bytes!("../../../db/export/list_template.xlsx");
+
+/// Выгрузка дела-списка в Excel: колонки — как в документе; перед ними НП,
+/// блок, номер и страница, после — комментарий и файл скана.
+pub fn excel_bytes(conn: &Connection, arch: i64) -> Result<Vec<u8>, String> {
+    let case = case_get(conn, arch)?;
+    if !case.is_list {
+        return Err("Это дело — не список".into());
+    }
+    let mut head: Vec<Option<String>> = ["НП", "Блок", "№", "Стр."].iter().map(|s| Some(s.to_string())).collect();
+    head.extend(case.columns.iter().map(|c| Some(c.title.clone())));
+    head.push(Some("Комментарий".into()));
+    head.push(Some("Скан".into()));
+    let mut out = vec![head];
+    for r in book_sorted(rows(conn, arch)?) {
+        let mut line = vec![r.place.clone(), r.block.clone(), r.no.map(|n| n.to_string()), r.page.clone()];
+        for c in &case.columns {
+            let v = r.vals.get(&c.id).cloned();
+            line.push(if c.kind == "bool" { v.filter(|v| v == "1").map(|_| "да".to_string()) } else { v });
+        }
+        line.push(r.note.clone());
+        line.push(r.scan_file.clone());
+        out.push(line);
+    }
+    // Номер (колонка C) и числовые колонки — числами.
+    let mut numeric = vec![3u32];
+    for (i, c) in case.columns.iter().enumerate() {
+        if matches!(c.kind.as_str(), "number" | "family_no") {
+            numeric.push(5 + i as u32);
+        }
+    }
+    let numeric: Vec<u32> = numeric.into_iter().filter(|col| {
+        out.iter().skip(1).all(|row| row.get(*col as usize - 1).cloned().flatten()
+            .is_none_or(|v| v.parse::<f64>().is_ok()))
+    }).collect();
+    crate::xlsx::fill_template(LIST_TEMPLATE, &[crate::xlsx::SheetRows { sheet: "Список".into(), first_row: 1, rows: out }],
+                               &[], &[("Список", numeric)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../../../db/schema.sql")).unwrap();
+        conn
+    }
+
+    fn col(id: &str, kind: &str, title: &str) -> Column {
+        Column { id: id.into(), kind: kind.into(), title: title.into(), repeat: false }
+    }
+
+    fn list_case(conn: &Connection, year: Option<i64>) -> i64 {
+        let c = crate::cases::ArchCase {
+            village: Some("Горелое".into()), doc_kind: Some(KIND_LIST.into()),
+            list_title: Some("Список избирателей".into()), list_year: year, ..Default::default()
+        };
+        crate::cases::save(conn, &c, false).unwrap().id
+    }
+
+    fn vals(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn fio_surname_first() {
+        assert_eq!(fio_to_iof("Губарев Петр Сергеевич"), Some(("Петр Сергеевич Губарев".into(), false)));
+        assert_eq!(fio_to_iof("Губарев Петр"), Some(("Петр Губарев".into(), true)));
+        assert_eq!(fio_to_iof("Губарев"), None);
+        assert_eq!(fio_to_iof("  "), None);
+    }
+
+    #[test]
+    fn sex_words() {
+        assert_eq!(sex_of("м."), Some("М"));
+        assert_eq!(sex_of("Жен"), Some("Ж"));
+        assert_eq!(sex_of("2"), Some("Ж"));
+        assert_eq!(sex_of("?"), None);
+    }
+
+    #[test]
+    fn columns_checked() {
+        assert!(check_columns(&[col("a", "fio", "ФИО"), col("b", "text", "Подпись")]).is_ok());
+        assert!(check_columns(&[col("a", "fio", "ФИО"), col("b", "fio", "ФИО 2")]).is_err());
+        assert!(check_columns(&[col("a", "text", "А"), col("a", "text", "Б")]).is_err());
+        assert!(check_columns(&[col("a", "чепуха", "А")]).is_err());
+    }
+
+    #[test]
+    fn list_case_titled_and_separate_from_metrics() {
+        let conn = base();
+        let id = list_case(&conn, Some(1917));
+        let row = crate::cases::list(&conn).unwrap().into_iter().find(|r| r.case.id == id).unwrap();
+        assert_eq!(row.shown, "Горелое 1917, список избирателей");
+        assert!(row.case.is_list());
+        // Метрическое дело с тем же шифром — не двойник списка.
+        let mk = crate::cases::ArchCase { village: Some("Горелое".into()), fond: Some("1".into()), delo: Some("2".into()), ..Default::default() };
+        let mk_id = crate::cases::save(&conn, &mk, false).unwrap().id;
+        let lst = crate::cases::ArchCase { id: 0, doc_kind: Some(KIND_LIST.into()), ..mk.clone() };
+        let saved = crate::cases::save(&conn, &lst, false).unwrap();
+        assert!(saved.twin.is_none() && saved.id != mk_id);
+        // Вкладке «Список» — дело-список, вкладкам метрик — метрическое.
+        assert_eq!(crate::cases::default_for_section(&conn, SECTION).unwrap(), Some(saved.id));
+        assert_eq!(crate::cases::default_for_section(&conn, 1).unwrap(), Some(mk_id));
+    }
+
+    #[test]
+    fn rows_saved_parsed_numbered() {
+        let conn = base();
+        let arch = list_case(&conn, Some(1917));
+        columns_set(&conn, arch, &[col("f", "fio", "ФИО"), col("a", "age", "Возраст"), col("s", "sex", "Пол"),
+                                    col("x", "bool", "Голосовал")]).unwrap();
+        assert_eq!(next_no(&conn, arch, "Горелое", "").unwrap(), 1);
+        let id = row_save(&conn, &RowInput {
+            arch, place: Some("Горелое".into()), no: Some(1),
+            vals: vals(&[("f", "Губарев Петр Сергеевич"), ("a", "43"), ("s", "м"), ("x", "1")]),
+            ..Default::default()
+        }).unwrap();
+        let r = &rows(&conn, arch).unwrap()[0];
+        assert_eq!(r.id, id);
+        // Словаря в пустой базе нет: отчество не узнано и ушло в фамилию; имя
+        // — второе слово, фамилия — с конца, пол — из колонки.
+        assert_eq!((r.first_name.as_deref(), r.gender.as_deref()), (Some("Петр"), Some("М")));
+        assert!(r.surname.as_deref().is_some_and(|s| s.ends_with("Губарев")));
+        assert_eq!((r.age_years, r.birth_year), (Some(43), Some(1874)));
+        assert_eq!(next_no(&conn, arch, "Горелое", "").unwrap(), 2);
+        // Другой блок — свой счёт.
+        assert_eq!(next_no(&conn, arch, "Горелое", "Бригада 5").unwrap(), 1);
+        // Пустое значение не хранится, правка без поля скана его не трогает.
+        row_save(&conn, &RowInput {
+            id: Some(id), arch, place: Some("Горелое".into()), no: Some(1), scan_file: Some(Some("0001.jpg".into())),
+            vals: vals(&[("f", "Губарев Петр"), ("a", "")]), ..Default::default()
+        }).unwrap();
+        row_save(&conn, &RowInput {
+            id: Some(id), arch, place: Some("Горелое".into()), no: Some(1),
+            vals: vals(&[("f", "Губарев Петр")]), ..Default::default()
+        }).unwrap();
+        let r = &rows(&conn, arch).unwrap()[0];
+        assert_eq!(r.scan_file.as_deref(), Some("0001.jpg"));
+        assert!(!r.vals.contains_key("a"));
+        assert_eq!((r.first_name.as_deref(), r.surname.as_deref(), r.patronymic.as_deref()), (Some("Петр"), Some("Губарев"), None));
+        assert_eq!(columns_in_use(&conn, arch).unwrap(), vec!["f".to_string()]);
+        // Год списка сменили — год рождения за ним.
+        let mut c = crate::cases::by_id(&conn, arch).unwrap().unwrap();
+        c.list_year = Some(1920);
+        row_save(&conn, &RowInput { id: Some(id), arch, vals: vals(&[("f", "Губарев Петр"), ("a", "40")]), ..Default::default() }).unwrap();
+        crate::cases::save(&conn, &c, false).unwrap();
+        assert_eq!(rows(&conn, arch).unwrap()[0].birth_year, Some(1880));
+        // Дело со строками не удаляется; строка удаляется.
+        assert!(!crate::cases::delete(&conn, arch).unwrap());
+        assert!(row_delete(&conn, id).unwrap());
+        assert!(crate::cases::delete(&conn, arch).unwrap());
+    }
+
+    #[test]
+    fn row_only_into_list_case() {
+        let conn = base();
+        let mk = crate::cases::save(&conn, &crate::cases::ArchCase { village: Some("Горелое".into()), ..Default::default() }, false)
+            .unwrap().id;
+        assert!(row_save(&conn, &RowInput { arch: mk, ..Default::default() }).is_err());
+        assert!(columns_set(&conn, mk, &[col("f", "fio", "ФИО")]).is_err());
+    }
+
+    #[test]
+    fn excel_has_document_columns() {
+        let conn = base();
+        let arch = list_case(&conn, Some(1917));
+        columns_set(&conn, arch, &[col("f", "fio", "Фамилия, имя и отчество"), col("n", "number", "Налицо м. п.")]).unwrap();
+        for (no, fio) in [(2, "Бобров Иван"), (1, "Артюхов Михаил")] {
+            row_save(&conn, &RowInput { arch, place: Some("Горелое".into()), no: Some(no),
+                                        vals: vals(&[("f", fio), ("n", "3")]), ..Default::default() }).unwrap();
+        }
+        let bytes = excel_bytes(&conn, arch).unwrap();
+        let sheet = crate::xlsx::read_sheet(&bytes, "Список").unwrap();
+        assert_eq!(sheet[&1][&5], "Фамилия, имя и отчество");
+        assert_eq!(sheet[&2][&5], "Артюхов Михаил");
+        // Числа — числами (read_sheet метит их «#»).
+        assert_eq!(sheet[&3][&3], "#2");
+        assert_eq!(sheet[&3][&6], "#3");
+    }
+}

@@ -313,6 +313,7 @@ SELECT a.id FROM arch_case a
    AND coalesce(trim(a.archive), '') = :archive AND coalesce(trim(a.fond), '') = :fond AND coalesce(trim(a.opis), '') = :opis
    AND coalesce(trim(a.delo), '') = :delo AND coalesce(trim(a.church), '') = :church AND coalesce(trim(a.village), '') = :village
    AND coalesce(trim(a.uyezd), '') = :uyezd AND coalesce(trim(a.guberniya), '') = :guberniya
+   AND coalesce(a.doc_kind, '') = ''  -- дела года — только к метрическим делам (схема 18)
  ORDER BY a.id LIMIT 1;
 
 -- @arch_find_cipher
@@ -325,17 +326,21 @@ SELECT a.id FROM arch_case a
  WHERE :delo <> '' AND (:archive <> '' OR :fond <> '') AND a.id <> :skip
    AND coalesce(trim(a.archive), '') = :archive AND coalesce(trim(a.fond), '') = :fond AND coalesce(trim(a.opis), '') = :opis
    AND coalesce(trim(a.delo), '') = :delo
+   AND coalesce(a.doc_kind, '') = :doc_kind  -- список не склеивается с метрикой (схема 18)
  ORDER BY a.id LIMIT 1;
 
 -- @arch_insert
-INSERT INTO arch_case (archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, updated_at)
-VALUES (:archive, :fond, :opis, :delo, :church, :village, :uyezd, :guberniya, :title, :title_manual, datetime('now'));
+INSERT INTO arch_case (archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, updated_at,
+                       doc_kind, list_title, list_year)
+VALUES (:archive, :fond, :opis, :delo, :church, :village, :uyezd, :guberniya, :title, :title_manual, datetime('now'),
+        :doc_kind, :list_title, :list_year);
 
 -- @arch_update
 -- «Исправить»: реквизиты и название. Пустое название — снова считает программа.
 UPDATE arch_case
    SET archive = :archive, fond = :fond, opis = :opis, delo = :delo, church = :church, village = :village,
        uyezd = :uyezd, guberniya = :guberniya, title = :title, title_manual = :title_manual,
+       list_title = :list_title, list_year = :list_year,
        updated_at = datetime('now')
  WHERE id = :id;
 
@@ -368,7 +373,8 @@ UPDATE mk_case
 UPDATE mk_case SET arch_id = :arch WHERE id = :id;
 
 -- @arch_by_id
-SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, done
+SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, done,
+       doc_kind, list_title, list_year
   FROM arch_case WHERE id = :id;
 
 -- @arch_set_done
@@ -377,7 +383,8 @@ SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, 
 UPDATE arch_case SET done = :done, updated_at = datetime('now') WHERE id = :id;
 
 -- @arch_all
-SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, done
+SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, done,
+       doc_kind, list_title, list_year
   FROM arch_case ORDER BY id;
 
 -- @arch_counts
@@ -437,7 +444,9 @@ SELECT a.archive, a.fond, a.opis, a.delo, a.church, a.village, a.uyezd, a.gubern
 SELECT arch_id FROM mk_case WHERE id = :id;
 
 -- @arch_entries
-SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.arch_id = :id;
+-- Записи дела: метрики и строки списка (схема 18) — дело с ними не удаляется.
+SELECT (SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.arch_id = :id)
+     + (SELECT count(*) FROM list_row WHERE arch_id = :id);
 
 -- @arch_drop_years
 -- Пустые дела года удаляемого дела (их причт уходит каскадом).
@@ -467,7 +476,14 @@ SELECT c.arch_id FROM entry e JOIN mk_case c ON c.id = e.case_id
  ORDER BY e.id DESC LIMIT 1;
 
 -- @arch_last_created
-SELECT id FROM arch_case ORDER BY created_at DESC, id DESC LIMIT 1;
+-- Последнее заведённое дело своего вида: вкладкам метрик — метрическое,
+-- вкладке «Список» (раздел 4) — список (схема 18).
+SELECT id FROM arch_case WHERE (coalesce(doc_kind, '') = 'list') = (:section = 4)
+ ORDER BY created_at DESC, id DESC LIMIT 1;
+
+-- @list_last_arch
+-- Дело последней набранной строки списка — дело вкладки «Список» по умолчанию.
+SELECT arch_id FROM list_row ORDER BY id DESC LIMIT 1;
 
 -- @arch_entries_total
 -- Есть ли записи в приходе — копия перед переходом нужна только тогда.
@@ -3009,3 +3025,54 @@ SELECT m.entry_id, e.section, coalesce(e.rite_year, e.event_year, c.year) AS yea
                         WHEN 'kinship' THEN m.kinship WHEN 'surname' THEN m.surname
                         WHEN 'first_name' THEN m.first_name WHEN 'patronymic' THEN m.patronymic END) = trim(:value)
  ORDER BY year, e.section, e.id, m.sort_order;
+
+-- ============================================================================
+--  Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski)
+-- ============================================================================
+
+-- @list_case_get
+SELECT doc_kind, list_title, list_year, list_columns FROM arch_case WHERE id = :arch;
+
+-- @list_columns_set
+UPDATE arch_case SET list_columns = :columns, updated_at = datetime('now') WHERE id = :arch AND doc_kind = 'list';
+
+-- @list_counts
+-- Строк в каждом деле-списке — для списка «Дела».
+SELECT arch_id, count(*) FROM list_row GROUP BY arch_id;
+
+-- @list_rows
+SELECT id, place, block, no, page, note, scan_file, vals, surname, first_name, patronymic,
+       first_name_modern, patronymic_modern, gender, age_years, age_months, birth_year
+  FROM list_row WHERE arch_id = :arch ORDER BY id;
+
+-- @list_row_arch
+SELECT arch_id FROM list_row WHERE id = :id;
+
+-- @list_row_insert
+INSERT INTO list_row (arch_id, place, block, no, page, note, scan_file, vals, surname, first_name, patronymic,
+                      first_name_modern, patronymic_modern, gender, age_years, age_months, birth_year)
+VALUES (:arch, :place, :block, :no, :page, :note, :scan_file, :vals, :surname, :first_name, :patronymic,
+        :first_name_modern, :patronymic_modern, :gender, :age_years, :age_months, :birth_year);
+
+-- @list_row_update
+-- Файл скана: :keep_scan = 1 — прежний остаётся (как scan_file у записи).
+UPDATE list_row
+   SET place = :place, block = :block, no = :no, page = :page, note = :note,
+       scan_file = CASE WHEN :keep_scan = 1 THEN scan_file ELSE :scan_file END,
+       vals = :vals, surname = :surname, first_name = :first_name, patronymic = :patronymic,
+       first_name_modern = :first_name_modern, patronymic_modern = :patronymic_modern, gender = :gender,
+       age_years = :age_years, age_months = :age_months, birth_year = :birth_year, updated_at = datetime('now')
+ WHERE id = :id;
+
+-- @list_row_delete
+DELETE FROM list_row WHERE id = :id;
+
+-- @list_next_no
+-- Номер новой строки: свой у пары «НП + блок» (Роман 09.12.2026).
+SELECT coalesce(max(no), 0) + 1 FROM list_row
+ WHERE arch_id = :arch AND coalesce(place, '') = :place AND coalesce(block, '') = :block;
+
+-- @list_birth_years
+-- Год списка сменили — расчётный год рождения строк пересчитывается.
+UPDATE list_row SET birth_year = CASE WHEN :year IS NULL OR age_years IS NULL THEN NULL ELSE :year - age_years END
+ WHERE arch_id = :arch;

@@ -582,6 +582,8 @@ mod tests {
         assert_eq!(next_no(&conn, arch, "Горелое", "").unwrap(), 2);
         crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Strip("1917/".into())).unwrap();
         assert_eq!(rows(&conn, arch).unwrap()[0].scan_file.as_deref(), Some("0001.jpg"));
+        crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Add("Горелое/".into())).unwrap();
+        assert_eq!(rows(&conn, arch).unwrap()[0].scan_file.as_deref(), Some("Горелое/0001.jpg"));
     }
 
     #[test]

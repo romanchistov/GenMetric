@@ -910,7 +910,8 @@ def incident_20261006_molcha_i_padenie():
     num = read("src/NumberField.tsx")
     check("поле числа не отбрасывает набранное молча", "reject()" in num and "onBlur" in num)
     check("…и не начинает год заново с одной цифры", "Number(tail) >= Math.max(1, min)" in num)
-    check("выгрузки идут под перехватом паники", read("src-tauri/src/export.rs").count("genmetric_core::guarded(") == 2)
+    # Третья — выгрузка списка в Excel (схема 18, 09.12.2026).
+    check("выгрузки идут под перехватом паники", read("src-tauri/src/export.rs").count("genmetric_core::guarded(") == 3)
     check("окно списка на сверку не закрывается при занятой форме",
           "dirtyForms().includes(form)" in read("src/CaseHeader.tsx") and "data-review-busy" in read("src/ReviewDialog.tsx"))
     forms = [read(f"src/{f}.tsx") for f in ("BirthForm", "MarriageForm", "DeathForm")]
@@ -1170,10 +1171,10 @@ def incident_20261008_chistaya_postavka():
     check("«законная жена его» вне поля матери — по званию мужа",
           'hint.rank = Some(genmetric_core::records::wife_rank(rank.as_deref()).to_string());' in main_rs
           and "keepWifeRank" in read("src/BirthForm.tsx").split('title="Мать"', 1)[-1][:500])
-    check("версия схемы 17 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
+    check("версия схемы 18 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
           "12 — объединённые пункты, 13 — слияние приходов, 14 — «чей родственник», 15 — архивные дела, "
-          "16 — вероисповедание в памяти персон, 17 — «дело набрано»)",
-          "SCHEMA_VERSION = 17" in build and "SCHEMA_VERSION: i64 = 17" in read("src-tauri/core/src/db.rs"))
+          "16 — вероисповедание в памяти персон, 17 — «дело набрано», 18 — документы-списки)",
+          "SCHEMA_VERSION = 18" in build and "SCHEMA_VERSION: i64 = 18" in read("src-tauri/core/src/db.rs"))
 
 
 def incident_20261009_otvet_na_sborku_08_10():
@@ -1390,7 +1391,8 @@ def incident_20261010_skany_ryadom_s_formoj():
     statements = read("db/statements.sql")
     check("колонка файла скана — в схеме и в запросах записи, списка и досье",
           "scan_file      TEXT" in read("db/schema.sql")
-          and statements.count(":scan_file") == 2
+          # С 09.12.2026 — и строки списков (list_row_insert, list_row_update).
+          and statements.count(":scan_file") == 4
           # Разбор листа PDF в выгрузке Excel (03.11.2026) — не новые места чтения колонки.
           and statements.count("e.scan_file") - statements.count("instr(lower(e.scan_file), '.pdf#')")
               # С 01.12.2026 — сканы записей дела для мягкой проверки (+2).
@@ -3173,7 +3175,8 @@ def incident_20261130_papka_ushla_k_chuzhomu_godu():
     main = read("src-tauri/src/main.rs")
     check("ключ настроек скана — дело, а не год", 'Some(a) => format!("case_{a}"),' in main
           and "let slot = scan_slot(year, arch);" in main)
-    check("блок скана получает дело вкладки", "arch={formSection !== null ? tabArch[formSection as 1 | 2 | 3] ?? null : null}" in read("src/App.tsx")
+    # С 09.12.2026 — и вкладка «Список» (раздел 4, схема 18).
+    check("блок скана получает дело вкладки", "arch={formSection !== null ? tabArch[formSection as 1 | 2 | 3 | 4] ?? null : null}" in read("src/App.tsx")
           and 'invoke<ScanFiles>("scan_state", { year, section, arch })' in read("src/scan.tsx"))
     check("кнопка папки на «Делах» называет дело", "<ScanCaseBlock caseTitle=" in read("src/App.tsx")
           and "дела «${caseTitle}»…" in read("src/scan.tsx"))
@@ -3208,7 +3211,8 @@ def incident_20261130_delo_zavodilos_molcha():
     check("формы шлют дело вкладки и не напоминают о «новом деле»",
           all("arch: editingId !== null ? reqsEdit : mkCase.id" in t and "Первая запись" not in t for t in forms))
     app = read("src/App.tsx")
-    check("над каждой формой — строка «Дело: …»", app.count("<CaseLine section=") == 3
+    # Четвёртая — над формой «Списка» (схема 18, 09.12.2026).
+    check("над каждой формой — строка «Дело: …»", app.count("<CaseLine section=") == 4
           and "<b data-case-title>" in read("src/cases.tsx"))
     check("поведение держат тесты крейта", "fn window_by_arch()" in read("src-tauri/core/src/records.rs")
           and "fn attach_groups_by_cipher()" in read("src-tauri/core/src/cases.rs"))

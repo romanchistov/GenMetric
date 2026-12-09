@@ -756,7 +756,8 @@ pub fn default_for_section(conn: &Connection, section: i64) -> Result<Option<i64
     let e = |e: rusqlite::Error| e.to_string();
     // Раздел 4 — вкладка «Список» (схема 18): дело последней строки списка.
     let last: Option<i64> = if section == crate::lists::SECTION {
-        conn.query_row(&statement("list_last_arch")?, [], |r| r.get(0)).optional().map_err(e)?
+        let id = conn.query_row(&statement("list_last_arch")?, [], |r| r.get(0)).optional().map_err(e)?;
+        id
     } else {
         conn.query_row(&statement("arch_last_of_section")?, rusqlite::named_params! { ":section": section },
                        |r| r.get(0)).optional().map_err(e)?

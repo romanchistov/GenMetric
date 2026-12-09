@@ -28,6 +28,7 @@ Microsoft) и проходим путь Романа руками робота.
   …
   13. умерший без имени («личность не установлена») сохраняется;
   14. выгрузка в Familio и в Excel пишет файлы, в них набранные записи;
+      14а — дело-список, его строка и выгрузка списка в Excel (схема 18);
   15. новый приход — отдельный файл: записи не смешиваются;
   16. импорт Excel-индексатора (db/fixtures/indexer.xlsx) через окно, список
       на сверку; свободный порядок на экране «Дело»;
@@ -1813,10 +1814,48 @@ def resumed(driver, wait):
         mk = xlsx_rows(path, "МК")
         check("Excel, лист «МК»: строки персон есть", len(mk) > 4, f"строк {len(mk)}")
         validate_xlsx(path, "Excel")
+    list_excel(driver)
 
     parishes(driver, wait)
     join_parishes(driver, wait)
     export_copy(driver, wait)
+
+
+def list_excel(driver):
+    """Документ-список (схема 18, 09.12.2026): настоящий Rust заводит
+    дело-список, колонки и строку и пишет файл Excel; файл — валидатором.
+    Потом строка и дело удаляются: дальше сценарий идёт по метрикам."""
+    print("\n14а. Список: дело, колонки, строка, выгрузка в Excel")
+    driver.set_script_timeout(60)
+    got = driver.execute_async_script(
+        "const done = arguments[arguments.length - 1];"
+        "const call = window.__TAURI_INTERNALS__.invoke;"
+        "(async () => {"
+        " const c = await call('arch_save', {case: {id: 0, archive: null, fond: '9', opis: '9', delo: '99', church: null,"
+        "   village: 'Списочное', uyezd: null, guberniya: null, title: null, title_manual: false, done: false,"
+        "   doc_kind: 'list', list_title: 'Список избирателей', list_year: 1917}, merge: false});"
+        " await call('list_columns_set', {arch: c.id, columns: [{id: 'f', kind: 'fio', title: 'Фамилия, имя, отчество', repeat: false},"
+        "   {id: 'a', kind: 'age', title: 'Возраст', repeat: false}]});"
+        " const row = await call('list_row_save', {row: {id: null, arch: c.id, place: 'Списочное', block: null, no: 1,"
+        "   page: '1', note: null, vals: {f: 'Губарев Петр Сергеевич', a: '43'}}});"
+        " const rows = await call('list_rows', {arch: c.id});"
+        " const path = await call('list_export_excel', {arch: c.id});"
+        " await call('list_row_delete', {id: row});"
+        " const gone = await call('arch_delete', {id: c.id});"
+        " return {path, rows, gone};"
+        "})().then(done, (e) => done({error: String(e)}));")
+    check("список: команды прошли", isinstance(got, dict) and "error" not in got, str(got)[:300])
+    if not isinstance(got, dict) or "error" in got:
+        return
+    row = (got.get("rows") or [{}])[0]
+    check("список: строка разобрана (фамилия первым словом, год рождения от года списка)",
+          row.get("first_name") == "Петр" and row.get("birth_year") == 1874, str(row)[:300])
+    check("список: пустое дело удалено", got.get("gone") is True)
+    sheet = xlsx_rows(got["path"], "Список")
+    check("список: в Excel шапка колонок и строка",
+          "Фамилия, имя, отчество" in sheet.get(1, {}).values()
+          and "Губарев Петр Сергеевич" in sheet.get(2, {}).values(), str(sheet)[:300])
+    validate_xlsx(got["path"], "списка Excel")
 
 
 def export_copy(driver, wait):

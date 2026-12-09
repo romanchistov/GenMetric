@@ -26,7 +26,7 @@
 
     python3 db/build_seed.py src-tauri/resources/seed.sqlite   # собрать базу поставки
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 52, ошибок 0»
-    python3 db/test_upgrade.py                                  # → «Итог: успешно 100, ошибок 0»
+    python3 db/test_upgrade.py                                  # → «Итог: успешно 101, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 141, ошибок 0»
     python3 db/test_suggest.py                                  # → «Итого: 92 ок, 0 ошибок»
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 136 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 143 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -130,6 +130,18 @@ Familio (`import_familio.rs`: колонки по подписям, нескол
 кнопки «Дел» стоят над списком; папку, в которой лежит папка другого
 дела, не выбрать (`cases::dir_above` в `scan_set_dir`); над своей прежней
 папкой — можно (многолетнее дело с папкой года).
+**Документы-списки** (с 09.12.2026, схема 18, спека
+2026-12-09-dokumenty-spiski, Бэклог р. 1 п. 21): дело с `doc_kind =
+'list'` — список (перепись, список избирателей); колонки — JSON
+`arch_case.list_columns`, строки — таблица `list_row` (`entry` не
+трогается), логика — `src-tauri/core/src/lists.rs`, окно — `src/lists.tsx`
+(«Колонки…» на «Делах», вкладка «Список» — раздел 4, видна только при
+деле-списке). Список не двойник метрического дела (`arch_find_cipher` с
+`:doc_kind`), запись метрики в него не ложится (`year_case`), дело
+вкладки по умолчанию — своего вида (`arch_last_created` с `:section`).
+ФИО — фамилией вперёд: `fio_to_iof` переставляет фамилию в конец и зовёт
+`parse_iof_with`. Номер строки — свой у пары «НП + блок» (`list_next_no`).
+Excel — `excel_bytes` по `db/export/list_template.xlsx`. Стенд s130.
 Описание ниже про «текущие реквизиты» и
 `scan_dir_<год>` — история до схемы 15.
 **Дело — год книги + реквизиты** (с 23.11.2026,

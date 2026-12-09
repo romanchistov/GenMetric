@@ -5,7 +5,7 @@ import ErrorBar from "./ErrorBar";
 import FontScale from "./FontScale";
 import OneColumn, { useOneColumn } from "./OneColumn";
 import CaseHeader, { type Case } from "./CaseHeader";
-import { type ArchRow, CaseLine, startYear, tabKey } from "./cases";
+import { type ArchRow, CaseLine, isList, startYear, tabKey } from "./cases";
 import BirthForm from "./BirthForm";
 import MarriageForm from "./MarriageForm";
 import DeathForm from "./DeathForm";
@@ -21,6 +21,7 @@ import FindReplaceBlock from "./FindReplaceBlock";
 import WivesBlock from "./WivesBlock";
 import { ScanCaseBlock, ScanProvider, ScanShell } from "./scan";
 import SearchScreen, { type SearchRequest } from "./SearchScreen";
+import { ListForm } from "./lists";
 
 type Startup = {
   error: string | null;
@@ -69,14 +70,17 @@ export default function App() {
   // Архивные дела прихода (схема 15) и дело каждой вкладки (спека п. 12–13):
   // у «Рождений», «Браков» и «Смертей» своё, помнится настройкой прихода.
   const [archs, setArchs] = useState<ArchRow[] | null>(null);
-  const [tabArch, setTabArch] = useState<Partial<Record<1 | 2 | 3, number>>>({});
+  // Раздел 4 — вкладка «Список» (схема 18): её дела — списки, у вкладок
+  // метрик — метрические книги.
+  const [tabArch, setTabArch] = useState<Partial<Record<1 | 2 | 3 | 4, number>>>({});
   useEffect(() => {
     if (!archs) return;
     let alive = true;
     void (async () => {
-      const next: Partial<Record<1 | 2 | 3, number>> = {};
-      for (const s of [1, 2, 3] as const) {
-        const known = (id: number | null | undefined) => id != null && archs.some((r) => r.case.id === id);
+      const next: Partial<Record<1 | 2 | 3 | 4, number>> = {};
+      for (const s of [1, 2, 3, 4] as const) {
+        const mine = archs.filter((r) => isList(r.case) === (s === 4));
+        const known = (id: number | null | undefined) => id != null && mine.some((r) => r.case.id === id);
         if (known(tabArch[s])) { next[s] = tabArch[s]; continue; }
         try {
           const saved = await invoke<string | null>("get_setting", { key: tabKey(s) });
@@ -85,16 +89,16 @@ export default function App() {
           const def = await invoke<number | null>("arch_default", { section: s });
           if (known(def)) next[s] = def!;
           // Последнее заведённое: список идёт по годам (п. 86), не по заведению.
-          else if (archs.length) next[s] = Math.max(...archs.map((a) => a.case.id));
+          else if (mine.length) next[s] = Math.max(...mine.map((a) => a.case.id));
         } catch (e) {
           report("Не удалось прочитать дело вкладки", e);
         }
       }
-      if (alive && [1, 2, 3].some((s) => next[s as 1] !== tabArch[s as 1])) setTabArch(next);
+      if (alive && [1, 2, 3, 4].some((s) => next[s as 1] !== tabArch[s as 1])) setTabArch(next);
     })();
     return () => { alive = false; };
   }, [archs]);
-  function chooseArch(section: 1 | 2 | 3, id: number) {
+  function chooseArch(section: 1 | 2 | 3 | 4, id: number) {
     setTabArch((p) => ({ ...p, [section]: id }));
     void invoke("set_setting", { key: tabKey(section), value: String(id) })
       .catch((e) => report("Не удалось запомнить дело вкладки", e));
@@ -107,7 +111,10 @@ export default function App() {
     return { id: c.id, archive: c.archive, fond: c.fond, opis: c.opis, delo: c.delo, church: c.church,
              village: c.village, uyezd: c.uyezd, guberniya: c.guberniya, year: startYear(row, section), indexer: null };
   }
-  const hasCases = (archs?.length ?? 0) > 0;
+  const mkRows = archs?.filter((r) => !isList(r.case)) ?? [];
+  const listRows = archs?.filter((r) => isList(r.case)) ?? [];
+  const hasCases = mkRows.length > 0;
+  const hasLists = listRows.length > 0;
   // Дело — на год книги (02.10.2026): запись другого года уводит работу в
   // дело этого года, и экран «Дело» перечитывается.
   const [caseReload, setCaseReload] = useState(0);
@@ -174,12 +181,13 @@ export default function App() {
     void caseId;
     setCaseReload((n) => n + 1);
   }
-  type Screen = "case" | "births" | "marriages" | "deaths" | "about" | "search";
+  type Screen = "case" | "births" | "marriages" | "deaths" | "list" | "about" | "search";
   const [screen, setScreen] = useState<Screen>("case");
   // Вкладка для скана (задача 3): у «Рождений», «Браков» и «Смертей» —
   // свой лист; на «Деле», «ⓘ» и «Поиске» скан остаётся на прежней вкладке.
   const lastFormSection = useRef<number | null>(null);
-  const formSection = screen === "births" ? 1 : screen === "marriages" ? 2 : screen === "deaths" ? 3 : lastFormSection.current;
+  const formSection = screen === "births" ? 1 : screen === "marriages" ? 2 : screen === "deaths" ? 3 : screen === "list" ? 4
+    : lastFormSection.current;
   lastFormSection.current = formSection;
   // У вкладки «Дела» — свой лист (раздел 0) в папке дела, где работали
   // последним: листание там не трогает лист формы, а без своего места
@@ -360,7 +368,7 @@ export default function App() {
 
   return (
     <ScanProvider year={scanYear} section={scanSection}
-                  arch={formSection !== null ? tabArch[formSection as 1 | 2 | 3] ?? null : null}
+                  arch={formSection !== null ? tabArch[formSection as 1 | 2 | 3 | 4] ?? null : null}
                   ready={!!startup && !startup.error}>
     <ScanShell>
     <div className={screen === "search" ? "app wide" : "app"}>
@@ -400,6 +408,12 @@ export default function App() {
           >
             Смерти
           </button>
+          {/* Вкладка — только в приходе, где есть дело-список (спека п. 4). */}
+          {hasLists && (
+            <button className={screen === "list" ? "on" : ""} onClick={() => setScreen("list")} data-tab-list>
+              Список
+            </button>
+          )}
         </nav>
         {/* «О программе» — маленькой кнопкой справа: с «Смертями» вкладок
             стало пять, и место нужно им (Роман 27.09.2026, Mike: «ⓘ»). */}
@@ -420,9 +434,14 @@ export default function App() {
                     // Текущие реквизиты (задача 16): год окна — свой, его
                     // реквизиты не меняют; первое чтение даёт год последней работы.
                     onCases={setArchs}
-                    onCreated={(id) => {
+                    onCreated={(id, list) => {
+                      if (list) {
+                        chooseArch(4, id);
+                        return "Набор — на вкладке «Список».";
+                      }
                       // Новое дело — вкладке, где работали последней (спека п. 5).
-                      const s = (lastFormSection.current ?? 1) as 1 | 2 | 3;
+                      const last = lastFormSection.current;
+                      const s = (last && last <= 3 ? last : 1) as 1 | 2 | 3;
                       chooseArch(s, id);
                       return `Вкладка «${["", "Рождения", "Браки", "Смерти"][s]}» встала на него; на других вкладках его можно выбрать в строке «Дело:» над формой.`;
                     }}
@@ -469,22 +488,28 @@ export default function App() {
           <div hidden={screen !== "births"}>
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
-            {caseFor(1) && <CaseLine section={1} rows={archs} value={tabArch[1]!} onChange={(id) => chooseArch(1, id)} />}
+            {caseFor(1) && <CaseLine section={1} rows={mkRows} value={tabArch[1]!} onChange={(id) => chooseArch(1, id)} />}
             {caseFor(1) && <BirthForm key={`b${tabArch[1]}`} mkCase={caseFor(1)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 1)} onYear={formYear} />}
           </div>
           <div hidden={screen !== "marriages"}>
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
-            {caseFor(2) && <CaseLine section={2} rows={archs} value={tabArch[2]!} onChange={(id) => chooseArch(2, id)} />}
+            {caseFor(2) && <CaseLine section={2} rows={mkRows} value={tabArch[2]!} onChange={(id) => chooseArch(2, id)} />}
             {caseFor(2) && <MarriageForm key={`m${tabArch[2]}`} mkCase={caseFor(2)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 2)} onYear={formYear} />}
           </div>
           <div hidden={screen !== "deaths"}>
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
-            {caseFor(3) && <CaseLine section={3} rows={archs} value={tabArch[3]!} onChange={(id) => chooseArch(3, id)} />}
+            {caseFor(3) && <CaseLine section={3} rows={mkRows} value={tabArch[3]!} onChange={(id) => chooseArch(3, id)} />}
             {caseFor(3) && <DeathForm key={`d${tabArch[3]}`} mkCase={caseFor(3)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 3)} onYear={formYear} />}
           </div>
         </ClergyProvider>
+      )}
+      {hasLists && tabArch[4] != null && listRows.some((r) => r.case.id === tabArch[4]) && (
+        <div hidden={screen !== "list"}>
+          <CaseLine section={4} rows={listRows} value={tabArch[4]} onChange={(id) => chooseArch(4, id)} />
+          <ListForm key={`l${tabArch[4]}`} arch={tabArch[4]} onSaved={() => setCaseReload((n) => n + 1)} />
+        </div>
       )}
       {screen === "about" && info && (
         <section>

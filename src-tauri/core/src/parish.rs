@@ -48,7 +48,9 @@ const NAME_MAX: usize = 60;
 // ui_scan_detached — скан отдельным окном (27.10.2026).
 pub const COMMON_SETTINGS: &[&str] = &["ui_font_scale", "ui_one_column", "clergy_open", "familio_about",
                                        "ui_scan_on", "ui_scan_form_width", "ui_scan_keep_place", "ui_scan_detached",
-                                       "ui_entry_order"];
+                                       "ui_entry_order",
+                                       // Шаблоны колонок списков — общие для приходов (схема 18).
+                                       "list_templates"];
 
 #[derive(Serialize, Debug, Clone)]
 pub struct ParishRow {

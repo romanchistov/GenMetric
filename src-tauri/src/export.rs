@@ -83,6 +83,21 @@ pub async fn export_excel(handle: tauri::AppHandle, app: State<'_, App>) -> Resu
     })
 }
 
+/// Выгрузка дела-списка в Excel (схема 18): колонки как в документе.
+#[tauri::command]
+pub async fn list_export_excel(handle: tauri::AppHandle, app: State<'_, App>, arch: i64) -> Result<String, String> {
+    let dir = export_dir(&handle)?;
+    with_conn(&app, "Выгрузка списка в Excel", |conn| {
+        genmetric_core::guarded("выгрузка списка в Excel", || {
+            let bytes = genmetric_core::lists::excel_bytes(conn, arch)?;
+            let title = genmetric_core::cases::list(conn)?.into_iter().find(|r| r.case.id == arch)
+                .map(|r| r.shown).unwrap_or_else(|| "список".into());
+            let name = format!("GenMetric_{}_{}.xlsx", safe_name(&title), file_stamp());
+            write_file(dir, &name, &bytes)
+        })
+    })
+}
+
 /// «Показать в папке»: проводник Windows или Finder с выделенным файлом.
 #[tauri::command]
 pub fn reveal_path(path: String) -> Result<(), String> {

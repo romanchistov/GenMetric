@@ -1420,3 +1420,16 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 .scansub { width: auto; max-width: 12em; font-size: 0.8rem; padding: 0.1em 0.2em; }
 .row.casedir { align-items: center; gap: 0.5em; margin-bottom: 0.4em; }
 .row.casedir .fieldhint { overflow-wrap: anywhere; }
+
+/* Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski). Окно
+   «Колонки…»: строка колонки — название, вид, «повторять», кнопки. */
+.listcols { display: flex; flex-direction: column; gap: 0.25em; margin: 0.4em 0; max-height: calc(100vh - 20em); overflow-y: auto; }
+.listcol { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2em 0.6em; }
+.listcol > input:not([type=checkbox]) { flex: 1 1 12em; min-width: 8em; }
+/* Форма «Списка»: НП, блок, страница и номер — одной строкой; короткие
+   колонки (числа, пол, да/нет) — по нескольку в строку. */
+.row.listhead { flex-wrap: wrap; row-gap: 0.12em; }
+.row.listhead > * { flex: 1 1 40%; min-width: 0; }
+.listfields { display: flex; flex-wrap: wrap; gap: 0 0.6em; }
+.listfields > div { flex: 1 1 100%; }
+.listfields > .listshort { flex: 1 1 6em; }

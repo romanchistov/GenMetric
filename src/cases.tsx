@@ -25,7 +25,15 @@ export type ArchCase = {
   title_manual: boolean;
   /** Дело набрано (схема 17): на «Делах» — в свёрнутой группе «Готовые». */
   done?: boolean;
+  /** Документ (схема 18): пусто — метрическая книга, «list» — список. */
+  doc_kind?: string | null;
+  /** Наименование и год списка. */
+  list_title?: string | null;
+  list_year?: number | null;
 };
+
+/** Дело — документ-список (вкладка «Список»), а не метрическая книга. */
+export const isList = (c: ArchCase) => c.doc_kind === "list";
 
 export type YearCount = { year: number | null; births: number; marriages: number; deaths: number };
 
@@ -38,7 +46,7 @@ export function cipher(c: ArchCase): string {
     .filter(([, v]) => (v ?? "").trim()).map(([k, v]) => `${k}${(v ?? "").trim()}`).join(" ");
 }
 
-const SECTION_WORD = { 1: "Рождения", 2: "Браки", 3: "Смерти" } as const;
+const SECTION_WORD = { 1: "Рождения", 2: "Браки", 3: "Смерти", 4: "Список" } as const;
 const COUNT_OF = { 1: "births", 2: "marriages", 3: "deaths" } as const;
 
 /** Год, с которого форма начинает в этом деле: последний год с записями
@@ -61,7 +69,7 @@ export function withSections(row: ArchRow): string {
 }
 
 /** Ключ настройки прихода: дело вкладки (спека п. 13). */
-export const tabKey = (section: 1 | 2 | 3) => `tab_case_${section}`;
+export const tabKey = (section: 1 | 2 | 3 | 4) => `tab_case_${section}`;
 
 /**
  * Строка «Дело: <название>» над формой (спека п. 12; Роман 01.12.2026:
@@ -70,7 +78,7 @@ export const tabKey = (section: 1 | 2 | 3) => `tab_case_${section}`;
  * Смена дела при несохранённом в форме — отказ, как при открытии записи.
  */
 export function CaseLine({ section, rows, value, onChange }: {
-  section: 1 | 2 | 3; rows: ArchRow[]; value: number; onChange: (id: number) => void;
+  section: 1 | 2 | 3 | 4; rows: ArchRow[]; value: number; onChange: (id: number) => void;
 }) {
   const row = rows.find((r) => r.case.id === value);
   // Все дела — по годам (порядок `arch_list`, п. 86) на каждой вкладке
@@ -118,7 +126,7 @@ export function EntryCase({ entryId, value, onChange }: {
       .then((c) => { if (alive) setOwn(c); })
       .catch((e) => report("Не удалось прочитать дело записи", e));
     invoke<ArchRow[]>("arch_list")
-      .then((r) => { if (alive) setRows(r); })
+      .then((r) => { if (alive) setRows(r.filter((x) => !isList(x.case))); })
       .catch((e) => report("Не удалось прочитать дела прихода", e));
     return () => { alive = false; };
   }, [entryId]);

@@ -13,7 +13,8 @@ import PlaceCard, { type PlaceInfo, type Similar } from "./PlaceCard";
 import { PLACE_RENAMED, usePlaceRenamed } from "./PersonBlock";
 import { placeCase } from "./names";
 import { placeTypes } from "./placetypes";
-import { type ArchCase, type ArchRow, cipher } from "./cases";
+import { type ArchCase, type ArchRow, cipher, isList } from "./cases";
+import { ColumnsDialog } from "./lists";
 import { useScan } from "./scan";
 
 /**
@@ -47,6 +48,7 @@ export type Case = {
 const EMPTY: ArchCase = {
   id: 0, archive: null, fond: null, opis: null, delo: null, church: null,
   village: null, uyezd: null, guberniya: null, title: null, title_manual: false, done: false,
+  doc_kind: null, list_title: null, list_year: null,
 };
 
 /** «Новое дело» — с реквизитами последнего заведённого дела прихода (Роман
@@ -55,8 +57,9 @@ const EMPTY: ArchCase = {
 function fromLast(rows: ArchRow[]): ArchCase {
   const last = rows.reduce<ArchCase | null>((m, r) => (!m || r.case.id > m.id ? r.case : m), null);
   if (!last) return { ...EMPTY };
-  const { archive, fond, opis, delo, church, village, uyezd, guberniya } = last;
-  return { ...EMPTY, archive, fond, opis, delo, church, village, uyezd, guberniya };
+  const { archive, fond, opis, delo, church, village, uyezd, guberniya, doc_kind, list_title } = last;
+  // Вид документа и наименование — тоже: следующее село того же списка.
+  return { ...EMPTY, archive, fond, opis, delo, church, village, uyezd, guberniya, doc_kind, list_title };
 }
 
 /** «1858 — рождений 112, браков 20, смертей 85». */
@@ -69,8 +72,8 @@ function yearLine(y: ArchRow["years"][number]): string {
 export default function CaseHeader({ onCases, onCreated, reload, parishName, onOpenEntry, viewBlock }: {
   /** Список дел прочитан — окну (строка «Дело:» над формами). */
   onCases: (rows: ArchRow[]) => void;
-  /** Новое дело создано — вкладка, с которой пришли, встаёт на него. */
-  onCreated: (id: number) => string;
+  /** Новое дело создано — вкладка, с которой пришли (у списка — «Список»), встаёт на него. */
+  onCreated: (id: number, list: boolean) => string;
   reload: number; parishName: string;
   /** «Открыть запись» из списка на сверку. */
   onOpenEntry: (section: number, id: number) => void;
@@ -84,6 +87,8 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
   const [rows, setRows] = useState<ArchRow[]>([]);
   const [editing, setEditing] = useState<ArchCase | null>(null);
   const [okText, setOkText] = useState("");
+  /** Окно «Колонки…» дела-списка. */
+  const [columnsOf, setColumnsOf] = useState<{ id: number; title: string } | null>(null);
   /** Реквизиты для выгрузки (село и кто индексирует по умолчанию). */
   const [exportCase, setExportCase] = useState<Case | null>(null);
 
@@ -125,6 +130,10 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
           <span className="archbtns">
             <button type="button" className="linkish" data-case-fix={r.case.id}
                     onClick={() => { setOkText(""); setEditing({ ...r.case }); }}>Исправить</button>
+            {isList(r.case) && (
+              <button type="button" className="linkish" data-case-columns={r.case.id}
+                      onClick={() => setColumnsOf({ id: r.case.id, title: r.shown })}>Колонки…</button>
+            )}
             {r.case.done ? (
               <button type="button" className="linkish" data-case-undone={r.case.id} onClick={() => void markDone(r, false)}>Вернуть в работу</button>
             ) : r.entries > 0 && (
@@ -139,6 +148,7 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
           {[cipher(r.case) || "шифр не заполнен", [r.case.church, r.case.village].filter((v) => (v ?? "").trim()).join(", ")]
             .filter(Boolean).join(" · ")}
         </div>
+        {isList(r.case) && r.entries > 0 && <div className="archyear" data-arch-rows>строк {r.entries}</div>}
         {r.years.filter((y) => y.births + y.marriages + y.deaths > 0).map((y) => (
           <div key={y.year ?? "x"} className="archyear" data-arch-year={y.year ?? ""}>{yearLine(y)}</div>
         ))}
@@ -195,12 +205,18 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
       {okText && <p className="hint" data-case-ok>{okText}</p>}
       {editing && (
         <CaseDialog initial={editing} onClose={() => setEditing(null)}
-                    onDone={(id, created) => {
+                    onDone={(id, created, list, shown) => {
                       setEditing(null);
                       dismissWarn();
-                      setOkText(created ? `Дело создано. ${onCreated(id)}` : "Сохранено: реквизиты изменились у всех записей дела.");
+                      setOkText(created ? `Дело создано. ${onCreated(id, list)}` : "Сохранено: реквизиты изменились у всех записей дела.");
                       load();
+                      // Новый список — сразу его колонки.
+                      if (created && list) setColumnsOf({ id, title: shown });
                     }} />
+      )}
+      {columnsOf && (
+        <ColumnsDialog arch={columnsOf.id} title={columnsOf.title}
+                       onClose={() => { setColumnsOf(null); window.dispatchEvent(new Event("list-columns")); }} />
       )}
 
       {viewBlock}
@@ -237,7 +253,7 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
  * при уходе из поля открывает карточку, известное даёт уезд и губернию.
  */
 function CaseDialog({ initial, onClose, onDone }: {
-  initial: ArchCase; onClose: () => void; onDone: (id: number, created: boolean) => void;
+  initial: ArchCase; onClose: () => void; onDone: (id: number, created: boolean, list: boolean, shown: string) => void;
 }) {
   const [c, setC] = useState<ArchCase>(initial);
   const [busy, setBusy] = useState(false);
@@ -391,7 +407,7 @@ function CaseDialog({ initial, onClose, onDone }: {
       } catch (e) {
         refused = String(e).replace(/^Error: /, "");
       }
-      onDone(done.id, created);
+      onDone(done.id, created, isList(c), title || [c.village, c.list_year].filter(Boolean).join(" ") || "список");
       // Дело сохранено, папка — нет (мягкая проверка отказала): отказ с
       // объяснением — жёлтой полосой, после onDone (тот гасит прежние полосы).
       if (refused) warn("Папка сканов дела не изменена", refused);
@@ -425,6 +441,37 @@ function CaseDialog({ initial, onClose, onDone }: {
           <button type="button" className="linkish" onClick={() => { setDir(suggest); setSuggest(null); }}>Взять</button>
         </p>
       )}
+      {/* Вид документа (схема 18): у прежних дел — метрическая книга. Меняется
+          только при заведении: строки списка и записи метрик хранятся по-разному. */}
+      <div className="field">
+        <label>Документ</label>
+        {created ? (
+          <select data-field data-case-kind value={isList(c) ? "list" : ""}
+                  onChange={(e) => setC((prev) => ({ ...prev, doc_kind: e.target.value || null }))}>
+            <option value="">Метрическая книга</option>
+            <option value="list">Список (перепись, список избирателей…)</option>
+          </select>
+        ) : <b>{isList(c) ? "Список" : "Метрическая книга"}</b>}
+      </div>
+      {isList(c) && (
+        <div className="row fod">
+          <div className="field">
+            <label>Наименование</label>
+            <input data-field data-case-field="list_title" value={c.list_title ?? ""} onKeyDown={plainKeys}
+                   autoComplete="off" spellCheck={false} placeholder="Список избирателей"
+                   onChange={(e) => setC((prev) => ({ ...prev, list_title: e.target.value || null }))} />
+          </div>
+          <div className="field short">
+            <label>Год</label>
+            <input data-field data-case-field="list_year" value={c.list_year ?? ""} onKeyDown={plainKeys} inputMode="numeric"
+                   autoComplete="off"
+                   onChange={(e) => {
+                     const y = e.target.value.replace(/\D/g, "").slice(0, 4);
+                     setC((prev) => ({ ...prev, list_year: y ? Number(y) : null }));
+                   }} />
+          </div>
+        </div>
+      )}
       <Suggest label="Архив" kind="archive" browse value={c.archive ?? ""} onChange={set("archive")} />
       <div className="row fod">
         {text("Фонд", "fond")}
@@ -454,7 +501,7 @@ function CaseDialog({ initial, onClose, onDone }: {
       <div className="field">
         <label>Название</label>
         <input data-field data-case-field="title" value={c.title ?? ""} onKeyDown={plainKeys} autoComplete="off" spellCheck={false}
-               placeholder="составит программа: село и годы"
+               placeholder={isList(c) ? "составит программа: село, год, наименование" : "составит программа: село и годы"}
                onChange={(e) => setC((prev) => ({ ...prev, title: e.target.value }))} />
       </div>
       <p className="hint">Так дело видно над формой. Пустое — программа составит сама и будет обновлять.</p>

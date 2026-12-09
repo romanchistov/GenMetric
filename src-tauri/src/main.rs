@@ -998,6 +998,56 @@ fn arch_delete(app: State<App>, id: i64) -> Result<bool, String> {
     with_conn_shared(&app, "Удаление дела", |conn| genmetric_core::cases::delete(conn, id))
 }
 
+// ---------------------------------------------------------------------------
+// Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski).
+// ---------------------------------------------------------------------------
+
+/// Дело-список: наименование, год, колонки.
+#[tauri::command]
+fn list_case(app: State<App>, arch: i64) -> Result<genmetric_core::lists::ListCase, String> {
+    with_conn(&app, "Колонки списка", |conn| genmetric_core::lists::case_get(conn, arch))
+}
+
+/// «Колонки…»: сохранить колонки дела-списка.
+#[tauri::command]
+fn list_columns_set(app: State<App>, arch: i64, columns: Vec<genmetric_core::lists::Column>) -> Result<(), String> {
+    with_conn_shared(&app, "Колонки списка", |conn| {
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        genmetric_core::lists::columns_set(&tx, arch, &columns)?;
+        tx.commit().map_err(|e| e.to_string())
+    })
+}
+
+/// Колонки, в которых у строк есть значения: убрать такую — с вопросом.
+#[tauri::command]
+fn list_columns_used(app: State<App>, arch: i64) -> Result<Vec<String>, String> {
+    with_conn(&app, "Колонки списка", |conn| genmetric_core::lists::columns_in_use(conn, arch))
+}
+
+/// Строки дела-списка в порядке набора.
+#[tauri::command]
+fn list_rows(app: State<App>, arch: i64) -> Result<Vec<genmetric_core::lists::Row>, String> {
+    with_conn(&app, "Строки списка", |conn| genmetric_core::lists::rows(conn, arch))
+}
+
+/// Сохранить строку списка; ответ — её номер в базе.
+#[tauri::command]
+fn list_row_save(app: State<App>, row: genmetric_core::lists::RowInput) -> Result<i64, String> {
+    with_conn_shared(&app, "Сохранение строки списка", |conn| genmetric_core::lists::row_save(conn, &row))
+}
+
+/// Удалить строку списка.
+#[tauri::command]
+fn list_row_delete(app: State<App>, id: i64) -> Result<bool, String> {
+    with_conn_shared(&app, "Удаление строки списка", |conn| genmetric_core::lists::row_delete(conn, id))
+}
+
+/// Номер новой строки в паре «НП + блок».
+#[tauri::command]
+fn list_next_no(app: State<App>, arch: i64, place: String, block: String) -> Result<i64, String> {
+    with_conn(&app, "Номер строки списка", |conn| genmetric_core::lists::next_no(conn, arch, &place, &block))
+}
+
 /// «Набрано» / «Вернуть в работу» на «Делах» (Олег 02.12.2026).
 #[tauri::command]
 fn arch_set_done(app: State<App>, id: i64, done: bool) -> Result<bool, String> {
@@ -3621,6 +3671,14 @@ fn main() {
             export::export_years,
             export::export_familio,
             export::export_excel,
+            export::list_export_excel,
+            list_case,
+            list_columns_set,
+            list_columns_used,
+            list_rows,
+            list_row_save,
+            list_row_delete,
+            list_next_no,
             export::reveal_path,
             scanserve::scan_reveal,
             scanserve::scan_open_external,

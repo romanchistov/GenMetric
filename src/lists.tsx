@@ -1,0 +1,426 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import Modal from "./Modal";
+import Suggest from "./Suggest";
+import { focusNextField } from "./focus";
+import { report, warn } from "./errors";
+import { setClearer, setDirty } from "./dirty";
+import { SAVE_KEY } from "./keys";
+import { placeCase, titleCase } from "./names";
+import { placeTypes } from "./placetypes";
+import { useScan } from "./scan";
+
+/**
+ * Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski; Роман
+ * 09.12.2026: «Структуру необходимо настраивать … перед началом индексации
+ * пользователем. Как бы конструктор данных»). Здесь: колонки дела (окно
+ * «Колонки…»), шаблоны колонок и форма вкладки «Список». Логика —
+ * `src-tauri/core/src/lists.rs`.
+ */
+
+export type Column = { id: string; kind: string; title: string; repeat: boolean };
+
+/** Вид колонки → имя по умолчанию. Порядок — как в шаблоне Familio. */
+export const KINDS: [string, string][] = [
+  ["fio", "ФИО"], ["age", "Возраст"], ["sex", "Пол"], ["estate", "Сословие, звание"],
+  ["occupation", "Род занятий"], ["residence", "Место жительства"], ["birthplace", "Место рождения"],
+  ["registry", "Место приписки"], ["nationality", "Национальность"], ["language", "Родной язык"],
+  ["citizenship", "Гражданство"], ["education", "Образование"], ["kinship", "Родство"],
+  ["family_no", "Номер семьи"], ["confession", "Был у исповеди"], ["note", "Примечание"],
+  ["text", "Своя колонка: текст"], ["number", "Своя колонка: число"], ["bool", "Своя колонка: да/нет"],
+];
+const KIND_NAME = Object.fromEntries(KINDS) as Record<string, string>;
+/** Виды, которых в деле не больше одной колонки (как `SINGLE` в lists.rs). */
+const SINGLE = ["fio", "age", "sex"];
+const PLACE_KINDS = ["residence", "birthplace", "registry"];
+const SHORT_KINDS = ["age", "sex", "number", "family_no", "bool", "confession"];
+const CHECK_KINDS = ["bool", "confession"];
+
+/** Шаблон колонок — общая настройка `list_templates` (для всех приходов). */
+type Template = { name: string; columns: Omit<Column, "id">[] };
+const TEMPLATES_KEY = "list_templates";
+
+async function readTemplates(): Promise<Template[]> {
+  const raw = await invoke<string | null>("get_setting", { key: TEMPLATES_KEY });
+  try {
+    const t = JSON.parse(raw || "[]");
+    return Array.isArray(t) ? t : [];
+  } catch {
+    return [];
+  }
+}
+
+const newId = (n: number) => `c${Date.now().toString(36)}${n}`;
+
+/** Окно «Колонки…»: колонки дела-списка по порядку, как в документе. */
+export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: string; onClose: () => void }) {
+  const [cols, setCols] = useState<Column[] | null>(null);
+  const [used, setUsed] = useState<string[]>([]);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [saveAs, setSaveAs] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    Promise.all([invoke<{ columns: Column[] }>("list_case", { arch }), invoke<string[]>("list_columns_used", { arch }), readTemplates()])
+      .then(([c, u, t]) => { setCols(c.columns); setUsed(u); setTemplates(t); })
+      .catch((e) => report("Не удалось прочитать колонки списка", e));
+  }, [arch]);
+  if (!cols) return null;
+  const set = (i: number, patch: Partial<Column>) => setCols(cols.map((c, k) => (k === i ? { ...c, ...patch } : c)));
+  const move = (i: number, by: -1 | 1) => {
+    const j = i + by;
+    if (j < 0 || j >= cols.length) return;
+    const next = [...cols];
+    [next[i], next[j]] = [next[j], next[i]];
+    setCols(next);
+  };
+  function remove(i: number) {
+    const c = cols![i];
+    if (used.includes(c.id) && !window.confirm(`В колонке «${c.title}» уже набраны значения. Убрать колонку? Значения не сотрутся: вернёте колонку — вернутся и они, но только до закрытия этого окна.`)) return;
+    setCols(cols!.filter((_, k) => k !== i));
+  }
+  function add(kind: string) {
+    if (!kind) return;
+    setCols([...cols!, { id: newId(cols!.length), kind, title: KIND_NAME[kind].replace(/^Своя колонка: .*/, ""), repeat: false }]);
+  }
+  function fromTemplate(name: string) {
+    const t = templates.find((x) => x.name === name);
+    if (!t) return;
+    if (cols!.length && !window.confirm(`Заменить колонки дела колонками шаблона «${name}»?`)) return;
+    setCols(t.columns.map((c, n) => ({ ...c, id: newId(n) })));
+  }
+  async function storeTemplate() {
+    const name = (saveAs ?? "").trim();
+    if (!name) return;
+    const next = [...templates.filter((t) => t.name !== name),
+                  { name, columns: cols!.map(({ kind, title, repeat }) => ({ kind, title, repeat })) }];
+    try {
+      await invoke("set_setting", { key: TEMPLATES_KEY, value: JSON.stringify(next) });
+      setTemplates(next);
+      setSaveAs(null);
+    } catch (e) {
+      report("Не удалось сохранить шаблон колонок", e);
+    }
+  }
+  async function save() {
+    const empty = cols!.find((c) => !c.title.trim());
+    if (empty) { warn("У колонки нет названия", "впишите название, как в документе"); return; }
+    setBusy(true);
+    try {
+      await invoke("list_columns_set", { arch, columns: cols!.map((c) => ({ ...c, title: c.title.trim() })) });
+      onClose();
+    } catch (e) {
+      report("Не удалось сохранить колонки", e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const taken = (kind: string) => SINGLE.includes(kind) && cols.some((c) => c.kind === kind);
+  return (
+    <Modal title={`Колонки: ${title}`} kind="list-columns" onClose={onClose}>
+      <p className="hint">Колонки — по порядку, как в документе. Номер строки, страница и комментарий есть всегда.</p>
+      {templates.length > 0 && (
+        <div className="row">
+          <select data-list-template value="" onChange={(e) => fromTemplate(e.target.value)}>
+            <option value="">Взять колонки из шаблона…</option>
+            {templates.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+          </select>
+        </div>
+      )}
+      <div className="listcols" data-list-columns>
+        {cols.map((c, i) => (
+          <div key={c.id} className="listcol" data-list-col={c.kind}>
+            <input value={c.title} data-list-col-title onChange={(e) => set(i, { title: e.target.value })}
+                   placeholder={KIND_NAME[c.kind]} autoComplete="off" spellCheck={false} />
+            <span className="fieldhint">{KIND_NAME[c.kind]}</span>
+            <label className="fieldhint" title="После сохранения строки значение остаётся в поле">
+              <input type="checkbox" checked={c.repeat} onChange={(e) => set(i, { repeat: e.target.checked })} /> повторять
+            </label>
+            <span className="archbtns">
+              <button type="button" className="linkish" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Выше">↑</button>
+              <button type="button" className="linkish" disabled={i === cols.length - 1} onClick={() => move(i, 1)} aria-label="Ниже">↓</button>
+              <button type="button" className="linkish" data-list-col-remove onClick={() => remove(i)}>Убрать</button>
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="row">
+        <select data-list-add value="" onChange={(e) => add(e.target.value)}>
+          <option value="">Добавить колонку…</option>
+          {KINDS.filter(([k]) => !taken(k)).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+        </select>
+        {saveAs === null ? (
+          <button type="button" className="toggle" disabled={!cols.length} onClick={() => setSaveAs(title)}>Сохранить как шаблон…</button>
+        ) : (
+          <span>
+            <input value={saveAs} data-list-template-name onChange={(e) => setSaveAs(e.target.value)} autoComplete="off" />{" "}
+            <button type="button" className="toggle small" onClick={() => void storeTemplate()}>Сохранить шаблон</button>
+          </span>
+        )}
+      </div>
+      <div className="modalbar">
+        <button type="button" className="primary" disabled={busy} data-list-columns-save onClick={() => void save()}>
+          {busy ? "Сохраняю…" : "Готово"}
+        </button>
+        <button type="button" className="toggle" onClick={onClose}>Отмена (Esc)</button>
+      </div>
+    </Modal>
+  );
+}
+
+type Row = {
+  id: number; place: string | null; block: string | null; no: number | null; page: string | null;
+  note: string | null; scan_file: string | null; vals: Record<string, string>;
+  surname: string | null; first_name: string | null; patronymic: string | null;
+  age_years: number | null; birth_year: number | null;
+};
+
+/** Порядок «Набрано» и выгрузки — как `book_sorted` в lists.rs. */
+function bookSorted(rows: Row[]): Row[] {
+  return [...rows].sort((a, b) => (a.place ?? "").localeCompare(b.place ?? "") || (a.block ?? "").localeCompare(b.block ?? "")
+    || (a.no ?? Infinity) - (b.no ?? Infinity) || a.id - b.id);
+}
+
+const FORM = "Список";
+
+/** Форма вкладки «Список»: НП, блок, страница и номер над строкой, поля
+ *  колонок, комментарий; «Набрано» снизу. */
+export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void }) {
+  const [cols, setCols] = useState<Column[]>([]);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [place, setPlace] = useState("");
+  const [block, setBlock] = useState("");
+  const [page, setPage] = useState("");
+  const [no, setNo] = useState("");
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [exported, setExported] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const scan = useScan();
+
+  function load() {
+    invoke<{ columns: Column[] }>("list_case", { arch })
+      .then((c) => setCols(c.columns))
+      .catch((e) => report("Не удалось прочитать колонки списка", e));
+    invoke<Row[]>("list_rows", { arch })
+      .then((r) => {
+        setRows(r);
+        // Начало работы — с места последней строки: НП, блок, страница.
+        const last = r[r.length - 1];
+        if (last && editing === null && !place && !block && !page) {
+          setPlace(last.place ?? ""); setBlock(last.block ?? ""); setPage(last.page ?? "");
+        }
+      })
+      .catch((e) => report("Не удалось прочитать строки списка", e));
+  }
+  useEffect(load, [arch]);
+  // «Колонки…» сохранили на «Делах» — форма перечитывает колонки.
+  useEffect(() => {
+    const on = () => load();
+    window.addEventListener("list-columns", on);
+    return () => window.removeEventListener("list-columns", on);
+  });
+
+  // Номер новой строки — свой у пары «НП + блок».
+  useEffect(() => {
+    if (editing !== null) return;
+    let alive = true;
+    invoke<number>("list_next_no", { arch, place, block })
+      .then((n) => { if (alive) setNo(String(n)); })
+      .catch((e) => report("Не удалось посчитать номер строки", e));
+    return () => { alive = false; };
+  }, [arch, place, block, editing, rows.length]);
+
+  // Повторённое из прошлой строки — не набор: с ним можно открыть строку.
+  const typed = cols.some((c) => !c.repeat && (vals[c.id] ?? "").trim()) || note.trim() !== "";
+  /** Значения «повторять» до открытия строки на правку — вернуть после неё. */
+  const carried = useRef<Record<string, string>>({});
+  const keepOf = (v: Record<string, string>) =>
+    Object.fromEntries(cols.filter((c) => c.repeat && v[c.id]).map((c) => [c.id, v[c.id]]));
+  useEffect(() => {
+    setDirty(FORM, typed || editing !== null);
+    setClearer(FORM, () => clear(false));
+    return () => { setDirty(FORM, false); setClearer(FORM, null); };
+  });
+
+  /** Новая строка: значения «повторять» остаются (`keep`), прочее — пусто. */
+  function clear(keep: boolean) {
+    if (editing !== null) {
+      setVals(carried.current);
+      setEditing(null);
+      scan.back();
+    } else {
+      setVals((v) => (keep ? keepOf(v) : {}));
+    }
+    setNote("");
+  }
+
+  function firstField() {
+    setTimeout(() => {
+      const f = root.current?.querySelector<HTMLInputElement>("[data-list-value] input[data-field]");
+      f?.focus();
+      f?.select?.();
+    }, 0);
+  }
+
+  async function save() {
+    if (busy) return;
+    if (!typed) { warn("Строка пуста", "наберите хотя бы одну колонку"); return; }
+    setBusy(true);
+    try {
+      const n = no.trim() === "" ? null : Number(no);
+      if (n !== null && !Number.isInteger(n)) { warn("Номер — не число", "в поле «№» — только цифры"); return; }
+      const row: Record<string, unknown> = { id: editing, arch, place, block, no: n, page, note, vals };
+      // Новая строка — лист, открытый в скане; правка свой лист не меняет.
+      if (editing === null) row.scan_file = scan.current(null);
+      await invoke<number>("list_row_save", { row });
+      clear(true);
+      load();
+      onSaved();
+      firstField();
+    } catch (e) {
+      report("Не удалось сохранить строку", e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function open(r: Row) {
+    if (typed && editing === null) {
+      warn("В форме есть несохранённое", "сохраните или очистите набранное — и откройте строку снова");
+      return;
+    }
+    if (editing === null) carried.current = keepOf(vals);
+    setEditing(r.id);
+    setPlace(r.place ?? ""); setBlock(r.block ?? ""); setPage(r.page ?? "");
+    setNo(r.no === null ? "" : String(r.no));
+    setVals(r.vals); setNote(r.note ?? "");
+    if (r.scan_file) scan.peek(r.scan_file, null, arch);
+    firstField();
+  }
+
+  async function remove() {
+    if (editing === null || !window.confirm("Удалить эту строку списка?")) return;
+    try {
+      await invoke<boolean>("list_row_delete", { id: editing });
+      clear(true);
+      load();
+      onSaved();
+    } catch (e) {
+      report("Не удалось удалить строку", e);
+    }
+  }
+
+  async function exportExcel() {
+    try {
+      setExported(await invoke<string>("list_export_excel", { arch }));
+    } catch (e) {
+      report("Не удалось выгрузить список в Excel", e);
+    }
+  }
+
+  function keys(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) return;
+    if (e.key === "Enter" || e.key === "ArrowDown") {
+      e.preventDefault();
+      focusNextField(e.currentTarget, e.shiftKey && e.key === "Enter" ? -1 : 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      focusNextField(e.currentTarget, -1);
+    }
+  }
+  const plain = (value: string, onChange: (v: string) => void, attrs: Record<string, string> = {}) => (
+    <input data-field value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={keys}
+           autoComplete="off" spellCheck={false} {...attrs} />
+  );
+
+  function field(c: Column) {
+    const v = vals[c.id] ?? "";
+    const set = (x: string) => setVals((p) => ({ ...p, [c.id]: x }));
+    if (PLACE_KINDS.includes(c.kind)) {
+      return <Suggest label={c.title} kind="place" value={v} onChange={set} fix={(t, final) => placeCase(t, placeTypes(), final)} />;
+    }
+    if (c.kind === "estate") return <Suggest label={c.title} kind="rank_m" value={v} onChange={set} />;
+    if (c.kind === "kinship") return <Suggest label={c.title} kind="kinship" browse value={v} onChange={set} />;
+    if (CHECK_KINDS.includes(c.kind)) {
+      return (
+        <div className="field">
+          <label>{c.title}</label>
+          <input type="checkbox" data-field checked={v === "1"} onChange={(e) => set(e.target.checked ? "1" : "")}
+                 onKeyDown={(e) => { if (e.key === "Enter" && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); focusNextField(e.currentTarget, e.shiftKey ? -1 : 1); } }} />
+        </div>
+      );
+    }
+    return (
+      <div className="field">
+        <label>{c.title}</label>
+        {plain(v, c.kind === "fio" ? (x) => set(titleCase(x)) : set,
+               c.kind === "sex" ? { placeholder: "м/ж" } : {})}
+      </div>
+    );
+  }
+
+  const sorted = bookSorted(rows);
+  const who = (r: Row) => {
+    const fio = cols.find((c) => c.kind === "fio");
+    const first = fio ? r.vals[fio.id] : cols.map((c) => r.vals[c.id]).find((x) => x);
+    return first || "—";
+  };
+  return (
+    <div className="formroot listform" ref={root} data-list-form
+         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(); } }}>
+      {cols.length === 0 ? (
+        <p className="hint" data-list-no-columns>У этого списка ещё нет колонок: на вкладке «Дела» у дела — «Колонки…».</p>
+      ) : (<>
+        <div className="row listhead">
+          <Suggest label="НП" kind="place" value={place} onChange={setPlace} fix={(t, final) => placeCase(t, placeTypes(), final)} />
+          <div className="field"><label>Блок</label>{plain(block, setBlock, { "data-list-block": "" })}</div>
+          <div className="field short"><label>Стр.</label>{plain(page, setPage, { "data-list-page": "" })}</div>
+          <div className="field short"><label>№</label>{plain(no, setNo, { "data-list-no": "", inputMode: "numeric" })}</div>
+        </div>
+        <div className="listfields">
+          {cols.map((c) => (
+            <div key={c.id} data-list-value={c.kind} className={SHORT_KINDS.includes(c.kind) ? "listshort" : undefined}>{field(c)}</div>
+          ))}
+        </div>
+        <div className="field"><label>Комментарий</label>{plain(note, setNote, { "data-list-note": "" })}</div>
+        <div className={editing !== null ? "savebar editing" : "savebar"}>
+          <button className="primary" data-save onClick={() => void save()} disabled={busy} title={SAVE_KEY}>
+            {busy ? "Сохраняю…" : editing !== null ? "Сохранить изменения" : "Сохранить и следующая"}
+            <span className="kbd">{SAVE_KEY}</span>
+          </button>
+          {editing !== null && <>
+            <button type="button" className="toggle" onClick={() => clear(true)}>Отменить</button>
+            <button type="button" className="toggle danger" data-list-delete onClick={() => void remove()}>Удалить строку</button>
+          </>}
+        </div>
+      </>)}
+      {rows.length > 0 && (
+        <section>
+          <h2 className="savedhead"><span>Набрано строк: {rows.length}</span>
+            <button type="button" className="toggle small" data-list-export onClick={() => void exportExcel()}>Выгрузить в Excel</button></h2>
+          {exported && (
+            <p className="hint" data-list-exported>
+              Выгружено: <span className="mono">{exported}</span>{" "}
+              <button type="button" className="linkish" onClick={() => invoke("reveal_path", { path: exported })
+                .catch((e) => report("Не удалось показать файл", e))}>Показать в папке</button>
+            </p>
+          )}
+          <table className="facts saved">
+            <tbody>
+              {sorted.map((r) => (
+                <tr key={r.id} className={r.id === editing ? "editing" : ""} data-list-row={r.id}>
+                  <td>№ {r.no ?? "—"} · {who(r)}{r.age_years !== null && <span className="sub"> · {r.age_years}</span>}
+                    {(r.place || r.block) && <span className="sub"> · {[r.place, r.block].filter(Boolean).join(", ")}</span>}</td>
+                  <td>стр. {r.page || "—"}</td>
+                  <td><button type="button" className="linkish" onClick={() => open(r)}>Открыть</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </div>
+  );
+}

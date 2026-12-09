@@ -717,8 +717,12 @@ pub fn year_open(conn: &Connection, year: i64, arch: Option<i64>) -> Result<Year
 /// дело года последнего года дела). Нет — заводится с реквизитами дела.
 pub fn year_case(conn: &Connection, arch: i64, year: Option<i64>) -> Result<i64, String> {
     let e = |e: rusqlite::Error| e.to_string();
-    if by_id(conn, arch)?.is_none() {
-        return Err(format!("дело № {arch} не найдено — выберите дело над формой"));
+    match by_id(conn, arch)? {
+        None => return Err(format!("дело № {arch} не найдено — выберите дело над формой")),
+        // Запись метрики в дело-список не ложится (схема 18).
+        Some(c) if c.is_list() => return Err(format!("«{}» — список, а не метрическая книга: выберите над формой дело-метрику",
+                                                     c.title.unwrap_or_default())),
+        Some(_) => {}
     }
     let found: Option<i64> = match year {
         Some(_) => conn.query_row(&statement("arch_year_case")?, rusqlite::named_params! { ":arch": arch, ":year": year },

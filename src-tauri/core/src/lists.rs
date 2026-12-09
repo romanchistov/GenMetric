@@ -464,6 +464,8 @@ mod tests {
         let lst = crate::cases::ArchCase { id: 0, doc_kind: Some(KIND_LIST.into()), ..mk.clone() };
         let saved = crate::cases::save(&conn, &lst, false).unwrap();
         assert!(saved.twin.is_none() && saved.id != mk_id);
+        // Запись метрики в дело-список не ложится.
+        assert!(crate::cases::year_case(&conn, saved.id, Some(1917)).is_err());
         // Вкладке «Список» — дело-список, вкладкам метрик — метрическое.
         assert_eq!(crate::cases::default_for_section(&conn, SECTION).unwrap(), Some(saved.id));
         assert_eq!(crate::cases::default_for_section(&conn, 1).unwrap(), Some(mk_id));

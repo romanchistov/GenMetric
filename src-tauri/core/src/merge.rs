@@ -657,6 +657,13 @@ fn merge_in_tx(conn: &Connection, src: &Connection, uid: &str, _file: &str) -> R
     if their_entries.is_empty() {
         report.warnings.push("В файле нет ни одной записи — сливать нечего.".into());
     }
+    // Документы-списки (схема 18) слияние пока не переносит — сказать, а не
+    // молчать (ревьюер 09.12.2026; перенос — этап 3 спеки).
+    let their_lists: i64 = src.query_row(&statement("list_rows_total")?, [], |r| r.get(0)).map_err(s)?;
+    if their_lists > 0 {
+        report.warnings.push(format!(
+            "В файле есть строки документов-списков ({their_lists}). Слияние пока переносит только записи метрических книг — строки списков в открытый приход не попадут."));
+    }
 
     // --- Дела: год есть только в файле — заводится; у обоих — сверяются. ---
     let mut ours = read_cases(conn)?;

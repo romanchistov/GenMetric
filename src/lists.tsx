@@ -40,14 +40,13 @@ const CHECK_KINDS = ["bool", "confession"];
 type Template = { name: string; columns: Omit<Column, "id">[] };
 const TEMPLATES_KEY = "list_templates";
 
+/** Шаблоны; испорченная настройка — ошибка, а не пустой перечень: иначе
+ *  следующее «Сохранить шаблон» стёрло бы остальные (ревьюер 09.12.2026). */
 async function readTemplates(): Promise<Template[]> {
   const raw = await invoke<string | null>("get_setting", { key: TEMPLATES_KEY });
-  try {
-    const t = JSON.parse(raw || "[]");
-    return Array.isArray(t) ? t : [];
-  } catch {
-    return [];
-  }
+  const t = JSON.parse(raw || "[]");
+  if (!Array.isArray(t)) throw new Error("шаблоны колонок испорчены");
+  return t;
 }
 
 const newId = (n: number) => `c${Date.now().toString(36)}${n}`;
@@ -57,12 +56,14 @@ export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: s
   const [cols, setCols] = useState<Column[] | null>(null);
   const [used, setUsed] = useState<string[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [templatesOk, setTemplatesOk] = useState(true);
   const [saveAs, setSaveAs] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    Promise.all([invoke<{ columns: Column[] }>("list_case", { arch }), invoke<string[]>("list_columns_used", { arch }), readTemplates()])
-      .then(([c, u, t]) => { setCols(c.columns); setUsed(u); setTemplates(t); })
+    Promise.all([invoke<{ columns: Column[] }>("list_case", { arch }), invoke<string[]>("list_columns_used", { arch })])
+      .then(([c, u]) => { setCols(c.columns); setUsed(u); })
       .catch((e) => report("Не удалось прочитать колонки списка", e));
+    readTemplates().then(setTemplates).catch((e) => { setTemplatesOk(false); report("Не удалось прочитать шаблоны колонок", e); });
   }, [arch]);
   if (!cols) return null;
   const set = (i: number, patch: Partial<Column>) => setCols(cols.map((c, k) => (k === i ? { ...c, ...patch } : c)));
@@ -85,6 +86,12 @@ export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: s
   function fromTemplate(name: string) {
     const t = templates.find((x) => x.name === name);
     if (!t) return;
+    // Строки уже набраны — колонки шаблона заменили бы колонки с набранным
+    // новыми, и значения пропали бы из формы и выгрузки (ревьюер 09.12.2026).
+    if (used.length) {
+      warn("В списке уже есть строки", "колонки шаблона берутся только в пустой список; добавьте недостающие колонки по одной");
+      return;
+    }
     if (cols!.length && !window.confirm(`Заменить колонки дела колонками шаблона «${name}»?`)) return;
     setCols(t.columns.map((c, n) => ({ ...c, id: newId(n) })));
   }
@@ -149,7 +156,7 @@ export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: s
           {KINDS.filter(([k]) => !taken(k)).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
         </select>
         {saveAs === null ? (
-          <button type="button" className="toggle" disabled={!cols.length} onClick={() => setSaveAs(title)}>Сохранить как шаблон…</button>
+          <button type="button" className="toggle" disabled={!cols.length || !templatesOk} onClick={() => setSaveAs(title)}>Сохранить как шаблон…</button>
         ) : (
           <span>
             <input value={saveAs} data-list-template-name onChange={(e) => setSaveAs(e.target.value)} autoComplete="off" />{" "}
@@ -176,7 +183,10 @@ type Row = {
 
 /** Порядок «Набрано» и выгрузки — как `book_sorted` в lists.rs. */
 function bookSorted(rows: Row[]): Row[] {
-  return [...rows].sort((a, b) => (a.place ?? "").localeCompare(b.place ?? "") || (a.block ?? "").localeCompare(b.block ?? "")
+  // По кодам букв, как сравнивает Rust (проверяющий 09.12.2026: localeCompare
+  // давал другой порядок, чем в Excel).
+  const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  return [...rows].sort((a, b) => cmp(a.place ?? "", b.place ?? "") || cmp(a.block ?? "", b.block ?? "")
     || (a.no ?? Infinity) - (b.no ?? Infinity) || a.id - b.id);
 }
 
@@ -198,6 +208,9 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
   const [exported, setExported] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const scan = useScan();
+  /** Место последней строки подставлено — один раз, при открытии формы:
+   *  очищенное руками НП не возвращается (проверяющий 09.12.2026). */
+  const placed = useRef(false);
 
   function load() {
     invoke<{ columns: Column[] }>("list_case", { arch })
@@ -208,7 +221,9 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
         setRows(r);
         // Начало работы — с места последней строки: НП, блок, страница.
         const last = r[r.length - 1];
-        if (last && editing === null && !place && !block && !page) {
+        if (!placed.current) {
+          placed.current = true;
+          if (!last) return;
           setPlace(last.place ?? ""); setBlock(last.block ?? ""); setPage(last.page ?? "");
         }
       })

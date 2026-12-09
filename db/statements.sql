@@ -492,7 +492,10 @@ SELECT count(*) FROM entry;
 -- @arch_scan_files
 -- Сканы записей дела — мягкая проверка при смене папки дела (спека п. 22).
 SELECT DISTINCT e.scan_file FROM entry e JOIN mk_case c ON c.id = e.case_id
- WHERE c.arch_id = :arch AND trim(coalesce(e.scan_file, '')) <> '';
+ WHERE c.arch_id = :arch AND trim(coalesce(e.scan_file, '')) <> ''
+-- И строки дела-списка (схема 18; ревьюер 09.12.2026).
+UNION SELECT l.scan_file FROM list_row l
+ WHERE l.arch_id = :arch AND trim(coalesce(l.scan_file, '')) <> '';
 
 -- @arch_years_of
 SELECT DISTINCT year FROM mk_case WHERE arch_id = :arch AND year IS NOT NULL ORDER BY year;
@@ -520,6 +523,32 @@ UPDATE entry SET scan_file = substr(scan_file, length(:prefix) + 1)
 UPDATE entry SET scan_file = :prefix || scan_file
  WHERE case_id IN (SELECT id FROM mk_case WHERE arch_id = :arch)
    AND trim(coalesce(scan_file, '')) <> '';
+
+-- @list_scan_strip
+-- То же у строк дела-списка (схема 18).
+UPDATE list_row SET scan_file = substr(scan_file, length(:prefix) + 1)
+ WHERE arch_id = :arch
+   AND substr(scan_file, 1, length(:prefix)) = :prefix
+   AND length(scan_file) > length(:prefix);
+
+-- @list_scan_add
+UPDATE list_row SET scan_file = :prefix || scan_file
+ WHERE arch_id = :arch AND trim(coalesce(scan_file, '')) <> '';
+
+-- @list_place_rename
+-- Пункт переименовали или объединили: НП над строками списков (схема 18).
+UPDATE list_row SET place = :name WHERE place = :old_name;
+
+-- @list_rows_all
+-- Все строки списков с колонками дела — для правки мест в значениях колонок.
+SELECT l.id, l.vals, a.list_columns FROM list_row l JOIN arch_case a ON a.id = l.arch_id;
+
+-- @list_vals_set
+UPDATE list_row SET vals = :vals WHERE id = :id;
+
+-- @list_rows_total
+-- Строки списков в файле (слияние приходов их пока не переносит).
+SELECT count(*) FROM list_row;
 
 -- @arch_scan_prefix
 -- Переход (п. 27): папки лет одного дела — вложенные в общей папке дела; к

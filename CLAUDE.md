@@ -26,7 +26,7 @@
 
     python3 db/build_seed.py src-tauri/resources/seed.sqlite   # собрать базу поставки
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 52, ошибок 0»
-    python3 db/test_upgrade.py                                  # → «Итог: успешно 101, ошибок 0»
+    python3 db/test_upgrade.py                                  # → «Итог: успешно 103, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 141, ошибок 0»
     python3 db/test_suggest.py                                  # → «Итого: 92 ок, 0 ошибок»
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 143 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 145 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),

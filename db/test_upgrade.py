@@ -432,6 +432,10 @@ def main() -> int:
               {"doc_kind", "list_title", "list_year", "list_columns"} <= {r[1] for r in db.execute("PRAGMA table_info(arch_case)")}
               and one("SELECT count(*) FROM sqlite_master WHERE name = 'list_row'") == 1
               and one("SELECT count(*) FROM sqlite_master WHERE name = 'ix_list_row'") == 1)
+        # Ревьюер 09.12.2026: прежние дела после обновления — метрические.
+        check("документы-списки: прежние дела остались метрическими, строк списков нет",
+              one("SELECT count(*) FROM arch_case WHERE doc_kind IS NOT NULL OR list_columns IS NOT NULL") == 0
+              and one("SELECT count(*) FROM list_row") == 0)
         check("«ИФ»: причт, сохранённый фамилией, — с отметкой",
               one("SELECT group_concat(name_surname) FROM clergy_index WHERE iof='Иоанн Скворцов'") == "1")
         check("дубли причта без звания слиты, частоты сложены",
@@ -592,11 +596,21 @@ def main() -> int:
         seed_db.close()
         check("отпечаток поставки записан — повторно обновляться не будет",
               stamp_user == stamp_seed, stamp_user)
+        # Дело-метрика и дело-список со строкой, заведённые в схеме 18, —
+        # повторное обновление их не трогает (ревьюер 09.12.2026).
+        db.executescript("INSERT INTO arch_case (id, village) VALUES (9001, 'Проба');"
+                         "INSERT INTO arch_case (id, village, doc_kind, list_columns) VALUES (9002, 'Проба', 'list', '[]');"
+                         "INSERT INTO list_row (arch_id, vals) VALUES (9002, '{}');")
+        db.commit()
         db.close()
 
         # обновление должно быть безопасно применять дважды
         upgrade(user, seed)
         db = sqlite3.connect(user)
+        check("повторное обновление: дело-метрика осталось метрикой, список — списком со строкой",
+              db.execute("SELECT group_concat(id || '=' || coalesce(doc_kind, '-'), ',') FROM "
+                         "(SELECT id, doc_kind FROM arch_case WHERE id IN (9001, 9002) ORDER BY id)").fetchone()[0] == "9001=-,9002=list"
+              and db.execute("SELECT count(*) FROM list_row WHERE arch_id = 9002").fetchone()[0] == 1)
         check("повторное обновление ничего не сломало",
               db.execute("SELECT count(*) FROM lookup WHERE value='мещанин города Юрьевца'").fetchone()[0] == 1)
         check("повторная уборка ничего больше не убрала и записей не тронула",

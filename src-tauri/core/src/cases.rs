@@ -248,6 +248,12 @@ pub fn twin_of(conn: &Connection, c: &ArchCase, skip: i64) -> Result<Option<i64>
 /// шифром — архив, фонд, опись, номер дела (не пуст); церковь и село не в
 /// счёт. Переход с дел года по-прежнему сверяет все реквизиты (`twin_of`).
 pub fn twin_by_cipher(conn: &Connection, c: &ArchCase, skip: i64) -> Result<Option<i64>, String> {
+    // Списки двойников не ищут (схема 18): в одном деле бывают списки разных
+    // сёл и разных лет, а объединение дел переносит только записи метрик —
+    // строки списка ушли бы вместе с удалённым делом (проверяющий 09.12.2026).
+    if c.is_list() {
+        return Ok(None);
+    }
     conn.query_row(&statement("arch_find_cipher")?, rusqlite::named_params! {
         ":archive": t(&c.archive), ":fond": t(&c.fond), ":opis": t(&c.opis), ":delo": t(&c.delo), ":skip": skip,
         ":doc_kind": c.doc_kind.clone().unwrap_or_default(),
@@ -518,13 +524,15 @@ pub fn dir_above(conn: &Connection, arch: i64, new: &str, before: Option<&str>) 
 /// папки. Без своей транзакции.
 pub fn apply_dir_move(conn: &Connection, arch: i64, m: &DirMove) -> Result<(), String> {
     use crate::parish::{setting_get, setting_set};
-    let (sql, prefix) = match m {
-        DirMove::Strip(p) => (statement("arch_scan_strip")?, p),
-        DirMove::Add(p) => (statement("arch_scan_add")?, p),
+    // Строки дела-списка — так же (схема 18, ревьюер 09.12.2026).
+    let (sql, lists, prefix) = match m {
+        DirMove::Strip(p) => (statement("arch_scan_strip")?, statement("list_scan_strip")?, p),
+        DirMove::Add(p) => (statement("arch_scan_add")?, statement("list_scan_add")?, p),
     };
     conn.execute(&sql, rusqlite::named_params! { ":arch": arch, ":prefix": prefix }).map_err(|e| e.to_string())?;
+    conn.execute(&lists, rusqlite::named_params! { ":arch": arch, ":prefix": prefix }).map_err(|e| e.to_string())?;
     for base in ["scan_last_case_", "scan_last_pdf_case_"] {
-        for tail in ["", "_0", "_1", "_2", "_3"] {
+        for tail in ["", "_0", "_1", "_2", "_3", "_4"] {
             let key = format!("{base}{arch}{tail}");
             if let Some(v) = setting_get(conn, &key)?.filter(|v| !v.is_empty()) {
                 setting_set(conn, &key, &moved_name(Some(m), &v).unwrap_or_default())?;

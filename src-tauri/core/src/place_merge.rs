@@ -174,6 +174,7 @@ fn repoint(conn: &Connection, old_norm: &str, keep: &Card) -> Result<i64, String
         conn.execute(&statement("place_rename_persons")?, rusqlite::named_params! {
             ":name": keep.name, ":old_name": old_name,
         }).map_err(s)?;
+        crate::lists::rename_place(conn, old_name, &keep.name)?;
         conn.execute(&statement("place_rename_spouses")?, rusqlite::named_params! {
             ":name": keep.name, ":old_name": old_name,
         }).map_err(s)?;

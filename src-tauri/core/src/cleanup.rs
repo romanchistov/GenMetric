@@ -182,6 +182,33 @@ fn used(conn: &Connection) -> Result<Used, String> {
         }
     }
     {
+        // Строки документов-списков (схема 18): НП над строкой и колонки мест,
+        // звания и родства — занятые. Файл другого прихода может быть без
+        // таблицы списков.
+        let lists: bool = conn.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'list_row'", [], |r| r.get(0)).map_err(s)?;
+        if lists {
+            let mut stmt = conn.prepare(
+                "SELECT r.place, r.vals, a.list_columns FROM list_row r JOIN arch_case a ON a.id = r.arch_id").map_err(s)?;
+            let mut rows = stmt.query([]).map_err(s)?;
+            while let Some(r) = rows.next().map_err(s)? {
+                let place: Option<String> = r.get(0).map_err(s)?;
+                u.add("place", place.as_deref());
+                let vals: std::collections::HashMap<String, String> =
+                    serde_json::from_str(&r.get::<_, String>(1).map_err(s)?).unwrap_or_default();
+                for c in crate::lists::parse_columns(r.get::<_, Option<String>>(2).map_err(s)?.as_deref()) {
+                    let group = match c.kind.as_str() {
+                        "residence" | "birthplace" | "registry" => "place",
+                        "estate" => "rank",
+                        "kinship" => "kinship",
+                        _ => continue,
+                    };
+                    u.add(group, vals.get(&c.id).map(String::as_str));
+                }
+            }
+        }
+    }
+    {
         // Текущие реквизиты прихода (задача 16) — занятые: до первой записи
         // дел нет, и село прихода с карточкой ушло бы в «пункты без записей»
         // (e2e 23.11.2026, «Борисоглебское»).
@@ -649,6 +676,22 @@ mod tests {
         let shown: Vec<&str> = found.iter().map(|u| u.value.as_str()).collect();
         assert!(shown.contains(&"ГА Ничья"), "{shown:?}");
         assert!(!shown.contains(&"ГА Новой обл."), "архив нового дела предложен: {shown:?}");
+    }
+
+    /// Звание, стоящее только в строке документа-списка (схема 18), занято
+    /// (проверяющий 09.12.2026: очистка предлагала его удалить).
+    #[test]
+    fn list_rows_count_as_used() {
+        let conn = base();
+        conn.execute_batch(
+            "INSERT INTO lookup (kind, value, value_norm, origin) VALUES ('rank_m', 'мещанин', 'мещанин', 'user'),
+                                                                      ('rank_m', 'однодворец', 'однодворец', 'user');
+             INSERT INTO arch_case (id, village, doc_kind, list_columns)
+               VALUES (5, 'Бухарино', 'list', '[{\"id\":\"e\",\"kind\":\"estate\",\"title\":\"Сословие\"}]');
+             INSERT INTO list_row (arch_id, vals) VALUES (5, '{\"e\":\"мещанин\"}');").unwrap();
+        let shown: Vec<String> = find(&conn, Some(&[])).unwrap().into_iter().map(|u| u.value).collect();
+        assert!(shown.iter().any(|v| v == "однодворец"), "{shown:?}");
+        assert!(!shown.iter().any(|v| v == "мещанин"), "звание из списка предложено: {shown:?}");
     }
 
     #[test]

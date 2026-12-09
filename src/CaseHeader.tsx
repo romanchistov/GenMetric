@@ -57,9 +57,10 @@ const EMPTY: ArchCase = {
 function fromLast(rows: ArchRow[]): ArchCase {
   const last = rows.reduce<ArchCase | null>((m, r) => (!m || r.case.id > m.id ? r.case : m), null);
   if (!last) return { ...EMPTY };
-  const { archive, fond, opis, delo, church, village, uyezd, guberniya, doc_kind, list_title } = last;
-  // Вид документа и наименование — тоже: следующее село того же списка.
-  return { ...EMPTY, archive, fond, opis, delo, church, village, uyezd, guberniya, doc_kind, list_title };
+  const { archive, fond, opis, delo, church, village, uyezd, guberniya } = last;
+  // Вид документа не переносится: по умолчанию — метрическая книга (спека
+  // п. 1; ревьюер 09.12.2026).
+  return { ...EMPTY, archive, fond, opis, delo, church, village, uyezd, guberniya };
 }
 
 /** «1858 — рождений 112, браков 20, смертей 85». */

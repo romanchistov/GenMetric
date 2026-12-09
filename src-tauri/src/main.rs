@@ -1828,6 +1828,7 @@ fn place_update(app: State<App>, id: i64, card: PlaceCard) -> Result<(), String>
             tx.execute(&statement("place_rename_persons")?, rusqlite::named_params! {
                 ":name": name, ":old_name": old_name,
             }).map_err(|e| e.to_string())?;
+            genmetric_core::lists::rename_place(&tx, &old_name, &name)?;
             tx.execute(&statement("place_rename_spouses")?, rusqlite::named_params! {
                 ":name": name, ":old_name": old_name,
             }).map_err(|e| e.to_string())?;

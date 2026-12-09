@@ -74,6 +74,45 @@ pub fn parse_columns(json: Option<&str>) -> Vec<Column> {
     json.and_then(|j| serde_json::from_str::<Vec<Column>>(j).ok()).unwrap_or_default()
 }
 
+/// Колонки дела для окна: испорченный JSON — ошибка, а не пустой перечень
+/// (иначе «Готово» в окне «Колонки…» сохранило бы пустой поверх; ревьюер 09.12.2026).
+fn columns_strict(json: Option<&str>) -> Result<Vec<Column>, String> {
+    match json.map(str::trim).filter(|j| !j.is_empty()) {
+        None => Ok(Vec::new()),
+        Some(j) => serde_json::from_str(j).map_err(|e| format!("колонки дела испорчены ({e}) — пришлите файл прихода Роману")),
+    }
+}
+
+/// Пункт переименовали или объединили (`old` → `new`): НП над строками и
+/// колонки мест в значениях строк (схема 18; ревьюер 09.12.2026 — иначе
+/// номер блока под новым названием начинался бы заново). Без транзакции.
+pub fn rename_place(conn: &Connection, old: &str, new: &str) -> Result<(), String> {
+    if old == new {
+        return Ok(());
+    }
+    conn.execute(&statement("list_place_rename")?, rusqlite::named_params! { ":name": new, ":old_name": old }).map_err(e)?;
+    let all: Vec<(i64, String, Option<String>)> = {
+        let mut stmt = conn.prepare(&statement("list_rows_all")?).map_err(e)?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e)?;
+        rows.collect::<Result<_, _>>().map_err(e)?
+    };
+    for (id, vals, cols) in all {
+        let mut v: BTreeMap<String, String> = serde_json::from_str(&vals).unwrap_or_default();
+        let mut changed = false;
+        for c in parse_columns(cols.as_deref()).iter().filter(|c| matches!(c.kind.as_str(), "residence" | "birthplace" | "registry")) {
+            if let Some(x) = v.get_mut(&c.id).filter(|x| x.as_str() == old) {
+                *x = new.to_string();
+                changed = true;
+            }
+        }
+        if changed {
+            let json = serde_json::to_string(&v).map_err(|e| e.to_string())?;
+            conn.execute(&statement("list_vals_set")?, rusqlite::named_params! { ":id": id, ":vals": json }).map_err(e)?;
+        }
+    }
+    Ok(())
+}
+
 /// Дело-список по номеру. Дела нет — ошибка; дело-метрика — `is_list = false`.
 pub fn case_get(conn: &Connection, arch: i64) -> Result<ListCase, String> {
     let row: Option<(Option<String>, Option<String>, Option<i64>, Option<String>)> = conn
@@ -85,7 +124,7 @@ pub fn case_get(conn: &Connection, arch: i64) -> Result<ListCase, String> {
         is_list: kind.as_deref() == Some(KIND_LIST),
         title,
         year,
-        columns: parse_columns(columns.as_deref()),
+        columns: columns_strict(columns.as_deref())?,
     })
 }
 
@@ -464,10 +503,18 @@ mod tests {
         let lst = crate::cases::ArchCase { id: 0, doc_kind: Some(KIND_LIST.into()), ..mk.clone() };
         let saved = crate::cases::save(&conn, &lst, false).unwrap();
         assert!(saved.twin.is_none() && saved.id != mk_id);
+        // Второй список с тем же шифром — своё дело, не двойник: объединение
+        // дел строки списков не переносит.
+        let other = crate::cases::save(&conn, &crate::cases::ArchCase { village: Some("Чернитово".into()), ..lst.clone() }, true).unwrap();
+        assert!(other.twin.is_none() && other.id != saved.id);
+        let mut twin_fix = crate::cases::by_id(&conn, other.id).unwrap().unwrap();
+        twin_fix.delo = Some("2".into());
+        assert_eq!(crate::cases::save(&conn, &twin_fix, true).unwrap().id, other.id, "правка шифра списка не объединяет");
+        assert_eq!(crate::cases::list(&conn).unwrap().len(), 4, "четыре дела: два списка-образца, метрика и второй список");
         // Запись метрики в дело-список не ложится.
         assert!(crate::cases::year_case(&conn, saved.id, Some(1917)).is_err());
         // Вкладке «Список» — дело-список, вкладкам метрик — метрическое.
-        assert_eq!(crate::cases::default_for_section(&conn, SECTION).unwrap(), Some(saved.id));
+        assert_eq!(crate::cases::default_for_section(&conn, SECTION).unwrap(), Some(other.id));
         assert_eq!(crate::cases::default_for_section(&conn, 1).unwrap(), Some(mk_id));
     }
 
@@ -517,6 +564,24 @@ mod tests {
         assert!(!crate::cases::delete(&conn, arch).unwrap());
         assert!(row_delete(&conn, id).unwrap());
         assert!(crate::cases::delete(&conn, arch).unwrap());
+    }
+
+    /// Пункт переименовали: НП строк и колонки мест — новым названием, номер
+    /// блока продолжается; смена папки дела двигает путь скана строк
+    /// (ревьюер 09.12.2026).
+    #[test]
+    fn place_rename_and_scan_move_reach_rows() {
+        let conn = base();
+        let arch = list_case(&conn, Some(1917));
+        columns_set(&conn, arch, &[col("f", "fio", "ФИО"), col("r", "residence", "Где живёт")]).unwrap();
+        row_save(&conn, &RowInput { arch, place: Some("Горелово".into()), no: Some(1), scan_file: Some(Some("1917/0001.jpg".into())),
+                                    vals: vals(&[("f", "Губарев Петр"), ("r", "Горелово")]), ..Default::default() }).unwrap();
+        rename_place(&conn, "Горелово", "Горелое").unwrap();
+        let r = &rows(&conn, arch).unwrap()[0];
+        assert_eq!((r.place.as_deref(), r.vals.get("r").map(String::as_str)), (Some("Горелое"), Some("Горелое")));
+        assert_eq!(next_no(&conn, arch, "Горелое", "").unwrap(), 2);
+        crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Strip("1917/".into())).unwrap();
+        assert_eq!(rows(&conn, arch).unwrap()[0].scan_file.as_deref(), Some("0001.jpg"));
     }
 
     #[test]

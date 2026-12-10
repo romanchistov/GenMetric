@@ -880,7 +880,7 @@ impl<'a> Doc<'a> {
         let xobj = self.resolve(res.get("XObject").ok_or_else(none)?, 0)?;
         if !matches!(xobj, Obj::Dict(_)) { return Err(none()) }
         let mut images = Vec::new();
-        self.images_in(xobj, &mut images, 0)?;
+        self.images_in(xobj, &mut images, &mut HashSet::new(), 0)?;
         if images.is_empty() {
             return Err(none());
         }
@@ -921,10 +921,17 @@ impl Doc<'_> {
     /// Картинки словаря /XObject. В рисунок (Form) — заглядываем: MuPDF
     /// оборачивает фотографию страницы в два рисунка, «страница — не одна
     /// картинка» (Мария, macOS, 10.12.2026). Рисунок без картинок (текст,
-    /// рамка) — не в счёт; глубже четырёх рисунков — отказ.
-    fn images_in(&mut self, xobj: Obj, out: &mut Vec<Obj>, depth: usize) -> Result<(), String> {
+    /// рамка) — не в счёт; глубже четырёх рисунков — отказ. Каждый объект
+    /// — один раз на страницу (`seen`): рисунки, ссылающиеся на один и тот
+    /// же рисунок много раз, иначе давали k⁵ обходов — злой файл в 3 КБ
+    /// разбирался минуты (ревьюер 10.12.2026); и одна картинка двумя путями
+    /// не считается за две.
+    fn images_in(&mut self, xobj: Obj, out: &mut Vec<Obj>, seen: &mut HashSet<u32>, depth: usize) -> Result<(), String> {
         let Obj::Dict(items) = xobj else { return Ok(()) };
         for (_, v) in items {
+            if let Obj::Ref(n) = v {
+                if !seen.insert(n) { continue }
+            }
             let o = self.resolve(&v, 0)?;
             match o.get("Subtype").and_then(Obj::name) {
                 Some("Image") => out.push(o),
@@ -933,7 +940,7 @@ impl Doc<'_> {
                     let res = self.resolve(&res, 0)?;
                     let Some(inner) = res.get("XObject").cloned() else { continue };
                     let inner = self.resolve(&inner, 0)?;
-                    self.images_in(inner, out, depth + 1)?;
+                    self.images_in(inner, out, seen, depth + 1)?;
                 }
                 Some(_) => return Err("страница — не одна картинка".into()),
                 None => {}
@@ -1158,6 +1165,24 @@ pub(crate) mod tests {
         ];
         let got = pages(&sample_pdf(&objs, 1)).unwrap();
         assert!(matches!(got[..], [Page::Unsupported(_)]), "{got:?}");
+        // Ревьюер 10.12.2026: четыре уровня, на каждом сорок ссылок на
+        // следующий рисунок — без учёта пройденного это 40⁴ обходов. И одна
+        // картинка двумя путями — одна, а не «2 картинки».
+        let fan = |next: usize| (0..40).map(|k| format!("/X{k} {next} 0 R")).collect::<Vec<_>>().join(" ");
+        let mut objs: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            format!("<< /Type /Page /Parent 2 0 R /Resources << /XObject << {} /Direct 8 0 R >> >> >>", fan(4)).into_bytes(),
+        ];
+        for level in 4..8 {
+            let inner = if level < 7 { fan(level + 1) } else { "/Img 8 0 R".into() };
+            objs.push(format!("<< /Type /XObject /Subtype /Form /Resources << /XObject << {inner} >> >> /Length 0 >>\nstream\r\n\r\nendstream").into_bytes());
+        }
+        objs.push(image(None));
+        let t = std::time::Instant::now();
+        let got = pages(&sample_pdf(&objs, 1)).unwrap();
+        assert!(t.elapsed().as_secs_f32() < 1.0, "{:?}", t.elapsed());
+        assert!(matches!(got[..], [Page::Jpeg { .. }]), "{got:?}");
     }
 
     #[test]

@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 53, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 184, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 703, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 704, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -1028,9 +1028,9 @@ genmetric-core --release search_real -- --ignored --nocapture`.
   просмотрщика картинку не берёт. Каждая страница PDF — лист «имя.pdf#N»
   (`scans::sheet`/`split_sheet`, в окне `pdfPage`/`sheetLabel` в `src/page.ts`
   — правишь одно, правь другое); показывается её единственная картинка JPEG
-  без перекодирования (и из вложенных рисунков Form — так пишет MuPDF,
-  `images_in`, 10.12.2026) (`core/src/pdf.rs` — свой разбор, без движка PDF; индекс
-  страниц — в памяти, пока файл не изменился). TIFF → PNG (`tiff_png.rs`) в
+  без перекодирования (`core/src/pdf.rs` — свой разбор, без движка PDF; индекс
+  страниц — в памяти, пока файл не изменился); с 10.12.2026 картинка ищется
+  и во вложенных рисунках Form, так пишет MuPDF (`images_in`). TIFF → PNG (`tiff_png.rs`) в
   кэше `кэш сканов/` папки данных, не больше 500 МБ. Место в листах PDF помнится
   отдельно от места в картинках (`scan_last_pdf_<год>` и `scan_last_<год>`).
   Команды папки сканов — `command(async)`: PDF читается целиком при первом

@@ -3579,7 +3579,8 @@ def incident_20261210_skany_mac12_i_pdf_mupdf():
        объект и смотрит, что лист показан без ошибок.
     2) MuPDF кладёт фотографию страницы в два вложенных рисунка (Form).
        Разбор заглядывает в них (`images_in` в `core/src/pdf.rs`); тест
-       крейта `photo_inside_nested_forms`.
+       крейта `photo_inside_nested_forms`. Ревьюер: без учёта пройденных
+       объектов злой файл в 3 КБ разбирался минуты — `seen`.
     """
     scan = strip_comments(read("src/scan.tsx"))
     at = scan.find('import("openseadragon").then')
@@ -3588,8 +3589,10 @@ def incident_20261210_skany_mac12_i_pdf_mupdf():
           and at > 0 and "oldWebKit();" in scan[max(0, at - 200):at])
     pdf = strip_comments(read("src-tauri/core/src/pdf.rs"))
     check("разбор PDF заглядывает во вложенные рисунки (Form)",
-          'Some("Form") if depth < 4' in pdf and "self.images_in(inner, out, depth + 1)" in pdf
-          and "self.images_in(xobj, &mut images, 0)" in pdf)
+          'Some("Form") if depth < 4' in pdf and "self.images_in(inner, out, seen, depth + 1)" in pdf
+          and "self.images_in(xobj, &mut images, &mut HashSet::new(), 0)" in pdf)
+    check("каждый объект — один раз на страницу (злой PDF не подвешивает разбор)",
+          "if !seen.insert(n) { continue }" in pdf)
     check("поведение закреплено тестом крейта",
           "fn photo_inside_nested_forms()" in read("src-tauri/core/src/pdf.rs"))
 

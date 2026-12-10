@@ -1181,6 +1181,15 @@ type Osd = typeof import("openseadragon");
 /** Пустой белый лист (PNG 1×1) — вместо страницы, которую показать нельзя. */
 const BLANK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==";
 
+/** Safari до 16.4 (macOS 12 и старше) не знает
+ *  `OffscreenCanvasRenderingContext2D`, а OpenSeadragon 6 проверяет им каждый
+ *  лист (`instanceof`) — показ падал на любом скане (Мария, macOS 12.1,
+ *  10.12.2026). Пустой класс: проверка отвечает «нет», как и должна. */
+function oldWebKit() {
+  const g = globalThis as Record<string, unknown>;
+  if (typeof g.OffscreenCanvasRenderingContext2D === "undefined") g.OffscreenCanvasRenderingContext2D = class {};
+}
+
 /** Просмотрщик открытого блока — для клавиш, которые слушает всё окно. */
 const live: { viewer: Viewer | null; osd: Osd | null } = { viewer: null, osd: null };
 
@@ -1255,6 +1264,7 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
     let gone = false;
     const el = box.current;
     setProblem(null);
+    oldWebKit();
     import("openseadragon").then(({ default: OpenSeadragon }) => {
       if (gone) return;
       const v = OpenSeadragon({

@@ -878,17 +878,9 @@ impl<'a> Doc<'a> {
         let none = || "на странице нет картинки".to_string();
         let res = self.resolve(&res.ok_or_else(none)?, 0)?;
         let xobj = self.resolve(res.get("XObject").ok_or_else(none)?, 0)?;
-        let Obj::Dict(items) = xobj else { return Err(none()) };
+        if !matches!(xobj, Obj::Dict(_)) { return Err(none()) }
         let mut images = Vec::new();
-        for (_, v) in items {
-            let o = self.resolve(&v, 0)?;
-            match o.get("Subtype").and_then(Obj::name) {
-                Some("Image") => images.push(o),
-                // Вложенный рисунок (Form) — не «одна цельная фотография».
-                Some(_) => return Err("страница — не одна картинка".into()),
-                None => {}
-            }
-        }
+        self.images_in(xobj, &mut images, 0)?;
         if images.is_empty() {
             return Err(none());
         }
@@ -922,6 +914,32 @@ impl<'a> Doc<'a> {
             return Err("картинка страницы — не JPEG".into());
         }
         Ok(Page::Jpeg { offset: start as u64, len: len as u64, rotate })
+    }
+}
+
+impl Doc<'_> {
+    /// Картинки словаря /XObject. В рисунок (Form) — заглядываем: MuPDF
+    /// оборачивает фотографию страницы в два рисунка, «страница — не одна
+    /// картинка» (Мария, macOS, 10.12.2026). Рисунок без картинок (текст,
+    /// рамка) — не в счёт; глубже четырёх рисунков — отказ.
+    fn images_in(&mut self, xobj: Obj, out: &mut Vec<Obj>, depth: usize) -> Result<(), String> {
+        let Obj::Dict(items) = xobj else { return Ok(()) };
+        for (_, v) in items {
+            let o = self.resolve(&v, 0)?;
+            match o.get("Subtype").and_then(Obj::name) {
+                Some("Image") => out.push(o),
+                Some("Form") if depth < 4 => {
+                    let Some(res) = o.get("Resources").cloned() else { continue };
+                    let res = self.resolve(&res, 0)?;
+                    let Some(inner) = res.get("XObject").cloned() else { continue };
+                    let inner = self.resolve(&inner, 0)?;
+                    self.images_in(inner, out, depth + 1)?;
+                }
+                Some(_) => return Err("страница — не одна картинка".into()),
+                None => {}
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1114,6 +1132,32 @@ pub(crate) mod tests {
             .unwrap().expect("кругов хватило");
         assert_eq!(got.unwrap(), pages(&pdf).unwrap(), "кусками — то же, что целиком");
         assert!(read * 4 < pdf.len(), "прочитано {read} из {}", pdf.len());
+    }
+
+    #[test]
+    fn photo_inside_nested_forms() {
+        // Мария 10.12.2026, «48-5-206.pdf» (MuPDF): страница → рисунок
+        // «fzFrm0» → рисунок «fullpage» → фотография. Было «страница — не
+        // одна картинка», лист не показывался.
+        let objs: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Resources << /XObject << /fzFrm0 4 0 R >> >> >>".to_vec(),
+            b"<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << /XObject << /fullpage 5 0 R >> >> /Length 0 >>\nstream\r\n\r\nendstream".to_vec(),
+            b"<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << /XObject << /Img3 6 0 R >> >> /Length 0 >>\nstream\r\n\r\nendstream".to_vec(),
+            image(None),
+        ];
+        let got = pages(&sample_pdf(&objs, 1)).unwrap();
+        assert!(matches!(got[..], [Page::Jpeg { .. }]), "{got:?}");
+        // Рисунок, который ссылается сам на себя, — отказ, а не зависание.
+        let objs: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Resources << /XObject << /F 4 0 R >> >> >>".to_vec(),
+            b"<< /Type /XObject /Subtype /Form /Resources << /XObject << /F 4 0 R >> >> /Length 0 >>\nstream\r\n\r\nendstream".to_vec(),
+        ];
+        let got = pages(&sample_pdf(&objs, 1)).unwrap();
+        assert!(matches!(got[..], [Page::Unsupported(_)]), "{got:?}");
     }
 
     #[test]

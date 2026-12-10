@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 53, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 184, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 700, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 703, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 145 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 146 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -1015,6 +1015,11 @@ genmetric-core --release search_real -- --ignored --nocapture`.
   `zoomFactor`, событие `scan-zoom` окну скана; п. 50, 01.12.2026); на Mac —
   ⌘+«=» / ⌘+«−» (п. 77, Нинель 03.12.2026: цифровой клавиатуры на ноутбуке нет).
   Сканы — `.jpg`, `.jpeg`, `.png`, `.tif`, `.tiff` и `.pdf` (`scans::is_scan`).
+- **Mac со старой системой** (с 10.12.2026, macOS 12, WebKit до 16.4):
+  OpenSeadragon 6 обращается к `OffscreenCanvasRenderingContext2D`, которого
+  там нет, — показ любого листа падал. Заглушку ставит `oldWebKit()` до
+  загрузки просмотрщика (стенд s131). Обновляя OpenSeadragon — проверить
+  стендом s131, нет ли новых обращений к тому, чего нет в Safari 15.
 - **TIFF и PDF** (с 03.11.2026, спека 2026-10-20-tiff-i-pdf): окно их само не
   показывает — байты отдаёт Rust протоколом `scan` (`src-tauri/src/scanserve.rs`;
   адрес — `sheetUrl` в `scan.tsx`, `convertFileSrc(путь, "scan")`). JPG и PNG
@@ -1023,7 +1028,8 @@ genmetric-core --release search_real -- --ignored --nocapture`.
   просмотрщика картинку не берёт. Каждая страница PDF — лист «имя.pdf#N»
   (`scans::sheet`/`split_sheet`, в окне `pdfPage`/`sheetLabel` в `src/page.ts`
   — правишь одно, правь другое); показывается её единственная картинка JPEG
-  без перекодирования (`core/src/pdf.rs` — свой разбор, без движка PDF; индекс
+  без перекодирования (и из вложенных рисунков Form — так пишет MuPDF,
+  `images_in`, 10.12.2026) (`core/src/pdf.rs` — свой разбор, без движка PDF; индекс
   страниц — в памяти, пока файл не изменился). TIFF → PNG (`tiff_png.rs`) в
   кэше `кэш сканов/` папки данных, не больше 500 МБ. Место в листах PDF помнится
   отдельно от места в картинках (`scan_last_pdf_<год>` и `scan_last_<год>`).

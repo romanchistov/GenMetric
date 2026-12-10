@@ -3567,7 +3567,35 @@ def incident_20261207_otvety_na_1_0_8():
           and "coalesce(f.surname_base, p.surname_b)" in sql)
 
 
+def incident_20261210_skany_mac12_i_pdf_mupdf():
+    """Мария 10.12.2026, macOS 12.1, версия 1.0.9: «Непредвиденная ошибка
+    программы» (internalCacheCreate в OpenSeadragon) — не показывался ни
+    один скан, и JPG тоже; а лист её PDF «48-5-206.pdf» — «страница — не
+    одна картинка».
+
+    1) WebKit до 16.4 не знает `OffscreenCanvasRenderingContext2D`, а
+       OpenSeadragon 6 проверяет им каждый лист. Защита — `oldWebKit()` в
+       `src/scan.tsx` перед загрузкой просмотрщика; стенд s131 убирает
+       объект и смотрит, что лист показан без ошибок.
+    2) MuPDF кладёт фотографию страницы в два вложенных рисунка (Form).
+       Разбор заглядывает в них (`images_in` в `core/src/pdf.rs`); тест
+       крейта `photo_inside_nested_forms`.
+    """
+    scan = strip_comments(read("src/scan.tsx"))
+    at = scan.find('import("openseadragon").then')
+    check("заглушка OffscreenCanvasRenderingContext2D ставится до загрузки просмотрщика",
+          "g.OffscreenCanvasRenderingContext2D = class {}" in scan
+          and at > 0 and "oldWebKit();" in scan[max(0, at - 200):at])
+    pdf = strip_comments(read("src-tauri/core/src/pdf.rs"))
+    check("разбор PDF заглядывает во вложенные рисунки (Form)",
+          'Some("Form") if depth < 4' in pdf and "self.images_in(inner, out, depth + 1)" in pdf
+          and "self.images_in(xobj, &mut images, 0)" in pdf)
+    check("поведение закреплено тестом крейта",
+          "fn photo_inside_nested_forms()" in read("src-tauri/core/src/pdf.rs"))
+
+
 ИНЦИДЕНТЫ = [
+    incident_20261210_skany_mac12_i_pdf_mupdf,
     incident_20261207_otvety_na_1_0_8,
     incident_20261204_obshchaya_papka_del,
     incident_20261202_veroispovedanie_ne_zapominaetsya,

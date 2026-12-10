@@ -86,7 +86,6 @@ MALE = """
 Сигизмунд
 Изидор = Исидор
 Иосафат
-Юзефат = Иосафат
 Иоахим = Иоаким
 Иоганн
 Камилл
@@ -251,7 +250,6 @@ FEMALE = """
 Виктория
 Ева
 Елеонора
-Жозефина = Юзефа
 Йоанна = Иоанна
 Ирена
 Леонтина
@@ -289,14 +287,17 @@ def patronymics(name: str):
     современное ж). Имя на гласную (кроме «‑й») — без отчеств."""
     n = name
     if n.endswith("ий"):
-        # «Ксаверий» → «Ксаверьевич»; короткое «Пий» → «Пиевич»
-        stem = n[:-1] if len(n) <= 3 else n[:-2] + "ь"
+        # «Ксаверий» → «Ксаверьевич»; короткое «Пий» → «Пиевич»; после
+        # шипящих и «ц» — «и»: «Бонифаций» → «Бонифациевич» (проверяющий)
+        stem = n[:-1] if len(n) <= 3 or n[-3] in "цжшчщ" else n[:-2] + "ь"
         return stem + "ев", stem + "ева", stem + "евич", stem + "евна"
     if n.endswith(("й", "ь")):
         stem = n[:-1]
         return stem + "ев", stem + "ева", stem + "евич", stem + "евна"
     if n[-1] in "аеёиоуыэюя":
         return None
+    if n.endswith("ец"):
+        n = n[:-2] + "ц"     # беглое «е»: «Вавжинец» → «Вавжинцевич» (ревьюер)
     ending = "ев" if n[-1] in "цжшчщ" else "ов"
     return n + ending, n + ending + "а", n + ending + "ич", n + ending + "на"
 
@@ -309,6 +310,8 @@ def genitive(gender: str, name: str) -> str:
             return name[:-1] + "я"
         if name[-1] in "оуэиы":
             return name
+        if name.endswith("ец"):
+            return name[:-2] + "ца"
         return name + "а"
     if name.endswith("ия"):
         return name[:-1] + "и"
@@ -367,7 +370,9 @@ def main() -> int:
     new_names = {(r["gender"], norm(r["name"])) for r in rows}
     links, lost = [], []
     for g, name, link in entries:
-        if not link:
+        # Связь — только у нового имени: два имени словаря А.К. «Поиск» не
+        # склеивает без решения Романа («Евстахий» ≠ «Евстафий», ревьюер).
+        if not link or (g, norm(name)) not in new_names:
             continue
         target = (g, norm(link))
         if target in have_names or target in new_names:

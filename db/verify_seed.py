@@ -80,6 +80,8 @@ def main() -> int:
                             ("lookup_kind.csv", "lookup_kind"), ("role.csv", "role"),
                             ("setting.csv", "setting")]:
         n_csv = len(read_csv(csv_name))
+        if table == "name_dict":   # и католические имена — отдельным файлом
+            n_csv += len(read_csv("name_dict_catholic.csv"))
         # к настройкам сборщик добавляет отпечаток поставки — его в CSV нет
         expected = n_csv + 1 if table == "setting" else n_csv
         n_db = one(f"SELECT count(*) FROM {table}")
@@ -237,6 +239,26 @@ def main() -> int:
     check("отчества словаря без ударений и заглавных внутри слова", not odd, ", ".join(odd[:5]))
     check("старое женское отчество от «Климент» — «Климентова»",
           one("SELECT patr_old_f FROM name_dict WHERE name='Климент' LIMIT 1") == "Климентова")
+    # Католические имена (спека 2026-12-10-katolicheskie-imena): есть, с
+    # отчествами, и не повторяют словарь А.К. — ни имя того же пола, ни отчество.
+    cath = "source = 'Католические имена (GenMetric)'"
+    row = db.execute(f"SELECT patr_m, patr_old_m FROM name_dict WHERE name='Франц' AND {cath}").fetchone()
+    check("католическое «Франц» — с отчествами «Францевич», «Францев»",
+          row is not None and tuple(row) == ("Францевич", "Францев"))
+    check("католические «Юзеф», «Ян», «Тадеуш», «Михалина» в словаре",
+          one(f"SELECT count(*) FROM name_dict WHERE {cath} AND name IN ('Юзеф','Ян','Тадеуш','Михалина')") == 4)
+    dup_names = db.execute(
+        f"SELECT f.form FROM name_form f JOIN name_dict d ON d.id = f.name_id WHERE d.{cath} "
+        "AND f.kind = 'name' AND EXISTS (SELECT 1 FROM name_form o JOIN name_dict od ON od.id = o.name_id "
+        "WHERE od.source IS NOT 'Католические имена (GenMetric)' AND o.kind IN ('name','variant') "
+        "AND o.form_norm = f.form_norm AND od.gender = d.gender)").fetchall()
+    check("католические имена не повторяют словарь", not dup_names, ", ".join(r[0] for r in dup_names[:5]))
+    dup_patr = db.execute(
+        f"SELECT f.form FROM name_form f JOIN name_dict d ON d.id = f.name_id WHERE d.{cath} "
+        "AND f.kind LIKE 'patr%' AND EXISTS (SELECT 1 FROM name_form o JOIN name_dict od ON od.id = o.name_id "
+        "WHERE od.source IS NOT 'Католические имена (GenMetric)' AND o.kind LIKE 'patr%' "
+        "AND o.form_norm = f.form_norm)").fetchall()
+    check("католические отчества не повторяют словарь", not dup_patr, ", ".join(r[0] for r in dup_patr[:5]))
 
     print("\n9. Настройки по умолчанию")
     stamp = one("SELECT value FROM setting WHERE key='seed_stamp'")

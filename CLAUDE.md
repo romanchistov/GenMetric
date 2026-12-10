@@ -25,8 +25,8 @@
 ## Команды
 
     python3 db/build_seed.py src-tauri/resources/seed.sqlite   # собрать базу поставки
-    python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 52, ошибок 0»
-    python3 db/test_upgrade.py                                  # → «Итог: успешно 103, ошибок 0»
+    python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 56, ошибок 0»
+    python3 db/test_upgrade.py                                  # → «Итог: успешно 104, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 141, ошибок 0»
     python3 db/test_suggest.py                                  # → «Итого: 92 ок, 0 ошибок»
@@ -389,6 +389,16 @@ Tauri завершает процесс, не освобождая состоя�
 `place_by_surname`; мужская и женская формы и «ъ» вместе; фамилия — третье
 слово или второе у «ИФ»), выделенный. Ctrl+Enter из ИОФ его не подставляет —
 сознательно (спека). Копия — в шиме, стенд s109.
+
+**Католические имена** (с 10.12.2026, спека 2026-12-10-katolicheskie-imena,
+Бэклог р. 1 п. 23): перечень — в `db/tools/make_catholic_names.py` (составлен
+нами; образец kurufin.ru целиком копировать нельзя), он пишет
+`db/seed/name_dict_catholic.csv` (отдельно от словаря А.К., который
+сверяется с Excel; `build_seed.py` читает оба) и синонимы «Поиска»
+`db/name_synonyms_catholic.csv` / `db/name_patronymics_catholic.csv`
+(«Юзеф» → «Иосиф»; `synonyms.rs` и шим читают обе пары, окно сверки —
+нет). Имя или отчество, которое словарь уже знает, генератор не пишет;
+`verify_seed.py` это проверяет.
 
 **Синонимы имён в «Поиске»** (с 27.11.2026, задача 13, спека
 2026-11-27-sinonimy-imen): `db/name_synonyms.csv` и `db/name_patronymics.csv`

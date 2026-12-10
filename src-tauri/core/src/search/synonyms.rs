@@ -17,6 +17,10 @@ use crate::text::normalize_name;
 
 const LINKS: &str = include_str!("../../../../db/name_synonyms.csv");
 const PATRONYMICS: &str = include_str!("../../../../db/name_patronymics.csv");
+// Католические имена (спека 2026-12-10-katolicheskie-imena): «Юзеф» → «Иосиф»,
+// вид «польская»; собирает db/tools/make_catholic_names.py.
+const LINKS_CATHOLIC: &str = include_str!("../../../../db/name_synonyms_catholic.csv");
+const PATRONYMICS_CATHOLIC: &str = include_str!("../../../../db/name_patronymics_catholic.csv");
 
 pub struct Synonyms {
     /// (женское?, имя) → представитель группы.
@@ -38,7 +42,7 @@ impl Synonyms {
         // Союз связей внутри пола; корень — наименьший по алфавиту.
         let mut parent: [HashMap<String, String>; 2] = [HashMap::new(), HashMap::new()];
         let mut members: [HashSet<String>; 2] = [HashSet::new(), HashSet::new()];
-        for line in LINKS.lines().skip(1) {
+        for line in LINKS.lines().skip(1).chain(LINKS_CATHOLIC.lines().skip(1)) {
             let f: Vec<&str> = line.split(',').collect();
             if f.len() < 3 {
                 continue;
@@ -65,7 +69,7 @@ impl Synonyms {
         }
         // Отчества — по мужским группам: «Егорович» и «Георгиевич» — одна метка.
         let mut patronymics = HashMap::new();
-        for line in PATRONYMICS.lines().skip(1) {
+        for line in PATRONYMICS.lines().skip(1).chain(PATRONYMICS_CATHOLIC.lines().skip(1)) {
             let Some((name, patr)) = line.split_once(',') else { continue };
             let name = normalize_name(name);
             let Some(root) = names.get(&(false, name)) else { continue };
@@ -147,5 +151,12 @@ mod tests {
         assert_ne!(p("Егорович"), p("Егоровна"), "сын и дочь — разные отчества");
         assert_ne!(p("Юрьевич"), p("Георгиевич"));
         assert_eq!(p("Петрович"), "петрович", "вне групп — как есть");
+        // Католические имена (спека 2026-12-10-katolicheskie-imena)
+        assert!(same("Юзеф", "Иосиф", false) && same("Юзеф", "Осип", false), "польская форма");
+        assert!(same("Ян", "Иван", false) && same("Франц", "Франциск", false));
+        assert!(same("Текля", "Фекла", true));
+        assert_eq!(p("Юзефович"), p("Иосифович"));
+        assert_eq!(p("Юзефов"), p("Иосифович"), "старая форма — тоже");
+        assert_eq!(p("Францевна"), p("Францисковна"), "дочь Франца и Франциска");
     }
 }

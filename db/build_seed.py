@@ -97,7 +97,10 @@ def build(db_path: Path, places: Path | None = None) -> dict:
     db.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
     stats = {}
 
-    rows = read_csv("name_dict.csv")
+    # Словарь А.К. и католические имена (спека 2026-12-10-katolicheskie-imena,
+    # собирает db/tools/make_catholic_names.py) — отдельными файлами: первый
+    # сверяется с Excel строка в строку.
+    rows = read_csv("name_dict.csv") + read_csv("name_dict_catholic.csv")
     db.executemany(
         """INSERT INTO name_dict
            (gender, name, name_norm, variant, base_name, usage_note, declension,

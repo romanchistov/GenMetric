@@ -616,8 +616,13 @@ def main() -> int:
         check("повторная уборка ничего больше не убрала и записей не тронула",
               db.execute("SELECT count(*) FROM lookup WHERE kind='rank_m'").fetchone()[0] == 54
               and snapshot(db, snap_columns)[1] == before)
+        # словарь А.К. и католические имена (спека 2026-12-10-katolicheskie-imena)
+        n_names = sum(len(Path(__file__).with_name("seed").joinpath(f).read_text(encoding="utf-8").splitlines()) - 1
+                      for f in ("name_dict.csv", "name_dict_catholic.csv"))
         check("и не задвоило имена",
-              db.execute("SELECT count(*) FROM name_dict").fetchone()[0] == 3112)
+              db.execute("SELECT count(*) FROM name_dict").fetchone()[0] == n_names)
+        check("обновление привезло католические имена («Франц», «Францевич»)",
+              db.execute("SELECT patr_m FROM name_dict WHERE name = 'Франц'").fetchone() == ("Францевич",))
         check("повторная починка ничего не нашла и счётчик не вырос",
               db.execute("SELECT value FROM setting WHERE key='repair_count_column'").fetchone()[0] == "1")
         # Соответствия имён — пользовательские, обновление их не трогает

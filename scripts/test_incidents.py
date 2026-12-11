@@ -3025,7 +3025,7 @@ def incident_20261130_zhena_s_devichej_familiej():
     """
     birth = strip_comments(read("src/BirthForm.tsx"))
     check("мать по отцу — с фамилией мужа",
-          "wifeWithHusbandSurname(wife.iof, hint.iof)" in birth)
+          "wifeWithHusbandSurname(wife.iof, hint.iof" in birth)
     check("правило закреплено проверкой имён",
           "wifeWithHusbandSurname(" in read("scripts/test_names.mjs"))
 
@@ -3626,7 +3626,41 @@ def incident_20261211_vopros_na_mac_i_spisok():
           'className="danger" data-list-delete' in lists and 'className="toggle danger" data-list-delete' not in lists)
 
 
+
+def incident_20261211_arhiv_i_familiya_materi():
+    """Роман 11.12.2026 (Бэклог р. 3 пп. 101–103). 1) Подсказка «Архив» в
+    окне дела искала только с начала названия («по первым буквам»). 2) Отец
+    без фамилии — мать подставлялась с девичьей фамилией (два написания жены
+    в памяти пар, свёрнутые в одно, — с фамилией). 3) Отец с фамилией —
+    мать-невеста из брака двумя словами подставлялась без фамилии:
+    `wifeWithHusbandSurname` правила только три слова. Правило теперь полное:
+    у матери фамилия мужа, нет её у мужа — нет и у матери (`test_names.mjs`,
+    стенд s134).
+
+    Олег 10.12.2026 (п. 104): «разделил по мужу и девичью на две персоны» —
+    женщина под фамилией мужа ни разу не мать, и «Поиск» не знал её мужа.
+    Правило 2.4 в `search/family.rs`, тест крейта.
+    """
+    lib = strip_comments(read("src-tauri/core/src/lib.rs"))
+    check("архив подсказывается и по вхождению (п. 101)", 'kind == "archive"' in lib)
+    sug = strip_comments(read("src/Suggest.tsx"))
+    check("окно не выбирает заранее строку архива, найденную в середине", 'kind === "archive"' in sug)
+    names = strip_comments(read("src/names.ts"))
+    body = names[names.index("export function wifeWithHusbandSurname"):][:1500]
+    check("фамилия матери — и у жены в два слова, и снимается без фамилии мужа (пп. 102–103)",
+          "w.length !== 3" not in body and "h.length < 3" not in body and "husbandIF" in body)
+    birth = strip_comments(read("src/BirthForm.tsx"))
+    check("форма передаёт правилу отметки «ИФ» мужа и жены",
+          re.search(r"wifeWithHusbandSurname\(wife\.iof, hint\.iof,\s*\{[^}]*husbandIF", birth) is not None)
+    tn = read("scripts/test_names.mjs")
+    check("проверки правила — в test_names.mjs", "(п. 102)" in tn and "(п. 103)" in tn)
+    search = read("src-tauri/core/src/search.rs")
+    family = strip_comments(read("src-tauri/core/src/search/family.rs"))
+    check("«Поиск»: женщина по фамилии мужа — правило и тест (п. 104)",
+          "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
+
 ИНЦИДЕНТЫ = [
+    incident_20261211_arhiv_i_familiya_materi,
     incident_20261211_vopros_na_mac_i_spisok,
     incident_20261210_skany_mac12_i_pdf_mupdf,
     incident_20261207_otvety_na_1_0_8,

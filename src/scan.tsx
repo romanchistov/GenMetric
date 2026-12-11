@@ -6,6 +6,7 @@ import ErrorBar from "./ErrorBar";
 import { focusNextField } from "./focus";
 import { fullPath, pageForSheet, panStep, pdfPage, sheetLabel, viaRust, zoomFactor } from "./page";
 import { listen, send, type ScanAct, type ScanSync, type ScanView } from "./scanlink";
+import { ask } from "./ask";
 
 /**
  * Сканы рядом с формой (спека 2026-10-10-skany-ryadom-s-formoj).
@@ -450,7 +451,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         // Мягкая проверка (спека п. 22): в новой папке нашлась только часть
         // сканов записей дела — спросить; согласие — сменить всё равно.
         if (s?.confirm) {
-          if (!s.dir || !window.confirm(`${s.confirm}\n\nСменить папку дела всё равно?`)) { reread(); return; }
+          if (!s.dir || !await ask(`${s.confirm}\n\nСменить папку дела всё равно?`, { yes: "Сменить папку" })) { reread(); return; }
           s = await invoke<ScanFiles>("scan_set_dir", { year, path: s.dir, section, arch, force: true });
         }
         if (s && mine === loadSeq.current) { loadedFor(year, section, arch); chosen(s); }

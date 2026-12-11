@@ -16,6 +16,7 @@ import { placeTypes } from "./placetypes";
 import { type ArchCase, type ArchRow, cipher, isList } from "./cases";
 import { ColumnsDialog } from "./lists";
 import { useScan } from "./scan";
+import { ask } from "./ask";
 
 /**
  * Вкладка «Дела» (схема 15, спека 2026-12-01-dela-arhivnye, Б; Роман и Олег
@@ -70,7 +71,7 @@ function yearLine(y: ArchRow["years"][number]): string {
   return `${y.year ?? "без года"} — ${parts.join(", ")}`;
 }
 
-export default function CaseHeader({ onCases, onCreated, reload, parishName, onOpenEntry, viewBlock }: {
+export default function CaseHeader({ onCases, onCreated, reload, parishName, onOpenEntry, onOpenCase, viewBlock }: {
   /** Список дел прочитан — окну (строка «Дело:» над формами). */
   onCases: (rows: ArchRow[]) => void;
   /** Новое дело создано — вкладка, с которой пришли (у списка — «Список»), встаёт на него. */
@@ -78,6 +79,8 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
   reload: number; parishName: string;
   /** «Открыть запись» из списка на сверку. */
   onOpenEntry: (section: number, id: number) => void;
+  /** «Открыть» у дела: вкладки его вида, форма — на нём (п. 100). */
+  onOpenCase: (id: number, list: boolean) => void;
   /** Блок «Вид формы» — между делами и выгрузкой. */
   viewBlock?: React.ReactNode;
 }) {
@@ -129,6 +132,8 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
         <div className="archhead">
           <b data-arch-title>{r.case.done ? "✓ " : ""}{r.shown}</b>
           <span className="archbtns">
+            <button type="button" className="linkish" data-case-open={r.case.id}
+                    onClick={() => onOpenCase(r.case.id, isList(r.case))}>Открыть</button>
             <button type="button" className="linkish" data-case-fix={r.case.id}
                     onClick={() => { setOkText(""); setEditing({ ...r.case }); }}>Исправить</button>
             {isList(r.case) && (
@@ -302,7 +307,7 @@ function CaseDialog({ initial, onClose, onDone }: {
     if (!dir || dir === dirWas) return true;
     let s = await invoke<{ confirm?: string | null; dir: string | null }>("arch_set_dir", { arch: id, path: dir });
     if (s.confirm) {
-      if (!window.confirm(`${s.confirm}\n\nСменить папку дела всё равно?`)) return false;
+      if (!await ask(`${s.confirm}\n\nСменить папку дела всё равно?`, { yes: "Сменить папку" })) return false;
       s = await invoke("arch_set_dir", { arch: id, path: dir, force: true });
     }
     // Блок скана показывает это дело — пусть перечитает папку.

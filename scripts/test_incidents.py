@@ -3597,7 +3597,34 @@ def incident_20261210_skany_mac12_i_pdf_mupdf():
           "fn photo_inside_nested_forms()" in read("src-tauri/core/src/pdf.rs"))
 
 
+def incident_20261211_vopros_na_mac_i_spisok():
+    """Нинель 10.12.2026 (Mac, документы-списки): «Command plugin:dialog|
+    confirm not allowed by ACL» — непредвиденная ошибка при удалении строки
+    списка. В окне Tauri на macOS `window.confirm` идёт через плагин dialog,
+    а разрешений `dialog:*` у страницы нет; на Windows вопрос работал. Тем же
+    вопросом спрашивала смена папки дела (мягкая проверка) — на Mac сломана
+    с 01.12.2026. Защита — свой вопрос окном (`src/ask.tsx`, `AskHost` в
+    `Root.tsx`); стандартные окна браузера в `src/` запрещены.
+
+    Там же (Нинель, Олег): кнопка «Удалить строку» с классом `toggle`
+    растягивалась и вылезала за колонку формы на скан. Стенд s133 (в нём
+    `window.confirm` бросает ошибку, как на Mac).
+    """
+    used = []
+    for f in sorted((REPO / "src").rglob("*.ts")) + sorted((REPO / "src").rglob("*.tsx")):
+        text = strip_comments(f.read_text(encoding="utf-8"))
+        if re.search(r"(?<![\w.])(?:window\.)?(?:confirm|alert|prompt)\(", text):
+            used.append(f.name)
+    check("стандартных окон браузера (confirm, alert, prompt) в окне нет", not used, ", ".join(used))
+    root = strip_comments(read("src/Root.tsx"))
+    check("вопрос «да / нет» рисуется в каждом окне программы", "<AskHost />" in root)
+    lists = strip_comments(read("src/lists.tsx"))
+    check("«Удалить строку» — кнопкой, как «Удалить запись», не растянутым переключателем",
+          'className="danger" data-list-delete' in lists and 'className="toggle danger" data-list-delete' not in lists)
+
+
 ИНЦИДЕНТЫ = [
+    incident_20261211_vopros_na_mac_i_spisok,
     incident_20261210_skany_mac12_i_pdf_mupdf,
     incident_20261207_otvety_na_1_0_8,
     incident_20261204_obshchaya_papka_del,

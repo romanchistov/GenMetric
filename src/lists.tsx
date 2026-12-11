@@ -9,6 +9,7 @@ import { SAVE_KEY } from "./keys";
 import { placeCase, titleCase } from "./names";
 import { placeTypes } from "./placetypes";
 import { useScan } from "./scan";
+import { ask } from "./ask";
 
 /**
  * Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski; Роман
@@ -74,16 +75,16 @@ export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: s
     [next[i], next[j]] = [next[j], next[i]];
     setCols(next);
   };
-  function remove(i: number) {
+  async function remove(i: number) {
     const c = cols![i];
-    if (used.includes(c.id) && !window.confirm(`В колонке «${c.title}» уже набраны значения. Убрать колонку? Значения не сотрутся: вернёте колонку — вернутся и они, но только до закрытия этого окна.`)) return;
-    setCols(cols!.filter((_, k) => k !== i));
+    if (used.includes(c.id) && !await ask(`В колонке «${c.title}» уже набраны значения. Убрать колонку?\n\nЗначения не сотрутся: вернёте колонку — вернутся и они, но только до закрытия этого окна.`, { yes: "Убрать колонку" })) return;
+    setCols((now) => now!.filter((x) => x.id !== c.id));
   }
   function add(kind: string) {
     if (!kind) return;
     setCols([...cols!, { id: newId(cols!.length), kind, title: KIND_NAME[kind].replace(/^Своя колонка: .*/, ""), repeat: false }]);
   }
-  function fromTemplate(name: string) {
+  async function fromTemplate(name: string) {
     const t = templates.find((x) => x.name === name);
     if (!t) return;
     // Строки уже набраны — колонки шаблона заменили бы колонки с набранным
@@ -92,7 +93,7 @@ export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: s
       warn("В списке уже есть строки", "колонки шаблона берутся только в пустой список; добавьте недостающие колонки по одной");
       return;
     }
-    if (cols!.length && !window.confirm(`Заменить колонки дела колонками шаблона «${name}»?`)) return;
+    if (cols!.length && !await ask(`Заменить колонки дела колонками шаблона «${name}»?`, { yes: "Заменить" })) return;
     setCols(t.columns.map((c, n) => ({ ...c, id: newId(n) })));
   }
   async function storeTemplate() {
@@ -127,7 +128,7 @@ export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: s
       <p className="hint">Колонки — по порядку, как в документе. Номер строки, страница и комментарий есть всегда.</p>
       {templates.length > 0 && (
         <div className="row">
-          <select data-list-template value="" onChange={(e) => fromTemplate(e.target.value)}>
+          <select data-list-template value="" onChange={(e) => void fromTemplate(e.target.value)}>
             <option value="">Взять колонки из шаблона…</option>
             {templates.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
           </select>
@@ -135,18 +136,25 @@ export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: s
       )}
       <div className="listcols" data-list-columns>
         {cols.map((c, i) => (
+          // Одна колонка — одна строка по сетке: номер, стрелки, название (под
+          // ним вид), «повторять значение», убрать (Нинель и Роман 10.12.2026:
+          // «какие стрелки какое поле передвинут?», Бэклог р. 3 п. 97).
           <div key={c.id} className="listcol" data-list-col={c.kind}>
-            <input value={c.title} data-list-col-title onChange={(e) => set(i, { title: e.target.value })}
-                   placeholder={KIND_NAME[c.kind]} autoComplete="off" spellCheck={false} />
-            <span className="fieldhint">{KIND_NAME[c.kind]}</span>
-            <label className="fieldhint" title="После сохранения строки значение остаётся в поле">
-              <input type="checkbox" checked={c.repeat} onChange={(e) => set(i, { repeat: e.target.checked })} /> повторять
-            </label>
-            <span className="archbtns">
-              <button type="button" className="linkish" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Выше">↑</button>
-              <button type="button" className="linkish" disabled={i === cols.length - 1} onClick={() => move(i, 1)} aria-label="Ниже">↓</button>
-              <button type="button" className="linkish" data-list-col-remove onClick={() => remove(i)}>Убрать</button>
+            <span className="colno">{i + 1}</span>
+            <span className="colmove">
+              <button type="button" className="linkish" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Выше" title="Выше">↑</button>
+              <button type="button" className="linkish" disabled={i === cols.length - 1} onClick={() => move(i, 1)} aria-label="Ниже" title="Ниже">↓</button>
             </span>
+            <span className="colname">
+              <input value={c.title} data-list-col-title onChange={(e) => set(i, { title: e.target.value })}
+                     placeholder={KIND_NAME[c.kind]} autoComplete="off" spellCheck={false} />
+              <span className="fieldhint">{KIND_NAME[c.kind]}</span>
+            </span>
+            <label className="fieldhint colrepeat" title="После сохранения строки набранное значение остаётся в поле для следующей строки">
+              <input type="checkbox" checked={c.repeat} onChange={(e) => set(i, { repeat: e.target.checked })} /> повторять значение
+            </label>
+            <button type="button" className="linkish" data-list-col-remove onClick={() => void remove(i)}
+                    aria-label="Убрать колонку" title="Убрать колонку">✕</button>
           </div>
         ))}
       </div>
@@ -316,9 +324,16 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
   }
 
   async function remove() {
-    if (editing === null || !window.confirm("Удалить эту строку списка?")) return;
+    if (editing === null || !await ask("Удалить эту строку списка? Отменить удаление нельзя.", { yes: "Да, удалить", danger: true })) return;
     try {
       await invoke<boolean>("list_row_delete", { id: editing });
+      // «Повторять» — из последней оставшейся строки того же НП и блока, а не
+      // из удалённой (Нинель 10.12.2026, Бэклог р. 3 п. 99).
+      const gone = rows.find((x) => x.id === editing);
+      const same = rows.filter((x) => x.id !== editing && (x.place ?? "") === (gone?.place ?? "")
+        && (x.block ?? "") === (gone?.block ?? ""));
+      const last = same.reduce<Row | null>((a, x) => (!a || (x.no ?? 0) >= (a.no ?? 0) ? x : a), null);
+      carried.current = last ? keepOf(last.vals) : {};
       clear(true);
       load();
       onSaved();
@@ -388,12 +403,18 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
       {cols.length === 0 ? (
         <p className="hint" data-list-no-columns>У этого списка ещё нет колонок: на вкладке «Дела» у дела — «Колонки…».</p>
       ) : (<>
-        <div className="row listhead">
-          <Suggest label="НП" kind="place" value={place} onChange={setPlace} fix={(t, final) => placeCase(t, placeTypes(), final)} />
-          <div className="field"><label>Блок</label>{plain(block, setBlock, { "data-list-block": "" })}</div>
-          <div className="field short"><label>Стр.</label>{plain(page, setPage, { "data-list-page": "" })}</div>
-          <div className="field short"><label>№</label>{plain(no, setNo, { "data-list-no": "", inputMode: "numeric" })}</div>
-        </div>
+        {/* Поля программы — своей рамкой, отдельно от колонок документа:
+            иначе непонятно, почему курсор встаёт не в НП (Нинель 10.12.2026,
+            Бэклог р. 3 п. 98). */}
+        <section className="listplace" data-list-place>
+          <p className="placecap">Место в документе</p>
+          <div className="row listhead">
+            <Suggest label="НП" kind="place" value={place} onChange={setPlace} fix={(t, final) => placeCase(t, placeTypes(), final)} />
+            <div className="field"><label>Блок</label>{plain(block, setBlock, { "data-list-block": "" })}</div>
+            <div className="field short"><label>Стр.</label>{plain(page, setPage, { "data-list-page": "" })}</div>
+            <div className="field short"><label>№</label>{plain(no, setNo, { "data-list-no": "", inputMode: "numeric" })}</div>
+          </div>
+        </section>
         <div className="listfields">
           {cols.map((c) => (
             <div key={c.id} data-list-value={c.kind} className={SHORT_KINDS.includes(c.kind) ? "listshort" : undefined}>{field(c)}</div>
@@ -407,7 +428,7 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
           </button>
           {editing !== null && <>
             <button type="button" className="toggle" onClick={() => clear(true)}>Отменить</button>
-            <button type="button" className="toggle danger" data-list-delete onClick={() => void remove()}>Удалить строку</button>
+            <button type="button" className="danger" data-list-delete onClick={() => void remove()}>Удалить строку</button>
           </>}
         </div>
       </>)}

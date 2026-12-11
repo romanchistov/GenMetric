@@ -23,6 +23,9 @@ import { ScanCaseBlock, ScanProvider, ScanShell } from "./scan";
 import SearchScreen, { type SearchRequest } from "./SearchScreen";
 import { ListForm } from "./lists";
 
+/** Вид документа вкладок (п. 100): «list» — список, иначе метрики. */
+const DOC_KIND_KEY = "tab_doc_kind";
+
 type Startup = {
   error: string | null;
   db_path: string;
@@ -115,6 +118,34 @@ export default function App() {
   const listRows = archs?.filter((r) => isList(r.case)) ?? [];
   const hasCases = mkRows.length > 0;
   const hasLists = listRows.length > 0;
+  // Вкладки — по виду дела (Роман 11.12.2026, Бэклог р. 3 п. 100: «четвёртая
+  // вкладка не годится»): открыт список — «Дела | Список», метрическая
+  // книга — «Дела | Рождения | Браки | Смерти». Вид — у прихода
+  // (`tab_doc_kind`); приход только с одним видом — этот вид.
+  const [storedKind, setStoredKind] = useState<"mk" | "list">("mk");
+  useEffect(() => {
+    if (!startup || startup.error) return;
+    invoke<string | null>("get_setting", { key: DOC_KIND_KEY })
+      .then((v) => setStoredKind(v === "list" ? "list" : "mk"))
+      .catch((e) => report("Не удалось прочитать вид документа", e));
+  }, [startup]);
+  const docKind: "mk" | "list" = !hasLists ? "mk" : !hasCases ? "list" : storedKind;
+  function chooseKind(k: "mk" | "list") {
+    setStoredKind(k);
+    void invoke("set_setting", { key: DOC_KIND_KEY, value: k })
+      .catch((e) => report("Не удалось запомнить вид документа", e));
+  }
+  /** «Открыть» у дела на «Делах»: вкладки его вида, форма — на нём. */
+  function openCase(id: number, list: boolean) {
+    if (list) {
+      chooseArch(4, id); chooseKind("list"); setScreen("list");
+      return;
+    }
+    const last = lastFormSection.current;
+    const s = (last && last <= 3 ? last : 1) as 1 | 2 | 3;
+    chooseArch(s, id); chooseKind("mk");
+    setScreen(s === 1 ? "births" : s === 2 ? "marriages" : "deaths");
+  }
   // Дело — на год книги (02.10.2026): запись другого года уводит работу в
   // дело этого года, и экран «Дело» перечитывается.
   const [caseReload, setCaseReload] = useState(0);
@@ -124,6 +155,7 @@ export default function App() {
   const [workYear, setWorkYear] = useState<{ year: number; n: number; fresh?: boolean; freshSections?: number[]; section: 1 | 2 | 3 } | null>(null);
   const [openReq, setOpenReq] = useState<{ section: number; id: number; n: number } | null>(null);
   function openEntry(section: number, id: number) {
+    chooseKind("mk");
     setScreen(section === 1 ? "births" : section === 2 ? "marriages" : "deaths");
     setOpenReq((prev) => ({ section, id, n: (prev?.n ?? 0) + 1 }));
   }
@@ -384,6 +416,7 @@ export default function App() {
           <button className={screen === "case" ? "on" : ""} onClick={() => setScreen("case")}>
             Дела
           </button>
+          {docKind === "mk" && (<>
           <button
             className={screen === "births" ? "on" : ""}
             onClick={() => setScreen("births")}
@@ -408,8 +441,9 @@ export default function App() {
           >
             Смерти
           </button>
-          {/* Вкладка — только в приходе, где есть дело-список (спека п. 4). */}
-          {hasLists && (
+          </>)}
+          {/* Вкладка «Список» — вместо вкладок метрик, когда открыт список. */}
+          {docKind === "list" && (
             <button className={screen === "list" ? "on" : ""} onClick={() => setScreen("list")} data-tab-list>
               Список
             </button>
@@ -436,9 +470,10 @@ export default function App() {
                     onCases={setArchs}
                     onCreated={(id, list) => {
                       if (list) {
-                        chooseArch(4, id);
+                        chooseArch(4, id); chooseKind("list");
                         return "Набор — на вкладке «Список».";
                       }
+                      chooseKind("mk");
                       // Новое дело — вкладке, где работали последней (спека п. 5).
                       const last = lastFormSection.current;
                       const s = (last && last <= 3 ? last : 1) as 1 | 2 | 3;
@@ -446,6 +481,7 @@ export default function App() {
                       return `Вкладка «${["", "Рождения", "Браки", "Смерти"][s]}» встала на него; на других вкладках его можно выбрать в строке «Дело:» над формой.`;
                     }}
                     onOpenEntry={openEntry}
+                    onOpenCase={openCase}
                     viewBlock={<>
                       {/* Кнопка поиска — здесь, а не в верхней строке окна: она
                           занята целиком (Роман 09.10.2026, ответ 4Б). */}

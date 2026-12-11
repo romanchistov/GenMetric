@@ -1423,13 +1423,29 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 
 /* Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski). Окно
    «Колонки…»: строка колонки — название, вид, «повторять», кнопки. */
-.listcols { display: flex; flex-direction: column; gap: 0.25em; margin: 0.4em 0; max-height: calc(100vh - 20em); overflow-y: auto; }
-.listcol { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2em 0.6em; }
-.listcol > input:not([type=checkbox]) { flex: 1 1 12em; min-width: 8em; }
+.listcols { display: flex; flex-direction: column; margin: 0.4em 0; max-height: calc(100vh - 20em); overflow-y: auto; }
+/* Окно «Колонки…»: колонка — одна строка по сетке (п. 97, 11.12.2026). */
+.listcol { display: grid; grid-template-columns: 1.2em 2.4em minmax(0, 1fr) auto 1.2em; align-items: center;
+  gap: 0.6em; padding: 0.15em 0; border-bottom: 0.0625em solid var(--line); }
+.listcol .colno { color: var(--muted); text-align: right; }
+.listcol .colmove { display: flex; gap: 0.2em; }
+.listcol .colname { display: flex; flex-direction: column; min-width: 0; }
+.listcol .colname > input { width: 100%; min-width: 0; }
+.listcol .colname > .fieldhint { font-size: 0.75rem; margin-left: 0.2em; }
+.listcol .colrepeat { display: flex; align-items: center; gap: 0.35em; white-space: nowrap; }
+.listcol .colrepeat > input { width: auto; margin: 0; }
 /* Форма «Списка»: НП, блок, страница и номер — одной строкой; короткие
    колонки (числа, пол, да/нет) — по нескольку в строку. */
 .row.listhead { flex-wrap: wrap; row-gap: 0.12em; }
 .row.listhead > * { flex: 1 1 40%; min-width: 0; }
 .listfields { display: flex; flex-wrap: wrap; gap: 0 0.6em; }
 .listfields > div { flex: 1 1 100%; }
-.listfields > .listshort { flex: 1 1 6em; }
+.listfields > .listshort { flex: 1 1 9em; }
+/* «Всегда в столбик» — и в «Списке»: каждое поле своей строкой (Нинель
+   10.12.2026, Бэклог р. 3 п. 96). */
+:root.onecol .listfields > .listshort { flex: 1 1 100%; }
+/* НП, блок, страница, номер — своей рамкой (п. 98). */
+section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
+.listplace > .placecap { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.15em; }
+/* Подсказка НП не уже названия пункта, даже в узком поле (п. 96). */
+.listform .suggest { min-width: 16em; right: auto; }

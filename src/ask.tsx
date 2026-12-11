@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Modal from "./Modal";
+import { report } from "./errors";
 
 /**
  * Вопрос «да / нет» своим окном вместо `window.confirm` (Бэклог р. 3 п. 94,
@@ -15,14 +16,20 @@ import Modal from "./Modal";
  * программы (`Root.tsx`). `window.confirm` в `src/` запрещён проверкой
  * инцидента.
  */
-type Question = { text: string; yes: string; danger: boolean; done: (v: boolean) => void };
+type Question = { text: string; yes: string; danger: boolean; done: (v: boolean) => void; back: Element | null };
 
 let show: ((q: Question) => void) | null = null;
 
 export function ask(text: string, opts: { yes?: string; danger?: boolean } = {}): Promise<boolean> {
   return new Promise((done) => {
-    if (!show) { done(false); return; }
-    show({ text, yes: opts.yes ?? "Да", danger: opts.danger ?? false, done });
+    if (!show) {
+      // Окно без AskHost: молчаливое «нет» выглядело бы как кнопка, которая
+      // ничего не делает (ревьюер 11.12.2026).
+      report("Не удалось задать вопрос", new Error("нет окна вопроса (AskHost)"));
+      done(false);
+      return;
+    }
+    show({ text, yes: opts.yes ?? "Да", danger: opts.danger ?? false, done, back: document.activeElement });
   });
 }
 
@@ -33,7 +40,14 @@ export function AskHost() {
     return () => { show = null; };
   }, []);
   if (!q) return null;
-  const answer = (v: boolean) => { setQ(null); q.done(v); };
+  // Курсор — туда, где был до вопроса, как у `window.confirm` (ревьюер
+  // 11.12.2026: иначе Esc не закрывал окно «Колонки…» под вопросом).
+  const answer = (v: boolean) => {
+    setQ(null);
+    const back = q.back;
+    if (back instanceof HTMLElement && back.isConnected) setTimeout(() => back.focus(), 0);
+    q.done(v);
+  };
   return (
     <Modal title="Вопрос" kind="ask" onClose={() => answer(false)}>
       {q.text.split("\n\n").map((p, i) => <p key={i}>{p}</p>)}

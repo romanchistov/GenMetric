@@ -1448,4 +1448,4 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
 .listplace > .placecap { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.15em; }
 /* Подсказка НП не уже названия пункта, даже в узком поле (п. 96). */
-.listform .suggest { min-width: 16em; right: auto; }
+.listform .suggest { min-width: 16em; max-width: 90vw; right: auto; }

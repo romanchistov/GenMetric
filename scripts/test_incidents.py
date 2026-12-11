@@ -3613,7 +3613,7 @@ def incident_20261211_vopros_na_mac_i_spisok():
     used = []
     for f in sorted((REPO / "src").rglob("*.ts")) + sorted((REPO / "src").rglob("*.tsx")):
         text = strip_comments(f.read_text(encoding="utf-8"))
-        if re.search(r"(?<![\w.])(?:window\.)?(?:confirm|alert|prompt)\(", text):
+        if re.search(r"(?<![\w.])(?:(?:window|globalThis|self)\.)?(?:confirm|alert|prompt)\(", text):
             used.append(f.name)
     check("стандартных окон браузера (confirm, alert, prompt) в окне нет", not used, ", ".join(used))
     root = strip_comments(read("src/Root.tsx"))

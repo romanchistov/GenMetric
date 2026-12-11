@@ -337,6 +337,7 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
       clear(true);
       load();
       onSaved();
+      firstField();
     } catch (e) {
       report("Не удалось удалить строку", e);
     }

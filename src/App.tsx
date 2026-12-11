@@ -131,20 +131,42 @@ export default function App() {
   }, [startup]);
   const docKind: "mk" | "list" = !hasLists ? "mk" : !hasCases ? "list" : storedKind;
   function chooseKind(k: "mk" | "list") {
+    if (k === storedKind) return;
     setStoredKind(k);
     void invoke("set_setting", { key: DOC_KIND_KEY, value: k })
       .catch((e) => report("Не удалось запомнить вид документа", e));
   }
+  /** Куда встаёт дело вида `list`: раздел формы. */
+  function targetSection(list: boolean): 1 | 2 | 3 | 4 {
+    if (list) return 4;
+    const last = lastFormSection.current;
+    return (last && last <= 3 ? last : 1) as 1 | 2 | 3;
+  }
+  /** Формы с несохранённым, которые смена дела раздела `s` (и вида) пересоздала
+   *  бы или спрятала вместе с вкладкой (ревьюер 11.12.2026: «Открыть» молча
+   *  стирало набранное — строка «Дело:» в том же случае отказывает). */
+  function busyFor(s: 1 | 2 | 3 | 4, id: number): string[] {
+    const word = ["", "Рождения", "Браки", "Смерти", "Список"];
+    const dirty = dirtyForms();
+    const hit = new Set<string>();
+    if (tabArch[s] !== id && dirty.includes(word[s])) hit.add(word[s]);
+    const toKind = s === 4 ? "list" : "mk";
+    if (toKind !== docKind) {
+      for (const f of toKind === "list" ? ["Рождения", "Браки", "Смерти"] : ["Список"]) if (dirty.includes(f)) hit.add(f);
+    }
+    return [...hit];
+  }
   /** «Открыть» у дела на «Делах»: вкладки его вида, форма — на нём. */
   function openCase(id: number, list: boolean) {
-    if (list) {
-      chooseArch(4, id); chooseKind("list"); setScreen("list");
+    const s = targetSection(list);
+    const busy = busyFor(s, id);
+    if (busy.length) {
+      warn(`Несохранённое: ${busy.map((f) => `«${f}»`).join(", ")}`,
+           "сохраните или очистите набранное (или закончите правку открытой записи) — и откройте дело снова");
       return;
     }
-    const last = lastFormSection.current;
-    const s = (last && last <= 3 ? last : 1) as 1 | 2 | 3;
-    chooseArch(s, id); chooseKind("mk");
-    setScreen(s === 1 ? "births" : s === 2 ? "marriages" : "deaths");
+    chooseArch(s, id); chooseKind(list ? "list" : "mk");
+    setScreen(s === 4 ? "list" : s === 1 ? "births" : s === 2 ? "marriages" : "deaths");
   }
   // Дело — на год книги (02.10.2026): запись другого года уводит работу в
   // дело этого года, и экран «Дело» перечитывается.
@@ -469,14 +491,18 @@ export default function App() {
                     // реквизиты не меняют; первое чтение даёт год последней работы.
                     onCases={setArchs}
                     onCreated={(id, list) => {
+                      // Новое дело — вкладке, где работали последней (спека п. 5);
+                      // форма с несохранённым не пересоздаётся и не прячется.
+                      const s = targetSection(list);
+                      const busy = busyFor(s, id);
+                      if (busy.length) {
+                        return `В ${busy.map((f) => `«${f}»`).join(", ")} есть несохранённое — вкладки не переключены. Сохраните или очистите набранное и нажмите «Открыть» у этого дела.`;
+                      }
+                      chooseKind(list ? "list" : "mk");
                       if (list) {
-                        chooseArch(4, id); chooseKind("list");
+                        chooseArch(4, id);
                         return "Набор — на вкладке «Список».";
                       }
-                      chooseKind("mk");
-                      // Новое дело — вкладке, где работали последней (спека п. 5).
-                      const last = lastFormSection.current;
-                      const s = (last && last <= 3 ? last : 1) as 1 | 2 | 3;
                       chooseArch(s, id);
                       return `Вкладка «${["", "Рождения", "Браки", "Смерти"][s]}» встала на него; на других вкладках его можно выбрать в строке «Дело:» над формой.`;
                     }}

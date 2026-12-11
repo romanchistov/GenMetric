@@ -3618,6 +3618,9 @@ def incident_20261211_vopros_na_mac_i_spisok():
     check("стандартных окон браузера (confirm, alert, prompt) в окне нет", not used, ", ".join(used))
     root = strip_comments(read("src/Root.tsx"))
     check("вопрос «да / нет» рисуется в каждом окне программы", "<AskHost />" in root)
+    app = strip_comments(read("src/App.tsx"))
+    check("«Открыть» у дела и новое дело не стирают несохранённое (ревьюер 11.12.2026)",
+          app.count("busyFor(s, id)") >= 2)
     lists = strip_comments(read("src/lists.tsx"))
     check("«Удалить строку» — кнопкой, как «Удалить запись», не растянутым переключателем",
           'className="danger" data-list-delete' in lists and 'className="toggle danger" data-list-delete' not in lists)

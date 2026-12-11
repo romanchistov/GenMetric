@@ -16,7 +16,7 @@ import { report } from "./errors";
  * программы (`Root.tsx`). `window.confirm` в `src/` запрещён проверкой
  * инцидента.
  */
-type Question = { text: string; yes: string; danger: boolean; done: (v: boolean) => void; back: Element | null };
+type Question = { text: string; yes: string; danger: boolean; done: (v: boolean) => void; back: Element | null; box: Element | null };
 
 let show: ((q: Question) => void) | null = null;
 
@@ -29,7 +29,8 @@ export function ask(text: string, opts: { yes?: string; danger?: boolean } = {})
       done(false);
       return;
     }
-    show({ text, yes: opts.yes ?? "Да", danger: opts.danger ?? false, done, back: document.activeElement });
+    const back = document.activeElement;
+    show({ text, yes: opts.yes ?? "Да", danger: opts.danger ?? false, done, back, box: back?.closest(".modal") ?? null });
   });
 }
 
@@ -44,8 +45,12 @@ export function AskHost() {
   // 11.12.2026: иначе Esc не закрывал окно «Колонки…» под вопросом).
   const answer = (v: boolean) => {
     setQ(null);
-    const back = q.back;
-    if (back instanceof HTMLElement && back.isConnected) setTimeout(() => back.focus(), 0);
+    // Кнопки уже нет («Убрать колонку» убрала свою строку) — в окно под
+    // вопросом, иначе Esc его не закроет (ревьюер 11.12.2026).
+    setTimeout(() => {
+      const to = [q.back, q.box].find((el) => el instanceof HTMLElement && el.isConnected);
+      (to as HTMLElement | undefined)?.focus();
+    }, 0);
     q.done(v);
   };
   return (

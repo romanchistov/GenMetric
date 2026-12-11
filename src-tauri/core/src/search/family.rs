@@ -822,6 +822,11 @@ fn unite(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], spouse: &
                 && br.year.is_some_and(|w| w <= first)
         }).map(|&(g, _, _)| g).collect();
         let fit: Vec<usize> = fit.into_iter().filter(|g| !died_before(rows, &rows_of(&groups[g]), &mine)).collect();
+        // Невест нет — и искать дочь незачем: проход по всем упоминаниям на
+        // каждую женщину стоил полсекунды на базе Олега (ревьюер 11.12.2026).
+        if fit.is_empty() {
+            continue;
+        }
         let daughter = rows.iter().any(|c| c.role == "child" && c.female() == Some(true) && c.first_c == me.first_c && c.patr_n == me.patr_n
             && c.sur_base == sur && c.place_norm == me.place_norm
             && c.year.is_some_and(|y| ranges[d].is_none_or(|(lo, hi)| lo <= y && y <= hi)));
@@ -831,7 +836,10 @@ fn unite(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], spouse: &
         }
     }
     for (d, g) in glue {
-        join(&mut parent, &mut ranges, d, g);
+        // Возраст разошёлся после прежней склейки — «возможно», не молча.
+        if !join(&mut parent, &mut ranges, d, g) {
+            maybe.push((d, g));
+        }
     }
 
     // Кто остаётся досье: у кого больше упоминаний матерью (деревня мужа —

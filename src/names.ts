@@ -49,16 +49,29 @@ export function feminineSurname(surname: string): string {
  * Жена по отцу — с фамилией мужа (Олег 30.11.2026, Бэклог р. 3 п. 46: «если
  * персона засветилась лишь в браке, то он ЗЖЕ подставляет с девичьей
  * фамилией»). В памяти пар невеста лежит как записана в браке — с девичьей
- * фамилией; матери в «Рождениях» нужна фамилия мужа. Меняется только третье
- * слово (имя, отчество, фамилия); два слова — как есть (фамилию мужа
- * допишет уход из поля).
+ * фамилией или без фамилии; матери в «Рождениях» нужна фамилия мужа.
+ * С 11.12.2026 (Роман, Бэклог р. 3 пп. 102–103) правило полное: у матери
+ * фамилия мужа в женской форме — и дописывается к двум словам («Александра
+ * Алексеева» при «Василии Иванове Горлове»), а у мужа без фамилии её нет и у
+ * матери («Ольга Степанова Цыплова» при «Флоре Семенове» — «Ольга
+ * Степанова»). Отметка «ИФ» — второе слово фамилия: у мужа — его фамилия, у
+ * жены — заменяется (и снимается, если фамилии у мужа нет). Больше трёх слов
+ * и фамилия мужа не из букв («Иванов?») — как есть.
  */
-export function wifeWithHusbandSurname(wife: string, husband: string): string {
-  const h = husband.trim().split(/\s+/), w = wife.trim().split(/\s+/);
-  if (h.length < 3 || w.length !== 3) return wife;
-  const surname = feminineSurname(h[h.length - 1]);
-  if (!surname || w[2].toLowerCase().replace(/ё/g, "е") === surname.toLowerCase().replace(/ё/g, "е")) return wife;
-  return `${w[0]} ${w[1]} ${surname}`;
+export function wifeWithHusbandSurname(
+  wife: string, husband: string, flags: { wifeIF?: boolean; husbandIF?: boolean } = {},
+): { iof: string; nameSurname: boolean } {
+  const h = husband.trim().split(/\s+/).filter(Boolean), w = wife.trim().split(/\s+/).filter(Boolean);
+  const wifeIF = !!flags.wifeIF && w.length === 2;
+  const same = { iof: wife, nameSurname: !!flags.wifeIF };
+  if (w.length === 0 || w.length > 3) return same;
+  const hs = h.length >= 3 ? h[h.length - 1] : h.length === 2 && flags.husbandIF ? h[1] : "";
+  if (hs && !/^[А-ЯЁа-яёІіѢѣѲѳ-]+$/.test(hs)) return same;
+  const surname = hs ? feminineSurname(hs) : "";
+  // Имя и отчество жены — без её фамилии.
+  const given = wifeIF ? w.slice(0, 1) : w.slice(0, 2);
+  const iof = [...given, surname].filter(Boolean).join(" ");
+  return { iof, nameSurname: !!surname && given.length === 1 };
 }
 
 /**

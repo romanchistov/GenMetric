@@ -776,6 +776,64 @@ fn unite(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], spouse: &
         }
     }
 
+    // 2.4: женщина под фамилией мужа, мужа в её записях нет (только
+    // восприемница, умершая без родственника), — та же невеста (Олег
+    // 10.12.2026, Бэклог р. 3 п. 104: «разделил по мужу и девичью на две
+    // персоны»). Роман 11.12.2026: «если все пять пунктов совпадают —
+    // однозначно склеивать без разговоров. если возраст не совпадает — то в
+    // возможные». Пункты: фамилия — фамилия жениха; имя и отчество — как у
+    // невесты; НП — невесты или жениха (в деревню мужа она переходит); все
+    // записи не раньше венчания; невеста такая одна; возраст совместим.
+    // Подходят несколько невест — «возможно» к каждой, как везде в этом
+    // модуле. Своя смерть раньше событий другой — разные люди. Есть рождение
+    // девочки с тем же ИОФ в том же пункте и в её годы — она может быть
+    // дочерью, а не женой этой фамилии («Мария Ивановна Попова» — и дочь
+    // Ивана Попова, и жена Попова), невеста не единственная — «возможно».
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for &p in &live {
+        groups.entry(root(&mut parent, p)).or_default().push(p);
+    }
+    let rows_of = |members: &[usize]| -> Vec<usize> { members.iter().flat_map(|&p| persons[p].rows.iter().copied()).collect() };
+    // Невесты: (корень досье, строка невесты, строка жениха).
+    let mut brides: Vec<(usize, usize, usize)> = Vec::new();
+    for (&g, members) in &groups {
+        for i in rows_of(members) {
+            if let (true, Some(h)) = (rows[i].role == "bride", spouse[i]) {
+                brides.push((g, i, h));
+            }
+        }
+    }
+    let mut glue: Vec<(usize, usize)> = Vec::new();
+    for (&d, members) in &groups {
+        let mine = rows_of(members);
+        if !members.iter().any(|&p| female(&persons[p], rows)) || mine.iter().any(|&i| spouse[i].is_some()) {
+            continue;
+        }
+        let me = &rows[mine[0]];
+        let sur = mine.iter().map(|&i| rows[i].sur_base.as_str()).find(|s| !s.is_empty()).unwrap_or("");
+        let Some(first) = mine.iter().filter_map(|&i| rows[i].year).min() else { continue };
+        if sur.is_empty() || me.patr_n.is_empty() {
+            continue;
+        }
+        let fit: BTreeSet<usize> = brides.iter().filter(|&&(g, b, h)| {
+            let (br, gr) = (&rows[b], &rows[h]);
+            g != d && gr.sur_base == sur && br.first_c == me.first_c && br.patr_n == me.patr_n
+                && (me.place_norm == br.place_norm || me.place_norm == gr.place_norm)
+                && br.year.is_some_and(|w| w <= first)
+        }).map(|&(g, _, _)| g).collect();
+        let fit: Vec<usize> = fit.into_iter().filter(|g| !died_before(rows, &rows_of(&groups[g]), &mine)).collect();
+        let daughter = rows.iter().any(|c| c.role == "child" && c.female() == Some(true) && c.first_c == me.first_c && c.patr_n == me.patr_n
+            && c.sur_base == sur && c.place_norm == me.place_norm
+            && c.year.is_some_and(|y| ranges[d].is_none_or(|(lo, hi)| lo <= y && y <= hi)));
+        match fit[..] {
+            [g] if !daughter && meet(ranges[d], ranges[g]).is_ok() => glue.push((d, g)),
+            _ => maybe.extend(fit.into_iter().map(|g| (d, g))),
+        }
+    }
+    for (d, g) in glue {
+        join(&mut parent, &mut ranges, d, g);
+    }
+
     // Кто остаётся досье: у кого больше упоминаний матерью (деревня мужа —
     // там она живёт), затем больше упоминаний вообще. До этого досье брало НП
     // невесты, и Ctrl+F из поля матери не находил её (ревьюер 17.10.2026).

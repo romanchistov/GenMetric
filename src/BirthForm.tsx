@@ -521,7 +521,10 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
         // — только в пустое поле, как раньше: её человек в строке не видел.
         const chosen = !!hint.wife && !hint.lone_wife;
         // Невеста из брака — с девичьей фамилией; матери — фамилия мужа (п. 46).
-        wife = { ...wife, iof: wifeWithHusbandSurname(wife.iof, hint.iof) };
+        // С 11.12.2026 — и без фамилии, если её нет у мужа (пп. 102–103).
+        const named = wifeWithHusbandSurname(wife.iof, hint.iof,
+          { wifeIF: !!wife.name_surname, husbandIF: !!hint.name_surname });
+        wife = { ...wife, iof: named.iof, name_surname: named.nameSurname };
         setMother((m) => ({
           ...m,
           iof: chosen ? wife.iof : m.iof || wife.iof,

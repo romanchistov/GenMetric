@@ -91,11 +91,13 @@ pub fn suggest_sql(kind: &str) -> Result<(String, bool), String> {
 /// только с начала. Пункты — с 06.11.2026 (п. 127, Роман: «Черн» не находил
 /// «с.Черняное» — с 03.11 название хранится с приставкой типа), с 18.11.2026
 /// (п. 167) — с одной буквы: на «Г» частое «с.Горелое» иначе не попадало,
-/// а список пунктов всё равно режется после сортировки по частоте.
+/// а список пунктов всё равно режется после сортировки по частоте. Архив — с
+/// 11.12.2026 (Бэклог р. 3 п. 101, Роман: «архив искался не по первым буквам,
+/// а по любому сочетанию»), как звания — с двух букв.
 pub fn rank_inside_pattern(kind: &str, prefix_pattern: &str) -> Option<String> {
     let typed = prefix_pattern.strip_suffix('%')?;
     let least = if kind == "place" { 1 } else { 2 };
-    if !(kind.starts_with("rank") || kind == "place") || typed.chars().count() < least {
+    if !(kind.starts_with("rank") || kind == "place" || kind == "archive") || typed.chars().count() < least {
         return None;
     }
     Some(format!("%{typed}%"))
@@ -421,6 +423,8 @@ mod tests {
         assert_eq!(rank_inside_pattern("place", "черн%"), Some("%черн%".to_string()), "пункты — и по вхождению (п. 127)");
         assert_eq!(rank_inside_pattern("place", "ч%"), Some("%ч%".to_string()), "пункты — с одной буквы (п. 167)");
         assert_eq!(rank_inside_pattern("place", "%"), None);
+        assert_eq!(rank_inside_pattern("archive", "там%"), Some("%там%".to_string()), "архив — и по вхождению (п. 101)");
+        assert_eq!(rank_inside_pattern("archive", "т%"), None, "архив — с двух букв");
         add("rank_m", "сын-отрок", 2);
         add("rank_m", "отставной рядовой", 5);
         let ranks = |pattern: &str| -> Vec<String> {

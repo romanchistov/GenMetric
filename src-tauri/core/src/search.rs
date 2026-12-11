@@ -1562,6 +1562,69 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    /// Женщина под фамилией мужа без мужа в своих записях — та же невеста
+    /// (Олег 10.12.2026, Бэклог р. 3 п. 104; решение Романа 11.12.2026: все
+    /// пункты — одна персона, возраст не сходится — «возможно»).
+    #[test]
+    fn joins_woman_by_husband_surname() {
+        let Some((path, conn)) = fresh("family24") else { return };
+        let man = |role: &str, first: &str, patr: (&str, &str), sur: &str| person(role, 20, (first, patr.0, sur), (first, patr.1), "Тестово", "крестьянин", "М");
+        let woman = |role: &str, first: &str, patr: (&str, &str), sur: &str, age: Option<i64>| PersonInput {
+            age_years: age, ..person(role, 30, (first, patr.0, sur), (first, patr.1), "Тестово", "", "Ж")
+        };
+        let kid = |name: &str| person("child", 10, (name, "", ""), (name, ""), "", "", "М");
+        let wedding = |year: i64, groom: PersonInput, bride: PersonInput| { save_entry(&conn, &entry(2, year, 14, 1, "2", vec![groom, bride])).unwrap(); };
+        let godmother = |year: i64, w: PersonInput| {
+            save_entry(&conn, &entry(1, year, 1, 3, "1", vec![kid("Илья"), man("father", "Федор", ("Григорьев", "Григорьевич"), "Павлов"), w])).unwrap();
+        };
+        let death = |year: i64, w: PersonInput| { save_entry(&conn, &entry(3, year, 1, 3, "3", vec![w])).unwrap(); };
+        let agey = ("Агеева", "Агеевна");
+        // Все пункты: невеста с девичьей фамилией, потом восприемница и умершая — с фамилией мужа.
+        wedding(1801, man("groom", "Ефим", ("Кузьмин", "Кузьмич"), "Дудин"), woman("bride", "Ирина", agey, "Кулаева", None));
+        let irina = |role: &str, age: Option<i64>| PersonInput { sort_order: 40, ..woman(role, "Ирина", agey, "Дудина", age) };
+        godmother(1802, irina("godparent2", None));
+        death(1825, PersonInput { sort_order: 10, ..irina("deceased", Some(44)) });
+        // Возраст не сходится: невеста 20 лет в 1850, умершая 70 лет в 1855.
+        let petr = ("Петрова", "Петровна");
+        wedding(1850, man("groom", "Иван", ("Иванов", "Иванович"), "Орлов"), woman("bride", "Марфа", petr, "Сидорова", Some(20)));
+        death(1855, PersonInput { sort_order: 10, ..woman("deceased", "Марфа", petr, "Орлова", Some(70)) });
+        // Две подходящие невесты — «возможно» к обеим.
+        let ilya = ("Ильина", "Ильинична");
+        wedding(1840, man("groom", "Семен", ("Ильин", "Ильич"), "Козлов"), woman("bride", "Анна", ilya, "", None));
+        wedding(1842, man("groom", "Павел", ("Ильин", "Ильич"), "Козлов"), woman("bride", "Анна", ilya, "Белова", None));
+        godmother(1845, PersonInput { sort_order: 40, ..woman("godparent2", "Анна", ilya, "Козлова", None) });
+        // Венчание позже её записей — не она.
+        let foma = ("Фомина", "Фоминична");
+        godmother(1830, PersonInput { sort_order: 40, ..woman("godparent2", "Дарья", foma, "Лапина", None) });
+        wedding(1835, man("groom", "Олег", ("Иванов", "Иванович"), "Лапин"), woman("bride", "Дарья", foma, "Носова", None));
+        // Мария Ивановна Попова может быть и дочерью Ивана Попова — не склеивать.
+        save_entry(&conn, &entry(1, 1830, 1, 3, "1", vec![person("child", 10, ("Мария", "", ""), ("Мария", ""), "", "", "Ж"),
+            man("father", "Иван", ("Петров", "Петрович"), "Попов")])).unwrap();
+        let ivan = ("Иванова", "Ивановна");
+        wedding(1850, man("groom", "Петр", ("Петров", "Петрович"), "Попов"), woman("bride", "Мария", ivan, "Носова", None));
+        godmother(1852, PersonInput { sort_order: 40, ..woman("godparent2", "Мария", ivan, "Попова", None) });
+
+        let index = Index::load(&conn).unwrap();
+        let find = |text: &str| find_in(&index, &Filter { query: text.into(), ..all() }).persons;
+        let open = |h: &PersonHit| dossier_in(&index, &h.key, &h.place, &all());
+        let irina = find("ирина агеевна");
+        assert_eq!(irina.iter().map(|h| h.mentions).collect::<Vec<_>>(), vec![3], "все пункты — одна персона: {:?}",
+                   irina.iter().map(|h| (h.iof.clone(), h.mentions)).collect::<Vec<_>>());
+        let marfa = find("марфа петровна");
+        assert_eq!(marfa.len(), 2, "возраст не сходится — две персоны");
+        assert!(marfa.iter().all(|h| open(h).possible.len() == 1), "возраст не сходится — «возможно»");
+        let anna = find("анна ильинична");
+        let godm = anna.iter().find(|h| open(h).events.iter().any(|e| e.me.role_code == "godparent2")).unwrap();
+        assert_eq!((anna.len(), open(godm).possible.len()), (3, 2), "две невесты — «возможно» к обеим");
+        let darya = find("дарья фоминична");
+        assert_eq!(darya.len(), 2, "записи раньше венчания — не она");
+        let maria = find("мария ивановна");
+        assert!(!maria.iter().any(|h| { let roles: Vec<String> = open(h).events.iter().map(|e| e.me.role_code.clone()).collect();
+            roles.iter().any(|r| r == "bride") && roles.iter().any(|r| r == "godparent2") }), "есть дочь с тем же ИОФ — не склеивать");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
     /// Исправленная опечатка уходит из памяти подсказок (Роман 20.10.2026:
     /// «Павлоа», «Владимир Ремов» оставались после правки записи), а
     /// неизменённое пересохранение частоты не наращивает.

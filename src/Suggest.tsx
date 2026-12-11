@@ -151,7 +151,7 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
         // начала: Enter его ставит.
         const bare = (t: string) => t.toLowerCase().replace(/ъ(?=\s|$)/g, "");
         const starts = (v: string) => bare(v).startsWith(bare(query)) || (kind === "place" && bare(stripPlaceType(v)).startsWith(bare(query)));
-        const inside = (kind.startsWith("rank") || kind === "place") && rows.length > 0 && !rows.some((r) => starts(r.value));
+        const inside = (kind.startsWith("rank") || kind === "place" || kind === "archive") && rows.length > 0 && !rows.some((r) => starts(r.value));
         setActive(inside ? -1 : 0);
         // Единственный вариант, совпадающий с набранным, показывать незачем.
         const exact = rows.length === 1 && rows[0].value.toLowerCase() === query.toLowerCase();

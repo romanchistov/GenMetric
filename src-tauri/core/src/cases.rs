@@ -752,6 +752,36 @@ pub fn year_case(conn: &Connection, arch: i64, year: Option<i64>) -> Result<i64,
     Ok(conn.last_insert_rowid())
 }
 
+/// Запись не в деле своего года: (запись, архивное дело, её год, дело года).
+pub type OutOfYear = (i64, i64, i64, i64);
+
+/// Записи, лежащие не в деле своего года (Бэклог р. 3 п. 119, Мария
+/// 14.12.2026): импорт до 14.12.2026 клал многолетнее дело в одно дело года,
+/// и «Дела» не показывали остальные годы, а их записи числились в чужом.
+pub fn out_of_year(conn: &Connection) -> Result<Vec<OutOfYear>, String> {
+    let mut st = conn.prepare(&statement("entries_out_of_year")?).map_err(|e| e.to_string())?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Разложить записи по делам своего года внутри того же архивного дела
+/// (нет такого дела года — заводится, с индексатором прежнего). Возвращает,
+/// сколько записей перенесено. Транзакцию открывает вызывающий.
+pub fn split_years(conn: &Connection, rows: &[OutOfYear]) -> Result<usize, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let (indexer, mv) = (statement("case_indexer_from")?, statement("entry_move_case")?);
+    for &(entry, arch, year, from) in rows {
+        let to = year_case(conn, arch, Some(year))?;
+        conn.execute(&indexer, rusqlite::named_params! { ":id": to, ":from": from }).map_err(e)?;
+        conn.execute(&mv, rusqlite::named_params! { ":id": entry, ":case": to }).map_err(e)?;
+    }
+    if !rows.is_empty() {
+        refresh_titles(conn)?;
+    }
+    Ok(rows.len())
+}
+
 /// Архивное дело дела года.
 pub fn of_year_case(conn: &Connection, case_id: i64) -> Result<Option<i64>, String> {
     conn.query_row(&statement("arch_of_case")?, rusqlite::named_params! { ":id": case_id }, |r| r.get(0))
@@ -866,6 +896,52 @@ mod tests {
         assert!(titles.contains(&"Горелое 1914–1915"), "{titles:?}");
         assert!(titles.contains(&"Борисоглебское 1886"), "{titles:?}");
         assert!(titles.contains(&"Борисоглебское, Ф.1 Оп.2"), "{titles:?}");
+    }
+
+    /// Записи нескольких лет в одном деле года (импорт до 14.12.2026; Мария,
+    /// п. 119): каждая — в дело своего года того же дела; крещение «в
+    /// следующем году» (событие — год дела) и запись без года остаются;
+    /// дело года без архивного дела не трогается; второй раз — нечего.
+    #[test]
+    fn split_years_moves_to_own_year() {
+        let conn = base();
+        case_year(&conn, 1, Some(1869), Some("206"), "Шмаково");
+        case_year(&conn, 2, Some(1870), Some("206"), "Шмаково");
+        case_year(&conn, 9, Some(1880), None, "Без дела");
+        assert_eq!(attach(&conn).unwrap(), 3);
+        conn.execute("UPDATE mk_case SET indexer = 'Тестова' WHERE id = 1", []).unwrap();
+        conn.execute("UPDATE mk_case SET arch_id = NULL WHERE id = 9", []).unwrap();
+        let add = |case: i64, section: i64, event: Option<i64>, rite: Option<i64>| {
+            conn.execute("INSERT INTO entry (case_id, section, event_year, rite_year) VALUES (?1, ?2, ?3, ?4)",
+                         rusqlite::params![case, section, event, rite]).unwrap();
+            conn.last_insert_rowid()
+        };
+        let e1868 = add(1, 1, Some(1868), Some(1868));
+        let d1868 = add(1, 3, Some(1868), None);
+        let own = add(1, 1, Some(1869), Some(1869));
+        let next_year = add(1, 1, Some(1869), Some(1870));
+        let e1870 = add(1, 2, None, Some(1870));
+        let no_year = add(1, 1, None, None);
+        let free = add(9, 1, Some(1879), Some(1879));
+        let rows = out_of_year(&conn).unwrap();
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), vec![e1868, d1868, e1870], "{rows:?}");
+        assert_eq!(split_years(&conn, &rows).unwrap(), 3);
+        let case_of = |e: i64| -> (Option<i64>, Option<i64>) { conn.query_row(
+            "SELECT c.year, c.arch_id FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE e.id = ?1", [e],
+            |r| Ok((r.get(0)?, r.get(1)?))).unwrap() };
+        let arch = case_of(own).1;
+        assert_eq!(case_of(e1868), (Some(1868), arch), "1868 — в деле года 1868 того же дела");
+        assert_eq!(case_of(d1868), (Some(1868), arch), "смерть 1868 — туда же");
+        assert_eq!(case_of(e1870), (Some(1870), arch), "1870 — в уже бывшее дело года 1870");
+        let in_case = |e: i64| -> i64 { conn.query_row("SELECT case_id FROM entry WHERE id = ?1", [e], |r| r.get(0)).unwrap() };
+        assert_eq!(in_case(e1870), 2, "дело года 1870 не задвоено");
+        assert_eq!((in_case(own), in_case(next_year), in_case(no_year)), (1, 1, 1), "на своём месте — не тронуты");
+        assert_eq!(in_case(free), 9, "дело года без архивного дела не трогается");
+        let indexer: String = conn.query_row("SELECT indexer FROM mk_case c JOIN entry e ON e.case_id = c.id WHERE e.id = ?1",
+                                             [e1868], |r| r.get(0)).unwrap();
+        assert_eq!(indexer, "Тестова", "новое дело года — с индексатором прежнего");
+        assert_eq!(list(&conn).unwrap().iter().find(|r| r.case.id == arch.unwrap()).unwrap().shown, "Шмаково 1868–1870");
+        assert!(out_of_year(&conn).unwrap().is_empty(), "второй раз — нечего раскладывать");
     }
 
     /// Новое дело, запись в него любого года — в его дело года; ручное
@@ -985,6 +1061,14 @@ mod tests {
         repair_year_prefixes(&conn, &repairs).unwrap();
         assert!(year_prefix_repairs(&conn).unwrap().is_empty(), "второй проход чинить нечего");
         println!("пути лет у записей после: {:?}", sample(&conn));
+        // Записи не в деле своего года (п. 119): сколько и куда.
+        let rows = out_of_year(&conn).unwrap();
+        println!("записей не в деле своего года: {}", rows.len());
+        let moved = split_years(&conn, &rows).unwrap();
+        assert!(out_of_year(&conn).unwrap().is_empty(), "второй проход раскладывать нечего");
+        let after = snapshot(&conn);
+        assert_eq!(before.len(), after.len(), "записей столько же");
+        assert_eq!(before.iter().filter(|b| after.iter().any(|a| a.0 == b.0 && a.1 != b.1)).count(), moved, "перенесены только они");
         for r in list(&conn).unwrap() {
             let dir = crate::parish::setting_get(&conn, &format!("scan_dir_case_{}", r.case.id)).unwrap().unwrap_or_default();
             println!("  {} — {} · записей {} · папка «{dir}»", r.shown, cipher(&r.case), r.entries);

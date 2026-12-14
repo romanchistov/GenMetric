@@ -279,12 +279,18 @@ UPDATE clergy_index SET rank = '' WHERE rank IS NULL;
 -- реквизиты у каждого года свои (Роман: «каждый год, как правило, представляет
 -- собой отдельное архивное дело») — выгрузка в Familio ставила всем годам
 -- одни фонд, опись и дело. Шаги повторяемы: второй прогон ничего не меняет.
+-- Только дела года без архивного дела (база до схемы 15): у архивных дел
+-- (схема 15) год записи и дело года решает `cases::split_years` при открытии
+-- прихода — внутри своего архивного дела и не трогая крещение «в следующем
+-- году» (Бэклог р. 3 п. 119, 14.12.2026: этот шаг при каждом обновлении
+-- переносил запись в первое дело её года — и в чужое архивное дело).
 -- 1) дело получает год своей последней записи (в нём мог остаться год первой);
 UPDATE mk_case
    SET year = (SELECT coalesce(e.rite_year, e.event_year) FROM entry e
                 WHERE e.case_id = mk_case.id AND coalesce(e.rite_year, e.event_year) IS NOT NULL
                 ORDER BY e.id DESC LIMIT 1)
- WHERE EXISTS (SELECT 1 FROM entry e
+ WHERE arch_id IS NULL
+   AND EXISTS (SELECT 1 FROM entry e
                 WHERE e.case_id = mk_case.id AND coalesce(e.rite_year, e.event_year) IS NOT NULL)
    AND NOT EXISTS (SELECT 1 FROM entry e
                     WHERE e.case_id = mk_case.id AND coalesce(e.rite_year, e.event_year) = mk_case.year);
@@ -296,17 +302,18 @@ SELECT c.archive, c.fond, c.opis, c.delo, c.church, c.village, c.uyezd, c.gubern
        y.year, c.parish_key, c.indexer, c.note, c.updated_at
   FROM (SELECT DISTINCT case_id, coalesce(rite_year, event_year) AS year FROM entry) y
   JOIN mk_case c ON c.id = y.case_id
- WHERE y.year IS NOT NULL AND y.year IS NOT c.year
-   AND NOT EXISTS (SELECT 1 FROM mk_case c2 WHERE c2.year = y.year)
+ WHERE y.year IS NOT NULL AND y.year IS NOT c.year AND c.arch_id IS NULL
+   AND NOT EXISTS (SELECT 1 FROM mk_case c2 WHERE c2.year = y.year AND c2.arch_id IS NULL)
  GROUP BY y.year;
 -- 3) запись — к делу своего года.
 UPDATE entry
    SET case_id = (SELECT c.id FROM mk_case c WHERE c.year = coalesce(entry.rite_year, entry.event_year)
-                   ORDER BY c.id LIMIT 1)
+                     AND c.arch_id IS NULL ORDER BY c.id LIMIT 1)
  WHERE coalesce(rite_year, event_year) IS NOT NULL
-   AND EXISTS (SELECT 1 FROM mk_case c WHERE c.year = coalesce(entry.rite_year, entry.event_year))
+   AND (SELECT arch_id FROM mk_case WHERE id = entry.case_id) IS NULL
+   AND EXISTS (SELECT 1 FROM mk_case c WHERE c.year = coalesce(entry.rite_year, entry.event_year) AND c.arch_id IS NULL)
    AND case_id IS NOT (SELECT c.id FROM mk_case c WHERE c.year = coalesce(entry.rite_year, entry.event_year)
-                        ORDER BY c.id LIMIT 1);
+                          AND c.arch_id IS NULL ORDER BY c.id LIMIT 1);
 
 -- ---------------------------------------------------------------------------
 -- Двойники населённых пунктов (03.10.2026). В базе Романа рядом с пунктом

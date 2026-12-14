@@ -443,6 +443,28 @@ SELECT a.archive, a.fond, a.opis, a.delo, a.church, a.village, a.uyezd, a.gubern
 -- @arch_of_case
 SELECT arch_id FROM mk_case WHERE id = :id;
 
+-- @entries_out_of_year
+-- Записи не в деле своего года (Бэклог р. 3 п. 119, Мария 14.12.2026):
+-- импорт до 14.12.2026 клал многолетнее дело (один шифр) в одно дело года —
+-- самого частого. Год записи — год обряда, нет его — события; на месте
+-- запись, если год её дела — год обряда или год события (крещение «в
+-- следующем году» лежит в деле года рождения). Дело года без архивного
+-- дела не трогается.
+SELECT e.id, m.arch_id, coalesce(e.rite_year, e.event_year), m.id
+  FROM entry e JOIN mk_case m ON m.id = e.case_id
+ WHERE m.arch_id IS NOT NULL
+   AND coalesce(e.rite_year, e.event_year) IS NOT NULL
+   AND (m.year IS NULL OR (m.year IS NOT e.rite_year AND m.year IS NOT e.event_year))
+ ORDER BY e.id;
+
+-- @case_indexer_from
+-- Только что заведённое дело года — индексатор того дела, откуда пришли записи.
+UPDATE mk_case SET indexer = (SELECT indexer FROM mk_case WHERE id = :from)
+ WHERE id = :id AND NOT EXISTS (SELECT 1 FROM entry WHERE case_id = :id);
+
+-- @entry_move_case
+UPDATE entry SET case_id = :case WHERE id = :id;
+
 -- @arch_entries
 -- Записи дела: метрики и строки списка (схема 18) — дело с ними не удаляется.
 SELECT (SELECT count(*) FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE c.arch_id = :id)

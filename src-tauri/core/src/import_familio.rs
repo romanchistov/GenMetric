@@ -1272,6 +1272,10 @@ pub fn import_into(conn: &Connection, files: &[(String, Vec<u8>)]) -> Result<Imp
         .map_err(|e| e.to_string())?;
     // Дела файла — архивными делами (схема 15, спека п. 30).
     crate::cases::attach_new(conn)?;
+    // Многолетнее дело (один шифр) — записи по делам своего года (п. 119,
+    // Мария 14.12.2026): одно дело года на всё дело прятало остальные годы.
+    let misplaced = crate::cases::out_of_year(conn)?;
+    crate::cases::split_years(conn, &misplaced)?;
 
     // Пункты листов location всех файлов.
     for (file, book) in &books {
@@ -1550,7 +1554,8 @@ mod tests {
         assert_eq!(rep.years, vec![1889, 1890]);
         let num = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
         let text = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-        assert_eq!(num("SELECT count(*) FROM mk_case"), 1, "одни реквизиты (ГАХК, ф. 56, д. 12) в обоих файлах — одно дело (Роман 26.10.2026)");
+        assert_eq!(num("SELECT count(DISTINCT arch_id) FROM mk_case"), 1, "одни реквизиты (ГАХК, ф. 56, д. 12) в обоих файлах — одно дело (Роман 26.10.2026)");
+        assert_eq!(num("SELECT count(*) FROM mk_case"), 2, "внутри дела — дела 1889 и 1890 года (п. 119)");
         assert_eq!(num("SELECT count(DISTINCT parish_key) FROM mk_case"), 1);
         assert_eq!(num("SELECT count(*) FROM review_item WHERE kind = 'duplicate'"), 2, "дубль — обе записи на сверке");
         assert_eq!(text("SELECT group_concat(sheet || ' ' || row, '; ') FROM (SELECT * FROM review_item WHERE kind = 'duplicate' ORDER BY sheet)"),
@@ -1618,8 +1623,9 @@ mod tests {
         let (path, conn) = fresh("december", &seed);
         import(&conn, &[("d.xlsx".into(), bytes)]);
         let text = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-        assert_eq!(text("SELECT group_concat(delo || ':' || year, ' ') FROM (SELECT * FROM mk_case ORDER BY id)"), "15:1890 7:1891",
-                   "два дела по реквизитам, год — год большинства записей");
+        assert_eq!(text("SELECT group_concat(delo || ':' || year, ' ') FROM (SELECT * FROM mk_case ORDER BY id)"), "15:1890 7:1891 7:1890",
+                   "два дела по реквизитам, год — год большинства записей; запись 1890 года дела 7 — в деле года 1890 того же дела (п. 119)");
+        assert_eq!(text("SELECT CAST(count(DISTINCT arch_id) AS TEXT) FROM mk_case"), "2", "архивных дел два");
         let in_case = |child: &str| -> String { text(&format!(
             "SELECT c.delo FROM person_mention p JOIN entry e ON e.id = p.entry_id JOIN mk_case c ON c.id = e.case_id \
               WHERE p.role_code = 'child' AND p.first_name = '{child}'")) };

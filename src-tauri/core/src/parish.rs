@@ -354,6 +354,26 @@ pub fn open(dir: &Path, bundled: &Path, id: i64) -> Result<Opened, String> {
     })()
     .err()
     .map(|e| format!("Папки сканов дел не починены: {e}"));
+    // Записи не в деле своего года (п. 119, Мария 14.12.2026): импорт клал
+    // многолетнее дело в одно дело года. Есть что разложить — сначала копия.
+    let years = (|| -> Result<(), String> {
+        let rows = crate::cases::out_of_year(&conn)?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        crate::db::backup_marked(&conn, &path, crate::db::YEARS_MARK).map_err(|e| e.to_string())?;
+        conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
+        match crate::cases::split_years(&conn, &rows) {
+            Ok(_) => conn.execute_batch("COMMIT").map_err(|e| { let _ = conn.execute_batch("ROLLBACK"); e.to_string() }),
+            Err(e) => { let _ = conn.execute_batch("ROLLBACK"); Err(e) }
+        }
+    })()
+    .err()
+    .map(|e| format!("Записи не разложены по годам дел: {e}"));
+    let fixed = match (fixed, years) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (a, b) => a.or(b),
+    };
     let arch = match (arch, fixed) {
         (Some(a), Some(b)) => Some(format!("{a} {b}")),
         (a, b) => a.or(b),

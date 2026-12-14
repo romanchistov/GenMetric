@@ -24,6 +24,7 @@
     python3 db/test_upgrade.py
 """
 
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -664,6 +665,35 @@ def main() -> int:
               db.execute("SELECT count(*) FROM mk_case").fetchone()[0] == 2)
         check("соответствие «Пискарь» → «Кесарь» пережило обновление",
               db.execute("SELECT target FROM name_alias WHERE form_norm='пискарь'").fetchone() == ("Кесарь",))
+        db.close()
+
+        # Бэклог р. 3 п. 119 (14.12.2026): шаг «дело — на год книги» (02.10.2026)
+        # при каждом обновлении переносил запись в первое дело её года — и в
+        # чужое архивное дело, и крещение «в следующем году». Записи архивных
+        # дел (схема 15) обновление не трогает: их раскладывает
+        # `cases::split_years` при открытии прихода.
+        print("\n6. Записи архивных дел обновление не переносит (п. 119)")
+        arch_db = tmp / "arch.sqlite"
+        shutil.copy(seed, arch_db)
+        db = sqlite3.connect(arch_db)
+        db.executescript("""
+            INSERT INTO arch_case (id, fond, opis, delo, village) VALUES (1, '1', '2', '7', 'Тестово'), (2, '1', '2', '15', 'Тестово');
+            INSERT INTO mk_case (id, fond, opis, delo, village, year, parish_key, arch_id) VALUES
+              (11, '1', '2', '7', 'Тестово', 1890, 'k', 1), (12, '1', '2', '15', 'Тестово', 1890, 'k', 2),
+              (13, '1', '2', '7', 'Тестово', 1891, 'k', 1);
+            INSERT INTO entry (id, case_id, section, event_year, rite_year) VALUES
+              (1, 12, 1, 1890, 1890), (2, 11, 1, 1890, 1891), (3, 11, 1, 1891, 1891), (4, 11, 1, 1890, 1890);
+        """)
+        db.commit()
+        db.close()
+        upgrade(arch_db, seed)
+        db = sqlite3.connect(arch_db)
+        got = dict(db.execute("SELECT id, case_id FROM entry ORDER BY id").fetchall())
+        check("два архивных дела одного года — записи каждого остаются в своём", got[4] == 11 and got[1] == 12, str(got))
+        check("крещение «в следующем году» осталось в деле года рождения", got[2] == 11, str(got))
+        check("запись не своего года ждёт раскладки при открытии прихода, обновление её не трогает",
+              got[3] == 11, str(got))
+        check("дел не прибавилось", db.execute("SELECT count(*) FROM mk_case").fetchone()[0] == 3)
         db.close()
 
     print(f"\nИтог: успешно {ok_count}, ошибок {fail_count}\n")

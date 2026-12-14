@@ -967,6 +967,10 @@ pub fn import_into(conn: &Connection, bytes: &[u8]) -> Result<ImportReport, Stri
         .map_err(|e| e.to_string())?;
     // Дела индексатора — архивными делами (схема 15, спека п. 30).
     crate::cases::attach_new(conn)?;
+    // Многолетнее дело (один шифр) — записи по делам своего года (п. 119,
+    // Мария 14.12.2026): одно дело года на всё дело прятало остальные годы.
+    let misplaced = crate::cases::out_of_year(conn)?;
+    crate::cases::split_years(conn, &misplaced)?;
 
     for (row, text) in import_places(conn, bytes)? {
         review("note", &text, "НП", row, None)?;
@@ -1364,7 +1368,9 @@ mod tests {
         assert_eq!(rep.births, 6, "{rep:?}");
         let text = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(text("SELECT group_concat(coalesce(delo, '-') || ':' || year, ' ') FROM (SELECT * FROM mk_case ORDER BY id)"),
-                   "15:1890 7:1891 -:1893", "дело 7 — год большинства; пустое дело 1892 убрано; без номера дела — дело года");
+                   "15:1890 7:1891 -:1893 7:1890 7:1892",
+                   "дело 7 — год большинства; пустое дело 1892 убрано; без номера дела — дело года; \
+                    записи других лет дела 7 — в делах своего года того же дела (п. 119)");
         let in_case = |child: &str| text(&format!("SELECT coalesce(c.delo, '-') FROM person_mention p JOIN entry e ON e.id = p.entry_id \
                                                     JOIN mk_case c ON c.id = e.case_id WHERE p.role_code = 'child' AND p.first_name = '{child}'"));
         assert_eq!([in_case("Нил"), in_case("Лука"), in_case("Фома"), in_case("Петр")], ["7", "15", "7", "-"]);
@@ -1372,7 +1378,8 @@ mod tests {
         // записи 1892 года уже есть, а не в копию с теми же реквизитами.
         let (case_id, _) = crate::records::case_for_year(&conn, 1892).unwrap();
         assert_eq!(text(&format!("SELECT coalesce(delo, '-') FROM mk_case WHERE id = {case_id}")), "7");
-        assert_eq!(text("SELECT CAST(count(*) AS TEXT) FROM mk_case"), "3", "новое дело не заведено");
+        assert_eq!(text("SELECT CAST(count(*) AS TEXT) FROM mk_case"), "5", "новое дело не заведено");
+        assert_eq!(text("SELECT CAST(count(DISTINCT arch_id) AS TEXT) FROM mk_case WHERE delo = '7'"), "1", "дело 7 — одно архивное дело");
         drop(conn);
         let _ = std::fs::remove_file(path);
     }
@@ -1408,12 +1415,12 @@ mod tests {
         assert_eq!(rep.births, 5, "{rep:?}");
         let text = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(text("SELECT group_concat(coalesce(delo, '-') || ':' || coalesce(year, '-'), ' ') FROM (SELECT * FROM mk_case ORDER BY id)"),
-                   "7:1890 20:-", "дело 20 — без года: строка 1892 года его не «удочерила»");
+                   "7:1890 20:- 7:1892", "дело 20 — без года: строка 1892 года его не «удочерила»; она — в деле года 1892 дела 7 (п. 119)");
         // Первая запись 1893 года (своего дела нет) — новое дело, а не дело 20.
         let (case_id, created) = crate::records::case_for_year(&conn, 1893).unwrap();
         assert!(created, "заведено новое дело");
         assert_eq!(text("SELECT coalesce(year, '-') FROM mk_case WHERE id = 2"), "-", "дело 20 по-прежнему без года");
-        assert_eq!(case_id, 3, "запись 1893 года — в новое дело");
+        assert_eq!(case_id, 4, "запись 1893 года — в новое дело");
         // Дело без номера с записью без года (новая база) год получает, как
         // раньше, и копии дела не заводится (ревьюер 28.10.2026).
         conn.execute_batch("UPDATE mk_case SET delo = NULL WHERE id = 2").unwrap();

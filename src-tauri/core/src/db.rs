@@ -33,6 +33,8 @@ pub const CASES_MARK: &str = "-до-дел-";
 pub const CASES_JOIN_MARK: &str = "-до-объединения-дел-";
 /// Копия перед починкой папок сканов дел после перехода (п. 70, 03.12.2026).
 pub const SCANS_FIX_MARK: &str = "-до-починки-сканов-";
+/// Копия перед раскладкой записей по делам своего года (п. 119, 14.12.2026).
+pub const YEARS_MARK: &str = "-до-раскладки-по-годам-";
 /// Сколько копий одной метки остаётся рядом с файлом (п. 123, 04.11.2026):
 /// копии перед объединением и очисткой копились без уборки.
 pub const KEEP_COPIES: usize = 5;
@@ -42,7 +44,7 @@ pub fn is_backup(name: &str) -> bool {
     name.contains(BACKUP_MARK) || name.contains(MERGE_MARK) || name.contains(CLEANUP_MARK) || name.contains(WIVES_MARK)
         || name.contains(JOIN_MARK) || name.contains(REPLACE_MARK) || name.contains(TAKE_MARK)
         || name.contains(MOTHER_SURNAME_MARK) || name.contains(CASES_MARK) || name.contains(CASES_JOIN_MARK)
-        || name.contains(SCANS_FIX_MARK)
+        || name.contains(SCANS_FIX_MARK) || name.contains(YEARS_MARK)
 }
 
 /// Оставить `keep` последних копий файла `db_path` с меткой `mark` (по

@@ -3628,7 +3628,7 @@ def incident_20261211_vopros_na_mac_i_spisok():
 
 
 
-def incident_20261214_mat_ostayotsya_i_otchestva():
+def incident_20261214_mat_god_dela_i_otchestva():
     """Денис (Бэклог р. 3 п. 45; видео 14.12.2026, версия 1.0.9): после
     «Сохранить и следующая» мать оставалась в новой записи — уже с фамилией
     мужа, которую ей дописало само сохранение. Ответ разбора полного имени в
@@ -3644,6 +3644,15 @@ def incident_20261214_mat_ostayotsya_i_otchestva():
     «Мартемьяна». Исправлено в `name_dict.csv` и в извлечении из Excel;
     `verify_seed.py` проверяет. Роман 14.12.2026 (п. 117): фамилия мужа с
     «?» — мать без фамилии, а не с девичьей.
+
+    Мария 14.12.2026 (п. 119): на «Делах» не было 1868 года — импорт из
+    Familio (и из Excel) клал многолетнее дело в одно дело года. Теперь
+    импорт и открытие прихода (с копией «-до-раскладки-по-годам-»)
+    раскладывают записи по делам своего года того же архивного дела
+    (`cases::split_years`). Попутно: шаг «дело — на год книги» в
+    `migrate.sql` при каждом обновлении переносил запись в первое дело её
+    года — и в чужое архивное дело, и крещение «в следующем году»; теперь он
+    только для дел без архивного дела (`test_upgrade.py`, раздел 6).
     """
     guard = strip_comments(read("src/staleguard.ts"))
     check("защита от запоздавшей правки блока есть (п. 45)", "export function staleGuard" in guard and "arm(" in guard and "drop(" in guard)
@@ -3665,6 +3674,21 @@ def incident_20261214_mat_ostayotsya_i_otchestva():
     body = names[names.index("export function wifeWithHusbandSurname"):][:1500]
     check("фамилия мужа не из букв — мать без фамилии, не как есть (п. 117)",
           "return same;\n  const surname" not in body and "test(hs) ? feminineSurname(hs)" in body)
+    cases = strip_comments(read("src-tauri/core/src/cases.rs"))
+    check("записи раскладываются по делам своего года, тест есть (п. 119)",
+          "pub fn split_years" in cases and "fn split_years_moves_to_own_year" in cases)
+    parish = strip_comments(read("src-tauri/core/src/parish.rs"))
+    check("открытие прихода раскладывает — с копией", "crate::cases::split_years(&conn" in parish and "YEARS_MARK" in parish)
+    for f in ("import.rs", "import_familio.rs"):
+        check(f"импорт ({f}) раскладывает многолетнее дело по годам",
+              "crate::cases::split_years(conn" in strip_comments(read(f"src-tauri/core/src/{f}")))
+    mig = read("db/migrate.sql")
+    step = mig[mig.index("-- 3) запись — к делу своего года."):][:700]
+    check("обновление не переносит записи архивных дел", "(SELECT arch_id FROM mk_case WHERE id = entry.case_id) IS NULL" in step)
+    stmts = read("db/statements.sql")
+    blk = stmts[stmts.index("-- @entries_out_of_year"):][:900]
+    check("крещение «в следующем году» на месте: год дела — год обряда или события",
+          "m.year IS NOT e.rite_year AND m.year IS NOT e.event_year" in blk)
 
 def incident_20261211_arhiv_i_familiya_materi():
     """Роман 11.12.2026 (Бэклог р. 3 пп. 101–103). 1) Подсказка «Архив» в
@@ -3699,7 +3723,7 @@ def incident_20261211_arhiv_i_familiya_materi():
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
 ИНЦИДЕНТЫ = [
-    incident_20261214_mat_ostayotsya_i_otchestva,
+    incident_20261214_mat_god_dela_i_otchestva,
     incident_20261211_arhiv_i_familiya_materi,
     incident_20261211_vopros_na_mac_i_spisok,
     incident_20261210_skany_mac12_i_pdf_mupdf,

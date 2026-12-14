@@ -1045,8 +1045,8 @@ fn list_row_delete(app: State<App>, id: i64) -> Result<bool, String> {
 
 /// Номер новой строки в паре «НП + блок».
 #[tauri::command]
-fn list_next_no(app: State<App>, arch: i64, place: String, block: String) -> Result<i64, String> {
-    with_conn(&app, "Номер строки списка", |conn| genmetric_core::lists::next_no(conn, arch, &place, &block))
+fn list_next_no(app: State<App>, arch: i64) -> Result<i64, String> {
+    with_conn(&app, "Номер строки списка", |conn| genmetric_core::lists::next_no(conn, arch))
 }
 
 /// «Набрано» / «Вернуть в работу» на «Делах» (Олег 02.12.2026).

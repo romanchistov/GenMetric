@@ -36,10 +36,12 @@ type Props = {
    *  к нему при наведении. Дописывается стилем, текст подписи тот же. */
   note?: string | null;
   noteTitle?: string;
+  /** Метки поля для сценариев стенда (`data-list-no`). */
+  attrs?: Record<string, string>;
 };
 
 export default function NumberField({
-  label, value, onChange, min = 0, max: limit, width, inputRef, noTab, onLeave, auto, noEmptyStep, note, noteTitle,
+  label, value, onChange, min = 0, max: limit, width, inputRef, noTab, onLeave, auto, noEmptyStep, note, noteTitle, attrs,
 }: Props) {
   const max = limit ?? 9999;
   const own = useRef<HTMLInputElement>(null);
@@ -100,6 +102,7 @@ export default function NumberField({
         <input
           ref={field}
           data-field
+          {...attrs}
           tabIndex={noTab ? -1 : undefined}
           data-skip={noTab ? "" : undefined}
           inputMode="numeric"

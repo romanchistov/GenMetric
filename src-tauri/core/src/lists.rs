@@ -384,19 +384,17 @@ pub fn row_delete(conn: &Connection, id: i64) -> Result<bool, String> {
     Ok(conn.execute(&statement("list_row_delete")?, rusqlite::named_params! { ":id": id }).map_err(e)? > 0)
 }
 
-/// Номер новой строки: свой у пары «НП + блок» — последний + 1.
-pub fn next_no(conn: &Connection, arch: i64, place: &str, block: &str) -> Result<i64, String> {
-    conn.query_row(&statement("list_next_no")?, rusqlite::named_params! {
-        ":arch": arch, ":place": place.trim(), ":block": block.trim(),
-    }, |r| r.get(0)).map_err(e)
+/// Номер новой строки — номер последней набранной строки + 1 (п. 133:
+/// «Блока» нет, новая часть документа начинается с номера, набранного руками).
+pub fn next_no(conn: &Connection, arch: i64) -> Result<i64, String> {
+    conn.query_row(&statement("list_next_no")?, rusqlite::named_params! { ":arch": arch }, |r| r.get(0)).map_err(e)
 }
 
-/// Порядок показа и выгрузки: НП, блок, номер, порядок набора.
+/// Порядок показа и выгрузки — место в документе: страница («5» < «5об» <
+/// «6», как в метрических книгах), внутри — порядок ввода (п. 133: без блока
+/// порядок «НП, номер» перемешал бы части с номерами от 1).
 pub fn book_sorted(mut rows: Vec<Row>) -> Vec<Row> {
-    rows.sort_by(|a, b| {
-        let key = |r: &Row| (r.place.clone().unwrap_or_default(), r.block.clone().unwrap_or_default());
-        key(a).cmp(&key(b)).then(a.no.unwrap_or(i64::MAX).cmp(&b.no.unwrap_or(i64::MAX))).then(a.id.cmp(&b.id))
-    });
+    rows.sort_by_cached_key(|r| (crate::book_order::page_key(r.page.as_deref()), r.id));
     rows
 }
 
@@ -404,32 +402,35 @@ pub fn book_sorted(mut rows: Vec<Row>) -> Vec<Row> {
 pub const LIST_TEMPLATE: &[u8] = include_bytes!("../../../db/export/list_template.xlsx");
 
 /// Выгрузка дела-списка в Excel: колонки — как в документе; перед ними НП,
-/// блок, номер и страница, после — комментарий и файл скана.
+/// номер и страница, после — комментарий (прежний блок строки — в нём,
+/// п. 133) и файл скана.
 pub fn excel_bytes(conn: &Connection, arch: i64) -> Result<Vec<u8>, String> {
     let case = case_get(conn, arch)?;
     if !case.is_list {
         return Err("Это дело — не список".into());
     }
-    let mut head: Vec<Option<String>> = ["НП", "Блок", "№", "Стр."].iter().map(|s| Some(s.to_string())).collect();
+    let mut head: Vec<Option<String>> = ["НП", "№", "Стр."].iter().map(|s| Some(s.to_string())).collect();
     head.extend(case.columns.iter().map(|c| Some(c.title.clone())));
     head.push(Some("Комментарий".into()));
     head.push(Some("Скан".into()));
     let mut out = vec![head];
     for r in book_sorted(rows(conn, arch)?) {
-        let mut line = vec![r.place.clone(), r.block.clone(), r.no.map(|n| n.to_string()), r.page.clone()];
+        let mut line = vec![r.place.clone(), r.no.map(|n| n.to_string()), r.page.clone()];
         for c in &case.columns {
             let v = r.vals.get(&c.id).cloned();
             line.push(if c.kind == "bool" { v.filter(|v| v == "1").map(|_| "да".to_string()) } else { v });
         }
-        line.push(r.note.clone());
+        let block = r.block.as_deref().map(str::trim).filter(|b| !b.is_empty()).map(|b| format!("Блок: {b}"));
+        let note = [block, r.note.clone().filter(|n| !n.trim().is_empty())].into_iter().flatten().collect::<Vec<_>>().join("; ");
+        line.push(Some(note).filter(|n| !n.is_empty()));
         line.push(r.scan_file.clone());
         out.push(line);
     }
-    // Номер (колонка C) и числовые колонки — числами.
-    let mut numeric = vec![3u32];
+    // Номер (колонка B) и числовые колонки — числами.
+    let mut numeric = vec![2u32];
     for (i, c) in case.columns.iter().enumerate() {
         if matches!(c.kind.as_str(), "number" | "family_no") {
-            numeric.push(5 + i as u32);
+            numeric.push(4 + i as u32);
         }
     }
     let numeric: Vec<u32> = numeric.into_iter().filter(|col| {
@@ -524,7 +525,7 @@ mod tests {
         let arch = list_case(&conn, Some(1917));
         columns_set(&conn, arch, &[col("f", "fio", "ФИО"), col("a", "age", "Возраст"), col("s", "sex", "Пол"),
                                     col("x", "bool", "Голосовал")]).unwrap();
-        assert_eq!(next_no(&conn, arch, "Горелое", "").unwrap(), 1);
+        assert_eq!(next_no(&conn, arch).unwrap(), 1);
         let id = row_save(&conn, &RowInput {
             arch, place: Some("Горелое".into()), no: Some(1),
             vals: vals(&[("f", "Губарев Петр Сергеевич"), ("a", "43"), ("s", "м"), ("x", "1")]),
@@ -537,9 +538,7 @@ mod tests {
         assert_eq!((r.first_name.as_deref(), r.gender.as_deref()), (Some("Петр"), Some("М")));
         assert!(r.surname.as_deref().is_some_and(|s| s.ends_with("Губарев")));
         assert_eq!((r.age_years, r.birth_year), (Some(43), Some(1874)));
-        assert_eq!(next_no(&conn, arch, "Горелое", "").unwrap(), 2);
-        // Другой блок — свой счёт.
-        assert_eq!(next_no(&conn, arch, "Горелое", "Бригада 5").unwrap(), 1);
+        assert_eq!(next_no(&conn, arch).unwrap(), 2);
         // Пустое значение не хранится, правка без поля скана его не трогает.
         row_save(&conn, &RowInput {
             id: Some(id), arch, place: Some("Горелое".into()), no: Some(1), scan_file: Some(Some("0001.jpg".into())),
@@ -579,7 +578,7 @@ mod tests {
         rename_place(&conn, "Горелово", "Горелое").unwrap();
         let r = &rows(&conn, arch).unwrap()[0];
         assert_eq!((r.place.as_deref(), r.vals.get("r").map(String::as_str)), (Some("Горелое"), Some("Горелое")));
-        assert_eq!(next_no(&conn, arch, "Горелое", "").unwrap(), 2);
+        assert_eq!(next_no(&conn, arch).unwrap(), 2);
         crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Strip("1917/".into())).unwrap();
         assert_eq!(rows(&conn, arch).unwrap()[0].scan_file.as_deref(), Some("0001.jpg"));
         crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Add("Горелое/".into())).unwrap();
@@ -606,10 +605,42 @@ mod tests {
         }
         let bytes = excel_bytes(&conn, arch).unwrap();
         let sheet = crate::xlsx::read_sheet(&bytes, "Список").unwrap();
-        assert_eq!(sheet[&1][&5], "Фамилия, имя и отчество");
-        assert_eq!(sheet[&2][&5], "Артюхов Михаил");
+        assert_eq!(sheet[&1][&4], "Фамилия, имя и отчество");
+        assert!(!sheet[&1].values().any(|v| v == "Блок"), "колонки «Блок» нет (п. 133)");
+        // Порядок — место в документе (страница, потом ввод), не номер.
+        assert_eq!(sheet[&2][&4], "Бобров Иван");
         // Числа — числами (read_sheet метит их «#»).
-        assert_eq!(sheet[&3][&3], "#2");
-        assert_eq!(sheet[&3][&6], "#3");
+        assert_eq!(sheet[&2][&2], "#2");
+        assert_eq!(sheet[&2][&5], "#3");
+    }
+
+    /// Номер — от последней набранной строки, не наибольший; правка старой
+    /// не двигает; прежний блок строки — в «Комментарий» Excel, правка его
+    /// не стирает; порядок — страница, потом ввод (п. 133, Олег и Роман
+    /// 14.12.2026).
+    #[test]
+    fn numbering_follows_last_typed_row() {
+        let conn = base();
+        let arch = list_case(&conn, Some(1917));
+        columns_set(&conn, arch, &[col("f", "fio", "ФИО")]).unwrap();
+        let save = |no: i64, page: &str, fio: &str| row_save(&conn, &RowInput {
+            arch, place: Some("Горелое".into()), no: Some(no), page: Some(page.into()),
+            vals: vals(&[("f", fio)]), ..Default::default() }).unwrap();
+        let first = save(150, "6", "Бобров Иван");
+        assert_eq!(next_no(&conn, arch).unwrap(), 151);
+        save(1, "6об", "Артюхов Михаил");
+        assert_eq!(next_no(&conn, arch).unwrap(), 2, "набрали 1 — дальше 2, а не 151");
+        row_save(&conn, &RowInput { id: Some(first), arch, place: Some("Горелое".into()), no: Some(150), page: Some("6".into()),
+                                    vals: vals(&[("f", "Бобров Иван Петрович")]), ..Default::default() }).unwrap();
+        assert_eq!(next_no(&conn, arch).unwrap(), 2, "правка старой строки номер новой не двигает");
+        let early = save(3, "5", "Сомов Петр");
+        let order: Vec<i64> = book_sorted(rows(&conn, arch).unwrap()).iter().map(|r| r.id).collect();
+        assert_eq!(order.first(), Some(&early), "страница 5 — раньше 6");
+        // Прежний блок (пробные приходы) — в комментарии Excel, правка его не трогает.
+        conn.execute("UPDATE list_row SET block = 'Бригада 5', note = 'зачёркнуто' WHERE id = ?1", [first]).unwrap();
+        row_save(&conn, &RowInput { id: Some(first), arch, place: Some("Горелое".into()), no: Some(150), page: Some("6".into()),
+                                    note: Some("зачёркнуто".into()), vals: vals(&[("f", "Бобров Иван")]), ..Default::default() }).unwrap();
+        let sheet = crate::xlsx::read_sheet(&excel_bytes(&conn, arch).unwrap(), "Список").unwrap();
+        assert!(sheet.values().any(|row| row.values().any(|v| v == "Блок: Бригада 5; зачёркнуто")), "{sheet:?}");
     }
 }

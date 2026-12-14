@@ -16,9 +16,11 @@ type Props = {
   value: string | null;
   onChange: (v: string | null) => void;
   width?: string;
+  /** Метки поля для сценариев стенда (`data-list-page`). */
+  attrs?: Record<string, string>;
 };
 
-export default function PageField({ label, value, onChange, width }: Props) {
+export default function PageField({ label, value, onChange, width, attrs }: Props) {
   const field = useRef<HTMLInputElement>(null);
 
   function step(delta: number) {
@@ -67,6 +69,7 @@ export default function PageField({ label, value, onChange, width }: Props) {
         <input
           ref={field}
           data-field
+          {...attrs}
           value={value ?? ""}
           placeholder="938об-939"
           autoComplete="off"

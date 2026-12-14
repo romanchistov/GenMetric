@@ -179,3 +179,20 @@ export function fullPath(dir: string, sep: string, name: string): string {
   const file = (pdfPage(name)?.file ?? name).split("/").join(sep);
   return dir.endsWith(sep) ? `${dir}${file}` : `${dir}${sep}${file}`;
 }
+
+/** Страница как номер листа для порядка: [число, «об»]. У разворота
+ *  «5об-6» — первая часть; без числа — null (раньше любой с числом). Копия
+ *  `book_order::page_key` в крейте: правишь одно — правь другое. */
+export function pageKey(page: string | null | undefined): [number, number] | null {
+  const first = (page ?? "").split(/[-–—]/)[0].trim().toLowerCase();
+  const m = first.match(/^(\d+)/);
+  if (!m) return null;
+  return [Number(m[1]), first.slice(m[1].length).trimStart().startsWith("об") ? 1 : 0];
+}
+
+/** Сравнение страниц — как `Option<(i64, bool)>` в Rust: без числа первыми. */
+export function comparePages(a: string | null | undefined, b: string | null | undefined): number {
+  const x = pageKey(a), y = pageKey(b);
+  if (x === null || y === null) return x === null ? (y === null ? 0 : -1) : 1;
+  return x[0] - y[0] || x[1] - y[1];
+}

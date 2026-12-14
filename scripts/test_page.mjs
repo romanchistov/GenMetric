@@ -1,6 +1,6 @@
 // Проверка шага по номеру страницы (src/page.ts). Запуск:
 //     node --experimental-strip-types scripts/test_page.mjs
-import { knownPages, pageForSheet, stepPage, normalizePage, pageOverflow, turnPage, panStep, PAN_TAP, PAN_CRAWL, pdfPage, sheetLabel, viaRust, zoomFactor, fullPath } from "../src/page.ts";
+import { knownPages, pageForSheet, stepPage, normalizePage, pageOverflow, turnPage, panStep, PAN_TAP, PAN_CRAWL, pdfPage, sheetLabel, viaRust, zoomFactor, fullPath, comparePages } from "../src/page.ts";
 import { zoomStep } from "../src/keys.ts";
 
 let ok = 0, fail = 0;
@@ -113,5 +113,11 @@ check("«#» в имени PDF — файл целиком", fullPath("/k", "/",
 check("«#» в имени картинки — не страница", fullPath("/k", "/", "лист #2.jpg"), "/k/лист #2.jpg");
 check("папка с разделителем на конце", fullPath("D:\\", "\\", "лист.jpg"), "D:\\лист.jpg");
 
+console.log("\nПорядок строк списка по странице — п. 133, как book_order::page_key");
+check("5 раньше 5об", comparePages("5", "5об") < 0, true);
+check("5об раньше 6", comparePages("5об", "6") < 0, true);
+check("9 раньше 10 (числом, не буквами)", comparePages("9", "10") < 0, true);
+check("разворот 5об-6 — как 5об", comparePages("5об-6", "5об"), 0);
+check("без страницы — раньше любой", comparePages(null, "1") < 0, true);
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);
 process.exit(fail ? 1 : 0);

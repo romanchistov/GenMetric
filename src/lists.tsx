@@ -6,10 +6,14 @@ import { focusNextField } from "./focus";
 import { report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { SAVE_KEY } from "./keys";
-import { placeCase, titleCase } from "./names";
+import { capFirst, placeCase, titleCase } from "./names";
 import { placeTypes } from "./placetypes";
 import { useScan } from "./scan";
 import { ask } from "./ask";
+import NumberField from "./NumberField";
+import PageField from "./PageField";
+import { comparePages } from "./page";
+import { useEscCancel } from "./editesc";
 
 /**
  * Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski; Роман
@@ -189,24 +193,21 @@ type Row = {
   age_years: number | null; birth_year: number | null;
 };
 
-/** Порядок «Набрано» и выгрузки — как `book_sorted` в lists.rs. */
+/** Порядок «Набрано» и выгрузки — как `book_sorted` в lists.rs: место в
+ *  документе (страница), внутри — порядок ввода (п. 133). */
 function bookSorted(rows: Row[]): Row[] {
-  // По кодам букв, как сравнивает Rust (проверяющий 09.12.2026: localeCompare
-  // давал другой порядок, чем в Excel).
-  const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
-  return [...rows].sort((a, b) => cmp(a.place ?? "", b.place ?? "") || cmp(a.block ?? "", b.block ?? "")
-    || (a.no ?? Infinity) - (b.no ?? Infinity) || a.id - b.id);
+  return [...rows].sort((a, b) => comparePages(a.page, b.page) || a.id - b.id);
 }
 
 const FORM = "Список";
 
-/** Форма вкладки «Список»: НП, блок, страница и номер над строкой, поля
- *  колонок, комментарий; «Набрано» снизу. */
+/** Форма вкладки «Список»: НП, страница и номер над строкой, поля
+ *  колонок, комментарий; «Набрано» снизу. «Блока» нет (Олег и Роман
+ *  14.12.2026, п. 133): номер новой строки — от последней набранной. */
 export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void }) {
   const [cols, setCols] = useState<Column[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [place, setPlace] = useState("");
-  const [block, setBlock] = useState("");
   const [page, setPage] = useState("");
   const [no, setNo] = useState("");
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -232,7 +233,7 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
         if (!placed.current) {
           placed.current = true;
           if (!last) return;
-          setPlace(last.place ?? ""); setBlock(last.block ?? ""); setPage(last.page ?? "");
+          setPlace(last.place ?? ""); setPage(last.page ?? "");
         }
       })
       .catch((e) => report("Не удалось прочитать строки списка", e));
@@ -245,15 +246,15 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
     return () => window.removeEventListener("list-columns", on);
   });
 
-  // Номер новой строки — свой у пары «НП + блок».
+  // Номер новой строки — номер последней набранной + 1 (п. 133).
   useEffect(() => {
     if (editing !== null) return;
     let alive = true;
-    invoke<number>("list_next_no", { arch, place, block })
+    invoke<number>("list_next_no", { arch })
       .then((n) => { if (alive) setNo(String(n)); })
       .catch((e) => report("Не удалось посчитать номер строки", e));
     return () => { alive = false; };
-  }, [arch, place, block, editing, rows.length]);
+  }, [arch, editing, rows]);
 
   // Повторённое из прошлой строки — не набор: с ним можно открыть строку.
   const typed = cols.some((c) => !c.repeat && (vals[c.id] ?? "").trim()) || note.trim() !== "";
@@ -279,6 +280,9 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
     setNote("");
   }
 
+  // Esc = «Отменить» у строки на правке, как у записей (п. 109; Роман 14.12.2026).
+  useEscCancel(root, editing, () => clear(true));
+
   function firstField() {
     setTimeout(() => {
       const f = root.current?.querySelector<HTMLInputElement>("[data-list-value] input[data-field]");
@@ -294,7 +298,8 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
     try {
       const n = no.trim() === "" ? null : Number(no);
       if (n !== null && !Number.isInteger(n)) { warn("Номер — не число", "в поле «№» — только цифры"); return; }
-      const row: Record<string, unknown> = { id: editing, arch, place, block, no: n, page, note, vals };
+      // Блок не пишется: прежний (пробные приходы) правка не стирает (п. 133).
+      const row: Record<string, unknown> = { id: editing, arch, place, block: null, no: n, page, note, vals };
       // Новая строка — лист, открытый в скане; правка свой лист не меняет.
       if (editing === null) row.scan_file = scan.current(null);
       await invoke<number>("list_row_save", { row });
@@ -316,7 +321,7 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
     }
     if (editing === null) carried.current = keepOf(vals);
     setEditing(r.id);
-    setPlace(r.place ?? ""); setBlock(r.block ?? ""); setPage(r.page ?? "");
+    setPlace(r.place ?? ""); setPage(r.page ?? "");
     setNo(r.no === null ? "" : String(r.no));
     setVals(r.vals); setNote(r.note ?? "");
     if (r.scan_file) scan.peek(r.scan_file, null, arch);
@@ -327,12 +332,10 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
     if (editing === null || !await ask("Удалить эту строку списка? Отменить удаление нельзя.", { yes: "Да, удалить", danger: true })) return;
     try {
       await invoke<boolean>("list_row_delete", { id: editing });
-      // «Повторять» — из последней оставшейся строки того же НП и блока, а не
-      // из удалённой (Нинель 10.12.2026, Бэклог р. 3 п. 99).
-      const gone = rows.find((x) => x.id === editing);
-      const same = rows.filter((x) => x.id !== editing && (x.place ?? "") === (gone?.place ?? "")
-        && (x.block ?? "") === (gone?.block ?? ""));
-      const last = same.reduce<Row | null>((a, x) => (!a || (x.no ?? 0) >= (a.no ?? 0) ? x : a), null);
+      // «Повторять» — из последней набранной оставшейся строки, а не из
+      // удалённой (Нинель 10.12.2026, Бэклог р. 3 п. 99; без блока — п. 133).
+      const left = rows.filter((x) => x.id !== editing);
+      const last = left.reduce<Row | null>((a, x) => (!a || x.id > a.id ? x : a), null);
       carried.current = last ? keepOf(last.vals) : {};
       clear(true);
       load();
@@ -386,7 +389,7 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
     return (
       <div className="field">
         <label>{c.title}</label>
-        {plain(v, c.kind === "fio" ? (x) => set(titleCase(x)) : set,
+        {plain(v, c.kind === "fio" ? (x) => set(titleCase(x)) : c.kind === "occupation" ? (x) => set(capFirst(x)) : set,
                c.kind === "sex" ? { placeholder: "м/ж" } : {})}
       </div>
     );
@@ -409,11 +412,13 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
             Бэклог р. 3 п. 98). */}
         <section className="listplace" data-list-place>
           <p className="placecap">Место в документе</p>
-          <div className="row listhead">
+          {/* В столбик, у «Стр.» и «№» — «−» и «+», как в метрических книгах
+              (Роман 14.12.2026). */}
+          <div className="listhead">
             <Suggest label="НП" kind="place" value={place} onChange={setPlace} fix={(t, final) => placeCase(t, placeTypes(), final)} />
-            <div className="field"><label>Блок</label>{plain(block, setBlock, { "data-list-block": "" })}</div>
-            <div className="field short"><label>Стр.</label>{plain(page, setPage, { "data-list-page": "" })}</div>
-            <div className="field short"><label>№</label>{plain(no, setNo, { "data-list-no": "", inputMode: "numeric" })}</div>
+            <PageField label="Стр." value={page || null} onChange={(v) => setPage(v ?? "")} attrs={{ "data-list-page": "" }} />
+            <NumberField label="№" value={no.trim() === "" ? null : Number(no)} onChange={(v) => setNo(v === null ? "" : String(v))}
+                         min={1} attrs={{ "data-list-no": "" }} />
           </div>
         </section>
         <div className="listfields">

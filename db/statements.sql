@@ -3126,7 +3126,7 @@ VALUES (:arch, :place, :block, :no, :page, :note, :scan_file, :vals, :surname, :
 -- @list_row_update
 -- Файл скана: :keep_scan = 1 — прежний остаётся (как scan_file у записи).
 UPDATE list_row
-   SET place = :place, block = :block, no = :no, page = :page, note = :note,
+   SET place = :place, block = coalesce(:block, block), no = :no, page = :page, note = :note,
        scan_file = CASE WHEN :keep_scan = 1 THEN scan_file ELSE :scan_file END,
        vals = :vals, surname = :surname, first_name = :first_name, patronymic = :patronymic,
        first_name_modern = :first_name_modern, patronymic_modern = :patronymic_modern, gender = :gender,
@@ -3137,9 +3137,11 @@ UPDATE list_row
 DELETE FROM list_row WHERE id = :id;
 
 -- @list_next_no
--- Номер новой строки: свой у пары «НП + блок» (Роман 09.12.2026).
-SELECT coalesce(max(no), 0) + 1 FROM list_row
- WHERE arch_id = :arch AND coalesce(place, '') = :place AND coalesce(block, '') = :block;
+-- Номер новой строки — номер последней набранной строки дела + 1 (Олег и
+-- Роман 14.12.2026, Бэклог р. 3 п. 133: «если ввели номер не по порядку…
+-- заново с этого номера прибавлялся», «Блок» убран). Последняя — по порядку
+-- ввода: правка старой строки номер новой не двигает.
+SELECT coalesce((SELECT no FROM list_row WHERE arch_id = :arch AND no IS NOT NULL ORDER BY id DESC LIMIT 1), 0) + 1;
 
 -- @list_birth_years
 -- Год списка сменили — расчётный год рождения строк пересчитывается.

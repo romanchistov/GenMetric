@@ -1434,17 +1434,16 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 .listcol .colname > .fieldhint { font-size: 0.75rem; margin-left: 0.2em; }
 .listcol .colrepeat { display: flex; align-items: center; gap: 0.35em; white-space: nowrap; }
 .listcol .colrepeat > input { width: auto; margin: 0; }
-/* Форма «Списка»: НП, блок, страница и номер — одной строкой; короткие
-   колонки (числа, пол, да/нет) — по нескольку в строку. */
-.row.listhead { flex-wrap: wrap; row-gap: 0.12em; }
-.row.listhead > * { flex: 1 1 40%; min-width: 0; }
+/* Форма «Списка»: НП, страница и номер — в столбик (Роман 14.12.2026);
+   короткие колонки (числа, пол, да/нет) — по нескольку в строку. */
+.listhead { display: flex; flex-direction: column; gap: 0.12em; }
 .listfields { display: flex; flex-wrap: wrap; gap: 0 0.6em; }
 .listfields > div { flex: 1 1 100%; }
 .listfields > .listshort { flex: 1 1 9em; }
 /* «Всегда в столбик» — и в «Списке»: каждое поле своей строкой (Нинель
    10.12.2026, Бэклог р. 3 п. 96). */
 :root.onecol .listfields > .listshort { flex: 1 1 100%; }
-/* НП, блок, страница, номер — своей рамкой (п. 98). */
+/* НП, страница, номер — своей рамкой (п. 98). */
 section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
 .listplace > .placecap { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.15em; }
 /* Подсказка НП не уже названия пункта, даже в узком поле (п. 96). */

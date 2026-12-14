@@ -60,6 +60,13 @@ export function feminineSurname(surname: string): string {
  * (Роман 14.12.2026, Бэклог р. 3 п. 117: «мать в таком случае должна быть
  * записана без фамилии»).
  */
+/** Фамилию мужа можно дать жене: только буквы и дефис. «Сидоров?» и
+ *  прочее «не из букв» — у матери фамилии нет (Роман 14.12.2026, п. 117;
+ *  п. 134 — то же при отце, набранном руками). */
+export function husbandSurnameUsable(s: string | null | undefined): s is string {
+  return !!s && /^[А-ЯЁа-яёІіѢѣѲѳ-]+$/.test(s.trim());
+}
+
 export function wifeWithHusbandSurname(
   wife: string, husband: string, flags: { wifeIF?: boolean; husbandIF?: boolean } = {},
 ): { iof: string; nameSurname: boolean } {
@@ -68,7 +75,7 @@ export function wifeWithHusbandSurname(
   const same = { iof: wife, nameSurname: !!flags.wifeIF };
   if (w.length === 0 || w.length > 3) return same;
   const hs = h.length >= 3 ? h[h.length - 1] : h.length === 2 && flags.husbandIF ? h[1] : "";
-  const surname = hs && /^[А-ЯЁа-яёІіѢѣѲѳ-]+$/.test(hs) ? feminineSurname(hs) : "";
+  const surname = husbandSurnameUsable(hs) ? feminineSurname(hs) : "";
   // Имя и отчество жены — без её фамилии.
   const given = wifeIF ? w.slice(0, 1) : w.slice(0, 2);
   const iof = [...given, surname].filter(Boolean).join(" ");

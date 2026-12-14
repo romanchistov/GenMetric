@@ -3644,6 +3644,28 @@ def incident_20261211_vopros_na_mac_i_spisok():
 
 
 
+def incident_20261214_mat_sidorov_vopros():
+    """Роман 14.12.2026 (проверка сборки 5945b3c, пп. 5–6; Бэклог р. 3
+    п. 134): отец «Иван Петров Сидоров?», мать «Анна Ивановна» — мать
+    становилась «Анна Иванова Сидоров?» и так сохранялась. Правило п. 117
+    («фамилия мужа не из букв — у матери фамилии нет») стояло только в
+    `wifeWithHusbandSurname` (отец из подсказки); отца, набранного руками,
+    фамилию матери дописывали уход из поля (`appendFathersSurname`) и
+    сохранение (`save()`) в «Рождениях», а умершей жене — «Смерти». Теперь
+    все места зовут `husbandSurnameUsable` из `src/names.ts`."""
+    names = strip_comments(read("src/names.ts"))
+    check("правило одно — husbandSurnameUsable", "export function husbandSurnameUsable" in names)
+    birth = strip_comments(read("src/BirthForm.tsx"))
+    leave = birth[birth.index("async function appendFathersSurname"):][:600]
+    check("«Рождения»: уход из поля матери — через правило",
+          "husbandSurnameUsable(fathers)" in leave)
+    check("«Рождения»: сохранение — через правило",
+          "fathers && husbandSurnameUsable(fathers) && needsFathersSurname(mother.parsed)" in birth)
+    death = strip_comments(read("src/DeathForm.tsx"))
+    check("«Смерти»: фамилия мужа умершей — через правило", "if (!husbandSurnameUsable(husband) || !female" in death)
+    check("случаи — в test_names.mjs", "(п. 134)" in read("scripts/test_names.mjs"))
+
+
 def incident_20261214_pol_pod_oknom_sverki():
     """Роман (14.12.2026, Бэклог р. 3 п. 120): незнакомое имя ребёнка —
     под полем кнопки «мальчик / девочка», но нажать их нельзя: в тот же миг
@@ -3743,7 +3765,7 @@ def incident_20261214_mat_god_dela_i_otchestva():
     names = strip_comments(read("src/names.ts"))
     body = names[names.index("export function wifeWithHusbandSurname"):][:1500]
     check("фамилия мужа не из букв — мать без фамилии, не как есть (п. 117)",
-          "return same;\n  const surname" not in body and "test(hs) ? feminineSurname(hs)" in body)
+          "return same;\n  const surname" not in body and "husbandSurnameUsable(hs) ? feminineSurname(hs)" in body)
     cases = strip_comments(read("src-tauri/core/src/cases.rs"))
     check("записи раскладываются по делам своего года, тест есть (п. 119)",
           "pub fn split_years" in cases and "fn split_years_moves_to_own_year" in cases)
@@ -3793,6 +3815,7 @@ def incident_20261211_arhiv_i_familiya_materi():
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
 ИНЦИДЕНТЫ = [
+    incident_20261214_mat_sidorov_vopros,
     incident_20261214_pol_pod_oknom_sverki,
     incident_20261214_iul_v_okne_sverki,
     incident_20261214_otkryt_v_neaktivnom_okne,

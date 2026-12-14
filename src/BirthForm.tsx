@@ -20,7 +20,7 @@ import { AUTO_RANK_GODPARENT, useParishFlag } from "./flags";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { useEscCancel } from "./editesc";
-import { feminineSurname, masculineSurname, maskFragment, wifeWithHusbandSurname, nameLost, rankForRole, titleCase, dayMonth } from "./names";
+import { feminineSurname, husbandSurnameUsable, masculineSurname, maskFragment, wifeWithHusbandSurname, nameLost, rankForRole, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
 import { useNewYear } from "./newyear";
@@ -579,7 +579,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     if (editingId !== null) return;
     const text = latestMother.current.iof.trim();
     const fathers = latestFather.current.parsed?.surname?.trim();
-    if (!text || !fathers || surnameDoneFor.current === text) return;
+    if (!text || !husbandSurnameUsable(fathers) || surnameDoneFor.current === text) return;
     let p: Parsed;
     try {
       p = await invoke<Parsed>("parse_iof", { text, nameSurname: nameSurnameNow(latestMother.current) });
@@ -814,7 +814,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
         }
       }
       const fathers = father.parsed?.surname?.trim();
-      if (editingId === null && fathers && needsFathersSurname(mother.parsed)
+      if (editingId === null && fathers && husbandSurnameUsable(fathers) && needsFathersSurname(mother.parsed)
           && surnameDoneFor.current !== mother.iof.trim()) {
         const full = `${mother.iof.trim()} ${feminineSurname(fathers)}`;
         surnameDoneFor.current = mother.iof.trim();

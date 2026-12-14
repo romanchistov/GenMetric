@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { feminineSurname, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost } from "../src/names.ts";
+import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost } from "../src/names.ts";
 import { staleGuard } from "../src/staleguard.ts";
 
 let ok = 0, fail = 0;
@@ -191,6 +191,11 @@ same("жена «ИФ» — её фамилия заменена мужнино�
 same("жена «ИФ», муж без фамилии — одно имя", wf("Анна Тестова", "Иван Иванов", { wifeIF: true }), "Анна");
 same("фамилия мужа с «?» — без фамилии", wf("Анна Петрова", "Иван Иванов Пробов?"), "Анна Петрова");
 same("фамилия мужа с «?» — девичья не остаётся (п. 117)", wf("Анна Петрова Тестова", "Иван Иванов Пробов?"), "Анна Петрова");
+// Роман 14.12.2026 (п. 134): то же правило — при отце, набранном руками.
+same("«Сидоров?» — фамилию жене не дать (п. 134)", husbandSurnameUsable("Сидоров?"), false);
+same("«Сидоров» — дать", husbandSurnameUsable("Сидоров"), true);
+same("двойная через дефис — дать", husbandSurnameUsable("Иванов-Петров"), true);
+same("пусто — не дать", husbandSurnameUsable(""), false);
 same("четыре слова — как есть", wf("Анна Петрова Тестова Вторая", "Иван Иванов Пробов"), "Анна Петрова Тестова Вторая");
 same("жена «Ольга» одним словом — фамилия мужа", wf("Ольга", "Иван Иванов Пробов"), "Ольга Пробова [ИФ]");
 

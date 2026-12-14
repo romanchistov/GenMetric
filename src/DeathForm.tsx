@@ -23,7 +23,7 @@ import NextYear from "./NextYear";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { useEscCancel } from "./editesc";
-import { feminineSurname, masculineSurname, maskFragment, nameLost, titleCase, dayMonth } from "./names";
+import { feminineSurname, husbandSurnameUsable, masculineSurname, maskFragment, nameLost, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
 import { useNewYear } from "./newyear";
@@ -450,7 +450,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
     if (editingId !== null || !isSpouse(r.kinship) || wifeSurnameDone.current === d.iof.trim()) return null;
     const husband = rp?.surname?.trim();
     const female = ((dp?.gender as Sex | null | undefined) ?? sexManual) === "Ж";
-    if (!husband || !female || !dp || !dp.known_name || dp.name_missing || dp.surname || dp.patr_unknown) return null;
+    if (!husbandSurnameUsable(husband) || !female || !dp || !dp.known_name || dp.name_missing || dp.surname || dp.patr_unknown) return null;
     return feminineSurname(husband);
   };
   /** Идущее дописывание: Ctrl+Enter из ИОФ мужа и уводит фокус, и

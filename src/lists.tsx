@@ -220,6 +220,8 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
   /** Место последней строки подставлено — один раз, при открытии формы:
    *  очищенное руками НП не возвращается (проверяющий 09.12.2026). */
   const placed = useRef(false);
+  /** Значения «повторять», с которыми началась новая строка. */
+  const started = useRef<Record<string, string>>({});
 
   function load() {
     // Колонки и строки — вместе: значения «повторять» последней строки
@@ -236,6 +238,7 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
           if (!last) return;
           setPlace(last.place ?? ""); setPage(last.page ?? "");
           const keep = Object.fromEntries(c.columns.filter((x) => x.repeat && last.vals[x.id]).map((x) => [x.id, last.vals[x.id]]));
+          started.current = keep;
           setVals((v) => ({ ...keep, ...v }));
         }
       })
@@ -260,7 +263,13 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
   }, [arch, editing, rows]);
 
   // Повторённое из прошлой строки — не набор: с ним можно открыть строку.
-  const typed = cols.some((c) => !c.repeat && (vals[c.id] ?? "").trim()) || note.trim() !== "";
+  // Значение «повторять», набранное руками (не то, что перенесено), — тоже
+  // набор: иначе «Открыть» другое дело шло без жёлтой полосы (Нинель
+  // 14.12.2026, Бэклог р. 3 п. 124).
+  const typed = cols.some((c) => {
+    const v = (vals[c.id] ?? "").trim();
+    return v !== "" && (!c.repeat || v !== (started.current[c.id] ?? "").trim());
+  }) || note.trim() !== "";
   /** Значения «повторять» до открытия строки на правку — вернуть после неё. */
   const carried = useRef<Record<string, string>>({});
   const keepOf = (v: Record<string, string>) =>
@@ -274,11 +283,14 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
   /** Новая строка: значения «повторять» остаются (`keep`), прочее — пусто. */
   function clear(keep: boolean) {
     if (editing !== null) {
+      started.current = carried.current;
       setVals(carried.current);
       setEditing(null);
       scan.back();
     } else {
-      setVals((v) => (keep ? keepOf(v) : {}));
+      const next = keep ? keepOf(vals) : {};
+      started.current = next;
+      setVals(next);
     }
     setNote("");
   }

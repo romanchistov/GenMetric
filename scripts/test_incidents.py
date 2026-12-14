@@ -3644,6 +3644,34 @@ def incident_20261211_vopros_na_mac_i_spisok():
 
 
 
+def incident_20261214_spiski_posle_sborki():
+    """Роман, Олег, Нинель 14.12.2026 — замечания к спискам после сборки
+    11.12 (Бэклог р. 3 пп. 121–124, 133; стенды s145, s149, s150).
+    - пп. 121–122: после «Создать» нового дела-списка и после перезапуска на
+      списке «Дела» показывали скан метрической книги: вне форм скан брал
+      дело последней формы МК. Теперь при открытом списке — дело «Списка»
+      (`docKind === "list" ? 4` в `App.tsx`).
+    - п. 123: при открытии списка поля «повторять» были пусты: колонки и
+      строки читались порознь, колонок ещё не было.
+    - п. 124: значение колонки «повторять», набранное руками, не считалось
+      набором — «Открыть» другое дело шло без жёлтой полосы.
+    - п. 133: номер строки — от последней набранной, «Блока» нет."""
+    app = strip_comments(read("src/App.tsx"))
+    check("вне форм при открытом списке скан — дело «Списка» (пп. 121–122)",
+          re.search(r'screen === "list" \? 4\s*:\s*docKind === "list" \? 4', app) is not None)
+    lists = strip_comments(read("src/lists.tsx"))
+    check("колонки и строки списка читаются вместе (п. 123)",
+          'Promise.all([invoke<{ columns: Column[] }>("list_case"' in lists and "started.current = keep;" in lists)
+    check("«повторять», набранное руками, — набор (п. 124)",
+          "(!c.repeat || v !== (started.current[c.id] ?? \"\").trim())" in lists)
+    check("поля «Блок» в форме нет, номер — только по делу (п. 133)",
+          "data-list-block" not in lists and 'invoke<number>("list_next_no", { arch })' in lists)
+    stmts = read("db/statements.sql")
+    blk = stmts[stmts.index("-- @list_next_no"):][:600]
+    check("номер — последней набранной строки + 1 (п. 133)", "ORDER BY id DESC LIMIT 1" in blk and ":block" not in blk)
+    check("правка строки не стирает прежний блок (п. 133)", "block = coalesce(:block, block)" in stmts)
+
+
 def incident_20261214_mat_sidorov_vopros():
     """Роман 14.12.2026 (проверка сборки 5945b3c, пп. 5–6; Бэклог р. 3
     п. 134): отец «Иван Петров Сидоров?», мать «Анна Ивановна» — мать
@@ -3815,6 +3843,7 @@ def incident_20261211_arhiv_i_familiya_materi():
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
 ИНЦИДЕНТЫ = [
+    incident_20261214_spiski_posle_sborki,
     incident_20261214_mat_sidorov_vopros,
     incident_20261214_pol_pod_oknom_sverki,
     incident_20261214_iul_v_okne_sverki,

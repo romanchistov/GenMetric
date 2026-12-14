@@ -251,9 +251,15 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("case");
   // Вкладка для скана (задача 3): у «Рождений», «Браков» и «Смертей» —
   // свой лист; на «Деле», «ⓘ» и «Поиске» скан остаётся на прежней вкладке.
+  // Вне форм — вкладка открытого вида документа: у списка — «Список», у
+  // метрической книги — последняя из трёх. Иначе после «Создать» нового
+  // дела-списка и после перезапуска на списке «Дела» показывали скан
+  // метрической книги (Роман и Олег 14.12.2026, Бэклог р. 3 пп. 121–122).
   const lastFormSection = useRef<number | null>(null);
+  const lastMk = useRef<1 | 2 | 3 | null>(null);
   const formSection = screen === "births" ? 1 : screen === "marriages" ? 2 : screen === "deaths" ? 3 : screen === "list" ? 4
-    : lastFormSection.current;
+    : docKind === "list" ? 4 : lastMk.current;
+  if (formSection !== null && formSection <= 3) lastMk.current = formSection as 1 | 2 | 3;
   lastFormSection.current = formSection;
   // У вкладки «Дела» — свой лист (раздел 0) в папке дела, где работали
   // последним: листание там не трогает лист формы, а без своего места
@@ -545,7 +551,7 @@ export default function App() {
                           и поручителем. {FIND_KEY} из блока персоны при наборе ищет сразу её.
                         </p>
                       </div>
-                      <ScanCaseBlock caseTitle={archs?.find((r) => r.case.id === tabArch[(lastFormSection.current ?? 1) as 1 | 2 | 3])?.shown ?? null} />
+                      <ScanCaseBlock caseTitle={archs?.find((r) => r.case.id === tabArch[(formSection ?? 1) as 1 | 2 | 3 | 4])?.shown ?? null} />
                       <OneColumn on={oneColumn} onToggle={toggleOneColumn} />
                     </>} />
       </div>

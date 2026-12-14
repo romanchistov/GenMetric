@@ -27,6 +27,7 @@ import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
 import { useNewYear } from "./newyear";
 import { FoldLine, FoldLink, foldSummary, useFold } from "./Fold";
+import { staleGuard } from "./staleguard";
 
 /**
  * Форма ввода записи о смерти (27.09.2026) — по образцу рождений и браков.
@@ -390,6 +391,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // руками, не трогаем; запись на правке — тоже.
   const latestDead = useRef(dead);
   latestDead.current = dead;
+  const deadGone = useRef(staleGuard()).current;
   const rankManual = useRef(false);
   const BABY = { "М": "сын младенец", "Ж": "дочь младенец" } as const;
   const BABY_MAX_YEARS = 8;
@@ -916,6 +918,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       setBurialNextYear(e.rite_year !== null && e.event_year !== null && e.event_year < e.rite_year);
       // Год формы — год книги, то есть год погребения.
       if ((e.rite_year ?? e.event_year) !== null) setYear(e.rite_year ?? e.event_year);
+      deadGone.disarm();
       setDead({ ...person(dm, NEW_DECEASED), cause: dm?.death_cause ?? "", age: dm?.age_text ?? "" });
       setRankCleared(false);
       setNameless(!!dm && !iof(dm));
@@ -964,6 +967,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
 
   /** Следующая запись: страница, год, счёт, месяцы и причт остаются. */
   function next() {
+    deadGone.arm(latestDead.current.iof);
     pickSeq.current++;
     autoRel.current = null;
     autoPlace.current = null;
@@ -1165,6 +1169,9 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       <div className="cols">
         <PersonBlock title="Умерший" person={dead}
                      onChange={(p) => {
+                       // Умерший, ушедший с сохранённой записью, не возвращается
+                       // запоздавшей правкой блока (п. 45, `staleguard.ts`).
+                       if (deadGone.drop(p.iof)) return;
                        // Звание тронуто руками — правило младенца больше не вмешивается.
                        const prev = latestDead.current;
                        if (p.rank !== prev.rank) { rankManual.current = true; setRankCleared(false); }

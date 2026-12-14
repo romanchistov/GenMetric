@@ -19,6 +19,7 @@
     python3 scripts/test_incidents.py
 """
 
+import csv
 import re
 import sys
 from pathlib import Path
@@ -3627,6 +3628,44 @@ def incident_20261211_vopros_na_mac_i_spisok():
 
 
 
+def incident_20261214_mat_ostayotsya_i_otchestva():
+    """Денис (Бэклог р. 3 п. 45; видео 14.12.2026, версия 1.0.9): после
+    «Сохранить и следующая» мать оставалась в новой записи — уже с фамилией
+    мужа, которую ей дописало само сохранение. Ответ разбора полного имени в
+    блоке матери приходил после очистки формы, но до её перерисовки, и блок
+    отдавал форме сохранённую мать целиком. Не заметив, следующую запись
+    сохраняли с чужой матерью. Защита — `src/staleguard.ts` в «Рождениях»
+    (мать) и «Смертях» (умерший): очистка запоминает ИОФ, правка блока с ним
+    отбрасывается; выбор отца и открытие записи снимают защиту. Стенд s135,
+    случаи в `test_names.mjs`.
+
+    Мария 12.12.2026 (п. 111): к «Сергиева» подсказка давала «Сергиев» с
+    пометкой «ж» — опечатка словаря (женское отчество = мужскому); так же у
+    «Мартемьяна». Исправлено в `name_dict.csv` и в извлечении из Excel;
+    `verify_seed.py` проверяет. Роман 14.12.2026 (п. 117): фамилия мужа с
+    «?» — мать без фамилии, а не с девичьей.
+    """
+    guard = strip_comments(read("src/staleguard.ts"))
+    check("защита от запоздавшей правки блока есть (п. 45)", "export function staleGuard" in guard and "arm(" in guard and "drop(" in guard)
+    birth = strip_comments(read("src/BirthForm.tsx"))
+    check("«Рождения»: правка блока матери проходит через защиту",
+          re.search(r"function setMotherFromBlock\(next: Person\) \{\s*if \(motherGone\.drop\(next\.iof\)\) return;", birth) is not None)
+    check("«Рождения»: очистка формы ставит защиту, выбор отца и открытие записи снимают",
+          re.search(r"function next\(\) \{\s*motherGone\.arm\(", birth) is not None
+          and birth.count("motherGone.disarm()") >= 2)
+    death = strip_comments(read("src/DeathForm.tsx"))
+    check("«Смерти»: правка блока умершего проходит через защиту",
+          "if (deadGone.drop(p.iof)) return;" in death and re.search(r"function next\(\) \{\s*deadGone\.arm\(", death) is not None)
+    tn = read("scripts/test_names.mjs")
+    check("случаи защиты — в test_names.mjs", "(п. 45)" in tn and "(п. 117)" in tn)
+    rows = list(csv.DictReader(read("db/seed/name_dict.csv").splitlines()))
+    bad = [r["name"] for r in rows if (r["patr_old_f"] and r["patr_old_f"] == r["patr_old_m"]) or (r["patr_f"] and r["patr_f"] == r["patr_m"])]
+    check("в словаре нет женского отчества, равного мужскому (п. 111)", not bad, ", ".join(bad))
+    names = strip_comments(read("src/names.ts"))
+    body = names[names.index("export function wifeWithHusbandSurname"):][:1500]
+    check("фамилия мужа не из букв — мать без фамилии, не как есть (п. 117)",
+          "return same;\n  const surname" not in body and "test(hs) ? feminineSurname(hs)" in body)
+
 def incident_20261211_arhiv_i_familiya_materi():
     """Роман 11.12.2026 (Бэклог р. 3 пп. 101–103). 1) Подсказка «Архив» в
     окне дела искала только с начала названия («по первым буквам»). 2) Отец
@@ -3660,6 +3699,7 @@ def incident_20261211_arhiv_i_familiya_materi():
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
 ИНЦИДЕНТЫ = [
+    incident_20261214_mat_ostayotsya_i_otchestva,
     incident_20261211_arhiv_i_familiya_materi,
     incident_20261211_vopros_na_mac_i_spisok,
     incident_20261210_skany_mac12_i_pdf_mupdf,

@@ -56,7 +56,9 @@ export function feminineSurname(surname: string): string {
  * матери («Ольга Степанова Цыплова» при «Флоре Семенове» — «Ольга
  * Степанова»). Отметка «ИФ» — второе слово фамилия: у мужа — его фамилия, у
  * жены — заменяется (и снимается, если фамилии у мужа нет). Больше трёх слов
- * и фамилия мужа не из букв («Иванов?») — как есть.
+ * — как есть. Фамилия мужа не из букв («Горлов?») — у матери фамилии нет
+ * (Роман 14.12.2026, Бэклог р. 3 п. 117: «мать в таком случае должна быть
+ * записана без фамилии»).
  */
 export function wifeWithHusbandSurname(
   wife: string, husband: string, flags: { wifeIF?: boolean; husbandIF?: boolean } = {},
@@ -66,8 +68,7 @@ export function wifeWithHusbandSurname(
   const same = { iof: wife, nameSurname: !!flags.wifeIF };
   if (w.length === 0 || w.length > 3) return same;
   const hs = h.length >= 3 ? h[h.length - 1] : h.length === 2 && flags.husbandIF ? h[1] : "";
-  if (hs && !/^[А-ЯЁа-яёІіѢѣѲѳ-]+$/.test(hs)) return same;
-  const surname = hs ? feminineSurname(hs) : "";
+  const surname = hs && /^[А-ЯЁа-яёІіѢѣѲѳ-]+$/.test(hs) ? feminineSurname(hs) : "";
   // Имя и отчество жены — без её фамилии.
   const given = wifeIF ? w.slice(0, 1) : w.slice(0, 2);
   const iof = [...given, surname].filter(Boolean).join(" ");

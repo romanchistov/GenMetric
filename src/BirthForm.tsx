@@ -28,6 +28,7 @@ import Suggest from "./Suggest";
 import { EntryOrderToggle, shownOrder, useEntryOrder } from "./entryorder";
 import { kinExtra, kinFilled, kinOf, kinOfBirth, kinSex, NEW_KIN, type Kin } from "./kin";
 import { useFullIof } from "./FullIof";
+import { staleGuard } from "./staleguard";
 
 /**
  * Форма ввода записи о рождении.
@@ -497,6 +498,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
       rank: rank ?? f.rank,
     }));
     if (hint.place) copiedPlace.current = hint.place;
+    motherGone.disarm();
     setMother((m) => ({
       ...m,
       place: hint.place ?? m.place,
@@ -603,7 +605,11 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // с прежним текстом тоже не снимает (проверяющий 27.10.2026: имя, выбранное
   // из подсказки, получало фамилию отца в отчество).
   const surnamePin = useRef<{ from: string; to: string; nameSurname: boolean } | null>(null);
+  // Мать, ушедшая с сохранённой записью, не возвращается запоздавшей правкой
+  // блока (п. 45, `staleguard.ts`).
+  const motherGone = useRef(staleGuard()).current;
   function setMotherFromBlock(next: Person) {
+    if (motherGone.drop(next.iof)) return;
     const pin = surnamePin.current;
     setMother(pin && next.iof.trim() === pin.from
       ? { ...next, iof: pin.to, parsed: null, nameSurname: pin.nameSurname || next.nameSurname } : next);
@@ -1131,6 +1137,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
       setRiteNextYear(e.rite_year !== null && e.event_year !== null && e.event_year < e.rite_year);
       setEntryNote(e.note ?? "");
       setFatherState(person(by("father"), { ...NEW_FATHER }));
+      motherGone.disarm();
       setMother(person(by("mother"), { ...NEW_MOTHER }));
       copiedPlace.current = null;
       childDocFor.current = {};
@@ -1204,6 +1211,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
    * Страница, месяц и причт остаются: они меняются реже, чем раз в запись.
    */
   function next() {
+    motherGone.arm(latestMother.current.iof);
     godPicked.current = [false, false, false, false];
     setRiteNextYear(false);
     copiedPlace.current = null;

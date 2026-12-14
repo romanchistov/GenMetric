@@ -62,6 +62,23 @@ NAME_COLUMNS = [
 PLACE_NAME_COLUMN = 10
 PLACE_NAME_FALLBACK = 1
 
+
+def fix_female_patronymic(row: list) -> list:
+    """Опечатки словаря А.К.: женское отчество, записанное как мужское
+    («Сергий»: «Сергиев» / «Сергиев», «Мартемьян»: «Мартинианович» /
+    «Мартинианович»). Программа показывала его в подсказке как женское —
+    Мария, 12.12.2026, Бэклог р. 3 п. 111. Женская форма — из мужской:
+    «‑ов/‑ев/‑ин» + «а», «‑ич» → «‑на»."""
+    i = {n: k for k, (n, _) in enumerate(NAME_COLUMNS)}
+    for m, f in (("patr_old_m", "patr_old_f"), ("patr_m", "patr_f")):
+        male = row[i[m]]
+        if male and row[i[f]] == male:
+            if male.endswith("ич"):
+                row[i[f]] = male[:-2] + "на"
+            elif male.endswith(("ов", "ев", "ин")):
+                row[i[f]] = male + "а"
+    return row
+
 PLACE_COLUMNS = [
     ("name", PLACE_NAME_COLUMN), ("np_type", 2), ("guberniya", 3), ("uyezd", 4),
     ("volost", 5), ("short_location", 6), ("full_location", 7), ("familio_url", 8),
@@ -125,7 +142,7 @@ def main() -> int:
         row = [clean(ws.cell(r, col).value) for _, col in NAME_COLUMNS]
         if row[0] not in ("М", "Ж"):
             row[0] = ""
-        rows.append(row)
+        rows.append(fix_female_patronymic(row))
     total["name_dict.csv"] = write_csv(SEED_DIR / "name_dict.csv",
                                        [n for n, _ in NAME_COLUMNS], rows)
 

@@ -260,7 +260,8 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
       .then((n) => { if (alive) setNo(String(n)); })
       .catch((e) => report("Не удалось посчитать номер строки", e));
     return () => { alive = false; };
-  }, [arch, editing, rows]);
+    // rows.length, а не rows: перечитывание колонок номер, набранный руками, не сбрасывает.
+  }, [arch, editing, rows.length]);
 
   // Повторённое из прошлой строки — не набор: с ним можно открыть строку.
   // Значение «повторять», набранное руками (не то, что перенесено), — тоже

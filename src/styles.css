@@ -1423,8 +1423,7 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 .archbtns { display: inline-flex; gap: 0.8em; }
 /* Ссылки — справа от названия и у дела-списка (у него их четыре): переносится
    название, а не ссылки под него (Роман 14.12.2026, п. 132). */
-.archhead { flex-wrap: nowrap; }
-.archhead > b { flex: 1 1 auto; min-width: 0; }
+.archhead > b { flex: 1 1 8em; min-width: 0; }
 .archbtns { flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .archgroup { margin: 0.6em 0 0.2em; font-size: 0.95rem; display: inline; }
 .archdone > summary { cursor: pointer; margin: 0.2em 0 0.4em; }

@@ -3658,7 +3658,8 @@ def incident_20261214_spiski_posle_sborki():
     - п. 133: номер строки — от последней набранной, «Блока» нет."""
     app = strip_comments(read("src/App.tsx"))
     check("вне форм при открытом списке скан — дело «Списка» (пп. 121–122)",
-          re.search(r'screen === "list" \? 4\s*:\s*docKind === "list" \? 4', app) is not None)
+          re.search(r'screen === "list" \? 4\s*:\s*docKind === "list" \? 4', app) is not None
+          and "<ScanCaseBlock caseTitle={archs?.find((r) => r.case.id === tabArch[(formSection ?? 1)" in app)
     lists = strip_comments(read("src/lists.tsx"))
     check("колонки и строки списка читаются вместе (п. 123)",
           'Promise.all([invoke<{ columns: Column[] }>("list_case"' in lists and "started.current = keep;" in lists)

@@ -151,8 +151,8 @@ export default function App() {
   /** Куда встаёт дело вида `list`: раздел формы. */
   function targetSection(list: boolean): 1 | 2 | 3 | 4 {
     if (list) return 4;
-    const last = lastFormSection.current;
-    return (last && last <= 3 ? last : 1) as 1 | 2 | 3;
+    // Последняя из трёх форм МК, и когда до этого был открыт список (проверяющий 14.12.2026).
+    return lastMk.current ?? 1;
   }
   /** Формы с несохранённым, которые смена дела раздела `s` (и вида) пересоздала
    *  бы или спрятала вместе с вкладкой (ревьюер 11.12.2026: «Открыть» молча

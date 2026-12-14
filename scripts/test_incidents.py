@@ -1671,7 +1671,8 @@ def incident_20261016_oshibki_i_dovodka():
     # С 01.12.2026 (схема 15) год формы — из дела вкладки (последний год с
     # записями раздела), «Дела» года форм не трогают вовсе.
     check("«Сохранить» на «Деле» год окна не меняет (папка сканов — своего года)",
-          "onWorkYear" not in case and "year: startYear(row, section)" in read("src/App.tsx"))
+          # С 14.12.2026 (п. 118) год может прийти из списка «Дело:» — выбор человека.
+          "onWorkYear" not in case and "?? startYear(row, section)" in read("src/App.tsx"))
     check("обрывок со звёздочками не открывает сверку имени и по Enter при открытом списке",
           "if (maskFragment(text)) return;" in read("src/IofField.tsx"))
     check("у нового пункта курсор — в «Тип», окно отдаёт data-autofocus первым",
@@ -3519,7 +3520,9 @@ def incident_20261204_obshchaya_papka_del():
           and "genmetric_core::cases::dir_above(conn, a, &dir, before.as_deref())" in main)
     check("над формой — название дела с разделами",
           "export function withSections(" in ui
-          and "{withSections(r)}</option>" in ui and "<b data-case-title>{row ? withSections(row)" in ui)
+          # С 14.12.2026 (п. 118) строки — caseOptions: дело — withSections, год — yearLabel с разделами года.
+          and "label: withSections(r)" in ui and "<b data-case-title>{row ? withSections(row)" in ui
+          and "export function yearLabel(" in ui)
 
 
 def incident_20261207_otvety_na_1_0_8():
@@ -3548,7 +3551,8 @@ def incident_20261207_otvety_na_1_0_8():
           'closest("[data-scan-no], [data-scan-sub]")) e.preventDefault()' in scan
           and 'matches("[data-scan-no], [data-scan-sub]")' in focus and "function leaveSub()" in scan)
     check("дела над формой — по годам на всех вкладках",
-          "const ordered = rows;" in cases and "rows.filter(own)" not in cases)
+          # С 14.12.2026 (п. 118) строки строит caseOptions — по порядку rows, без отбора по разделу.
+          "for (const r of rows) {" in cases and "rows.filter(own)" not in cases)
     check("правка пола меняет номер — в эффекте и при Ctrl+Enter, обе формы",
           "export function countOnSexChange(" in count
           and all(f.count("countOnSexChange(saved, editingId") == 2 for f in (birth, death))

@@ -186,7 +186,9 @@ def main() -> int:
     check("main.rs: normalize_name отбрасывает конечный «ъ»",
           "strip_suffix('ъ')" in rust)
     check("main.rs: «Это не отчество» (соответствие без цели) больше не спрашивает",
-          "Some((None, _)) => not_patr = true" in rust and "!not_patr && looks_like_patronymic(first_rest)" in rust)
+          # «&& !book» — отчество «как в книге» (п. 116, 14.12.2026) тоже не спрашивается.
+          "Some((None, _)) => not_patr = true" in rust
+          and re.search(r"!not_patr (&& !book )?&& looks_like_patronymic\(first_rest\)", rust) is not None)
     check("main.rs: отчество без фамилии тоже сверяется («Иван Пискарев»)",
           "rest.len() >= 2 && looks_like_patronymic" not in rust)
     check("main.rs: normalize_name знает «ѳ»", ".replace('ѳ', \"ф\")" in rust)

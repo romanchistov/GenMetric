@@ -702,14 +702,12 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             None => {}
         }
         if book {
-            // Отчество «как в книге» (п. 116): имени отца по нему не знаем;
-            // пол — по окончанию, как в подсказке отчеств («‑а» — женское).
+            // Отчество «как в книге» (п. 116): имени отца по нему не знаем,
+            // пола оно не даёт — пол не угадывается (Роман 14.12.2026, п. 120:
+            // «Ивановны» по окончанию выходила мужской); его даёт имя или роль.
             let bare = first_rest.trim_end_matches('ъ');
             out.patronymic = Some(first_rest.to_string());
             out.patronymic_modern = Some(bare.to_string());
-            if out.gender.is_none() {
-                out.gender = Some(if bare.ends_with('а') { "Ж" } else { "М" }.to_string());
-            }
             rest = &rest[1..];
         }
         let patr: Option<(String, String, String)> = if book { None } else { conn
@@ -2817,10 +2815,14 @@ mod tests {
         assert_eq!((p.patronymic.as_deref(), p.patronymic_modern.as_deref(), p.surname.as_deref(), p.patr_unknown.as_deref(),
                     p.patr_alias.as_deref(), p.father_name.as_deref()),
                    (Some("Фетисонов"), Some("Фетисонов"), Some("Кулаев"), None, None, None));
-        // Женское отчество — пол по окончанию; «ъ» на конце не мешает.
+        // Пол отчество «как в книге» не даёт — не угадывается (п. 120,
+        // Роман 14.12.2026); «ъ» на конце не мешает; пол — от имени.
         save("patr", "Фетисонова", Some("Фетисонова"), None);
         let w = parse_iof_in(&conn, "*** Фетисонова").unwrap();
-        assert_eq!((w.patronymic.as_deref(), w.gender.as_deref(), w.surname.as_deref()), (Some("Фетисонова"), Some("Ж"), None));
+        assert_eq!((w.patronymic.as_deref(), w.gender.as_deref(), w.surname.as_deref()), (Some("Фетисонова"), None, None));
+        save("patr", "Ивановны", Some("Ивановны"), None);
+        let g = parse_iof_in(&conn, "*** Ивановны").unwrap();
+        assert_eq!((g.patronymic.as_deref(), g.gender.as_deref()), (Some("Ивановны"), None), "«Ивановны» — не мужской");
         save("patr", "Фетисоновъ", Some("Фетисоновъ"), None);
         let m = parse_iof_in(&conn, "Петр Фетисоновъ").unwrap();
         assert_eq!((m.patronymic_modern.as_deref(), m.gender.as_deref()), (Some("Фетисонов"), Some("М")));

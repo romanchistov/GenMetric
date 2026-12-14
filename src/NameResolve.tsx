@@ -32,7 +32,11 @@ type Props = {
   onNotPatr?: () => void;
   /** «Оставить как в книге» (Бэклог р. 3 п. 116, Роман 14.12.2026): слово
    *  остаётся как написано, ни с чем не связано; окно больше не спросит. */
-  onKeep?: () => void;
+  onKeep?: (sex: "М" | "Ж" | null) => void;
+  /** Пол не задан ролью (ребёнок, умерший, восприемник; Роман 14.12.2026,
+   *  п. 120): «Оставить как в книге» сначала спрашивает пол — программа его
+   *  не угадывает. */
+  askSex?: boolean;
   /** Подпись кнопки отмены: из «Запомненных написаний» набора нет. */
   cancelLabel?: string;
 };
@@ -41,7 +45,8 @@ type Props = {
  *  2026-12-03-dokumentalnye-imena): оно первым среди похожих. */
 type Row = { value: string; gender: string | null; note?: string };
 
-export default function NameResolve({ word, kind, gender, onPick, onCancel, onNotPatr, onKeep, cancelLabel }: Props) {
+export default function NameResolve({ word, kind, gender, onPick, onCancel, onNotPatr, onKeep, askSex, cancelLabel }: Props) {
+  const [sexAsked, setSexAsked] = useState(false);
   const [query, setQuery] = useState("");
   const [similar, setSimilar] = useState<Row[]>([]);
   const [found, setFound] = useState<Row[]>([]);
@@ -130,12 +135,23 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
           </li>
         ))}
       </ul>
+      {sexAsked && onKeep && (
+        <div className="field sexline" data-keep-sex>
+          <label>Пол</label>
+          <div className="fieldbody sexpick ask">
+            <button type="button" autoFocus data-keep-sex-m onClick={() => onKeep("М")}>мужской</button>
+            <button type="button" data-keep-sex-f onClick={() => onKeep("Ж")}>женский</button>
+            <span className="fieldhint">«{word}» останется как в книге — выберите пол</span>
+          </div>
+        </div>
+      )}
       <div className="modalbar">
         <button type="button" className="primary" disabled={!list.length} onClick={pick}>
           Запомнить
         </button>
-        {onKeep && (
-          <button type="button" className="toggle" data-keep-as-is onClick={onKeep}>
+        {onKeep && !sexAsked && (
+          <button type="button" className="toggle" data-keep-as-is
+                  onClick={() => (askSex && kind === "name" ? setSexAsked(true) : onKeep(null))}>
             Оставить как в книге
           </button>
         )}

@@ -1092,7 +1092,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       </div>
       <Suggest label="Причина" kind="death_cause" value={dead.cause} browse
                onChange={(cause) => setDead((s) => ({ ...s, cause }))} />
-      {(nameless || (dead.iof.trim() && dead.parsed && !parsedSex)) && (
+      {/* Запасной выбор пола (п. 120): пока имя не сверено, пол спросит окно. */}
+      {(nameless || (dead.iof.trim() && dead.parsed && (dead.parsed.known_name || dead.parsed.name_missing) && !parsedSex)) && (
         <div className="field sexline">
           <label>Пол</label>
           <div className={"fieldbody sexpick" + (askSex ? " ask" : "")}>

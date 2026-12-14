@@ -3644,6 +3644,28 @@ def incident_20261211_vopros_na_mac_i_spisok():
 
 
 
+def incident_20261214_pol_pod_oknom_sverki():
+    """Роман (14.12.2026, Бэклог р. 3 п. 120): незнакомое имя ребёнка —
+    под полем кнопки «мальчик / девочка», но нажать их нельзя: в тот же миг
+    открывается окно сверки и закрывает их. Теперь пол спрашивает само окно
+    («Оставить как в книге», если роль пол не задаёт), кнопки в форме —
+    только когда имя уже сверено; отчество «как в книге» пол не угадывает.
+    Стенд s140, тест крейта `kept_as_in_book`.
+    """
+    birth = read("src/BirthForm.tsx")
+    death = read("src/DeathForm.tsx")
+    check("кнопки пола ребёнка — только у сверенного имени",
+          "!childParsed.gender && (childParsed.known_name || childParsed.name_missing) && (" in birth)
+    check("кнопки пола умершего — только у сверенного имени",
+          "dead.parsed && (dead.parsed.known_name || dead.parsed.name_missing) && !parsedSex" in death)
+    resolve = read("src/NameResolve.tsx")
+    iof = read("src/IofField.tsx")
+    check("окно сверки спрашивает пол при «Оставить как в книге»",
+          "askSex && kind === \"name\" ? setSexAsked(true)" in resolve and "askSex={!roleSex}" in iof)
+    rec = read("src-tauri/core/src/records.rs")
+    check("отчество «как в книге» пол не угадывает", "bare.ends_with('а') { \"Ж\" }" not in rec)
+
+
 def incident_20261214_iul_v_okne_sverki():
     """Мария (предложения пользователей 14.12.2026, Бэклог р. 3 п. 116): в
     окне сверки по «Иул» находилась только «Иулитта» — поиск окна шёл по
@@ -3770,6 +3792,7 @@ def incident_20261211_arhiv_i_familiya_materi():
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
 ИНЦИДЕНТЫ = [
+    incident_20261214_pol_pod_oknom_sverki,
     incident_20261214_iul_v_okne_sverki,
     incident_20261214_otkryt_v_neaktivnom_okne,
     incident_20261214_mat_god_dela_i_otchestva,

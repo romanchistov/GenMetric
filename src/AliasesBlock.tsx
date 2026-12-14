@@ -49,11 +49,12 @@ export default function AliasesBlock() {
 
   useEffect(() => { void load(); }, []);
 
-  async function change(a: Alias, target: string | null) {
+  async function change(a: Alias, target: string | null, sex?: "М" | "Ж" | null) {
     setEditing(null);
     try {
       // Пол «нового имени» — прежний (п. 34б): «Изменить» его не теряет.
-      await invoke("alias_save", { kind: a.kind, form: a.form, target, gender: a.gender ?? null });
+      // «Как в книге» без пола — пол из окна (п. 120).
+      await invoke("alias_save", { kind: a.kind, form: a.form, target, gender: a.gender ?? sex ?? null });
       setNote(target && asIs(a.form, target) ? `«${a.form}» остаётся как в книге. Набранные записи не изменились.`
         : target ? `«${a.form}» теперь становится «${target}». Набранные записи не изменились.`
         : `«${a.form}» запомнено как не отчество. Набранные записи не изменились.`);
@@ -145,7 +146,8 @@ export default function AliasesBlock() {
           onPick={(v) => void change(editing, v)}
           onCancel={() => setEditing(null)}
           onNotPatr={() => void change(editing, null)}
-          onKeep={() => void change(editing, editing.form)}
+          onKeep={(sex) => void change(editing, editing.form, sex)}
+          askSex={editing.kind === "name" && editing.gender !== "М" && editing.gender !== "Ж"}
           cancelLabel="Не менять"
         />
       )}

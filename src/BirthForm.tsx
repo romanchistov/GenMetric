@@ -1362,7 +1362,10 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
             </div>
           </div>
         )}
-        {child.trim() && childParsed && !childParsed.gender && (
+        {/* Запасной выбор пола (п. 120, Роман 14.12.2026): пока имя не сверено,
+            пол спросит окно сверки — кнопки здесь закрыло бы оно. Остаются для
+            сверенного имени без пола (прежнее решение) и «имени нет». */}
+        {child.trim() && childParsed && !childParsed.gender && (childParsed.known_name || childParsed.name_missing) && (
           <div className="field">
             <label>Пол</label>
             <div className={"fieldbody sexpick" + (askSex ? " ask" : "")}>

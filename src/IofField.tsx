@@ -481,6 +481,8 @@ export default function IofField({
   // И не при сохранении: Ctrl+Enter упёрся бы в окно посреди потока. Уход
   // из поля — Enter, Tab, стрелка, клик мимо — момент, когда слово готово.
   const [resolve, setResolve] = useState<{ word: string; kind: "name" | "patr" } | null>(null);
+  /** Пол, заданный ролью (не угаданный по имени в этом же поле). */
+  const roleSex = !genderGuessed ? gender ?? null : null;
   const valueRef = useRef(value);
   valueRef.current = value;
   // После «Исправить набор» (Esc) окно не открывается снова, пока текст
@@ -612,9 +614,11 @@ export default function IofField({
   /** «Оставить как в книге» (п. 116): соответствие написания самому себе —
    *  поле не меняется, пометки нет; дальше — как после выбора (отчество
    *  сверится следующим окном). Пол имени — заданный ролью, не угаданный. */
-  async function resolveKeep() {
+  async function resolveKeep(asked: "М" | "Ж" | null) {
     if (!resolve) return;
-    const sex = resolve.kind === "name" && !genderGuessed ? gender ?? null : null;
+    // Пол имени: задан ролью — её, иначе — выбранный в окне (п. 120).
+    // Отчество пола не несёт.
+    const sex = resolve.kind !== "name" ? null : roleSex ?? asked;
     try {
       await invoke("alias_save", { kind: resolve.kind, form: resolve.word, target: resolve.word, gender: sex });
     } catch (e) {
@@ -880,7 +884,8 @@ export default function IofField({
             onPick={(v) => void resolvePick(v)}
             onCancel={resolveCancel}
             onNotPatr={() => void resolveNotPatr()}
-            onKeep={() => void resolveKeep()}
+            onKeep={(sex) => void resolveKeep(sex)}
+            askSex={!roleSex}
           />
         )}
         {/* Что программа поняла: современное написание и пол. Строка появляется

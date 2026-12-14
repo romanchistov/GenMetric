@@ -1300,7 +1300,9 @@ SELECT e.id, e.page, e.no_male, e.no_female,
  -- списке иначе была бы тысяча строк. :last = 1 — одна последняя запись
  -- раздела любого года, для «продолжить с места».
  WHERE e.section = :section
-   AND (:last = 1 OR coalesce(e.rite_year, e.event_year) IS :year)
+   -- :last = 1 с годом — последняя запись этого года (год из списка «Дело:»,
+   -- п. 118, 14.12.2026).
+   AND ((:last = 1 AND :year IS NULL) OR coalesce(e.rite_year, e.event_year) IS :year)
    -- Записи дела вкладки (схема 15); :arch пуст — всего прихода.
    AND (:arch IS NULL OR e.case_id IN (SELECT c.id FROM mk_case c WHERE c.arch_id = :arch))
  ORDER BY e.id DESC

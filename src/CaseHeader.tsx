@@ -44,6 +44,9 @@ export type Case = {
   guberniya: string | null;
   year: number | null;
   indexer: string | null;
+  /** Год, выбранный в списке «Дело:» (п. 118): форма продолжает с последней
+   *  записи этого года, а не последней записи дела. */
+  pickedYear?: number | null;
 };
 
 const EMPTY: ArchCase = {

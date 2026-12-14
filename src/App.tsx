@@ -101,7 +101,17 @@ export default function App() {
     })();
     return () => { alive = false; };
   }, [archs]);
-  function chooseArch(section: 1 | 2 | 3 | 4, id: number) {
+  // Год, выбранный в списке «Дело:» (п. 118): форма открывается заново на
+  // этом годе; n — чтобы повторный выбор того же года тоже её поставил.
+  const [tabYear, setTabYear] = useState<Partial<Record<1 | 2 | 3, { year: number; n: number }>>>({});
+  function chooseArch(section: 1 | 2 | 3 | 4, id: number, year?: number) {
+    if (section !== 4) {
+      const s = section;
+      setTabYear((p) => ({ ...p, [s]: year === undefined ? undefined : { year, n: (p[s]?.n ?? 0) + 1 } }));
+      // Смена года руками в прежнем деле новой форме не указ: иначе форма
+      // нового дела вставала на год, набранный в старом (п. 118, стенд s138).
+      setWorkYear((w) => (w?.section === s ? null : w));
+    }
     setTabArch((p) => ({ ...p, [section]: id }));
     void invoke("set_setting", { key: tabKey(section), value: String(id) })
       .catch((e) => report("Не удалось запомнить дело вкладки", e));
@@ -112,7 +122,9 @@ export default function App() {
     if (!row) return null;
     const c = row.case;
     return { id: c.id, archive: c.archive, fond: c.fond, opis: c.opis, delo: c.delo, church: c.church,
-             village: c.village, uyezd: c.uyezd, guberniya: c.guberniya, year: startYear(row, section), indexer: null };
+             village: c.village, uyezd: c.uyezd, guberniya: c.guberniya,
+             year: tabYear[section]?.year ?? startYear(row, section), indexer: null,
+             pickedYear: tabYear[section]?.year ?? null };
   }
   const mkRows = archs?.filter((r) => !isList(r.case)) ?? [];
   const listRows = archs?.filter((r) => isList(r.case)) ?? [];
@@ -563,20 +575,20 @@ export default function App() {
           <div hidden={screen !== "births"}>
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
-            {caseFor(1) && <CaseLine section={1} rows={mkRows} value={tabArch[1]!} onChange={(id) => chooseArch(1, id)} />}
-            {caseFor(1) && <BirthForm key={`b${tabArch[1]}`} mkCase={caseFor(1)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 1)} onYear={formYear} />}
+            {caseFor(1) && <CaseLine section={1} rows={mkRows} value={tabArch[1]!} year={formYears[1] ?? null} onChange={(id, y) => chooseArch(1, id, y)} />}
+            {caseFor(1) && <BirthForm key={`b${tabArch[1]}-${tabYear[1]?.n ?? 0}`} mkCase={caseFor(1)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 1)} onYear={formYear} />}
           </div>
           <div hidden={screen !== "marriages"}>
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
-            {caseFor(2) && <CaseLine section={2} rows={mkRows} value={tabArch[2]!} onChange={(id) => chooseArch(2, id)} />}
-            {caseFor(2) && <MarriageForm key={`m${tabArch[2]}`} mkCase={caseFor(2)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 2)} onYear={formYear} />}
+            {caseFor(2) && <CaseLine section={2} rows={mkRows} value={tabArch[2]!} year={formYears[2] ?? null} onChange={(id, y) => chooseArch(2, id, y)} />}
+            {caseFor(2) && <MarriageForm key={`m${tabArch[2]}-${tabYear[2]?.n ?? 0}`} mkCase={caseFor(2)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 2)} onYear={formYear} />}
           </div>
           <div hidden={screen !== "deaths"}>
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
-            {caseFor(3) && <CaseLine section={3} rows={mkRows} value={tabArch[3]!} onChange={(id) => chooseArch(3, id)} />}
-            {caseFor(3) && <DeathForm key={`d${tabArch[3]}`} mkCase={caseFor(3)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 3)} onYear={formYear} />}
+            {caseFor(3) && <CaseLine section={3} rows={mkRows} value={tabArch[3]!} year={formYears[3] ?? null} onChange={(id, y) => chooseArch(3, id, y)} />}
+            {caseFor(3) && <DeathForm key={`d${tabArch[3]}-${tabYear[3]?.n ?? 0}`} mkCase={caseFor(3)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 3)} onYear={formYear} />}
           </div>
         </ClergyProvider>
       )}

@@ -292,7 +292,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // Восстановление места работы — один раз при открытии формы, по последней
   // записи раздела в приходе, какого бы года она ни была.
   useEffect(() => {
-    invoke<Brief[]>("entry_list", { section: 3, year: null, last: true, arch: mkCase.id })
+    // Год выбран в списке «Дело:» (п. 118) — место работы в этом году.
+    invoke<Brief[]>("entry_list", { section: 3, year: mkCase.pickedYear ?? null, last: true, arch: mkCase.id })
       .then((rows) => {
         // Дело без записей раздела (новое дело) — месяцы январь, не пусто (Роман
         // 03.12.2026, Бэклог р. 3 п. 73); страница и счёт не трогаются.

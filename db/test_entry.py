@@ -464,6 +464,14 @@ def main() -> int:
         check("список «Набрано» — только записи года книги",
               db.execute(sql["entry_list"], {"section": 1, "year": 1700, "last": 0, "arch": None}).fetchall() == []
               and len(db.execute(sql["entry_list"], {"section": 1, "year": None, "last": 1, "arch": None}).fetchall()) == 1)
+        # Бэклог р. 3 п. 118: «последняя запись» с годом — последняя этого года.
+        last_all = db.execute(sql["entry_list"], {"section": 1, "year": None, "last": 1, "arch": None}).fetchall()
+        last_1893 = db.execute(sql["entry_list"], {"section": 1, "year": 1893, "last": 1, "arch": None}).fetchall()
+        check("последняя запись года — этого года (п. 118)",
+              len(last_1893) == 1 and len(last_all) == 1
+              and db.execute("SELECT coalesce(rite_year, event_year) FROM entry WHERE id = ?", (last_1893[0][0],)).fetchone()[0] == 1893)
+        check("года без записей — пусто и с «последней»",
+              db.execute(sql["entry_list"], {"section": 1, "year": 1700, "last": 1, "arch": None}).fetchall() == [])
         plan = " ".join(r[3] for r in db.execute("EXPLAIN QUERY PLAN " + sql["person_suggest_infant"], q))
         check("подсказка умершего без коррелированного подзапроса (скорость)",
               "CORRELATED" not in plan, plan)

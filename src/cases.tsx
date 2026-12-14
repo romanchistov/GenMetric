@@ -77,30 +77,78 @@ export const tabKey = (section: 1 | 2 | 3 | 4) => `tab_case_${section}`;
  * записи записываются куда надо»). Дел больше одного — выпадающий список.
  * Смена дела при несохранённом в форме — отказ, как при открытии записи.
  */
-export function CaseLine({ section, rows, value, onChange }: {
-  section: 1 | 2 | 3 | 4; rows: ArchRow[]; value: number; onChange: (id: number) => void;
+/** Годы дела с записями (по порядку). */
+function yearsWithEntries(row: ArchRow): YearCount[] {
+  return row.years.filter((y) => y.year !== null && y.births + y.marriages + y.deaths > 0);
+}
+
+/** Строка года многолетнего дела (Роман 14.12.2026, Бэклог р. 3 п. 118):
+ *  «Жары 1820, рождения, браки, смерти» — место и год, разделы этого года.
+ *  Название, поправленное руками, — целиком, год — после тире. */
+export function yearLabel(row: ArchRow, y: YearCount): string {
+  const c = row.case;
+  const place = (c.village ?? "").trim() || (c.church ?? "").trim() || "Дело";
+  const head = c.title_manual ? `${row.shown} — ${y.year}` : `${place} ${y.year}`;
+  const words = ([["рождения", "births"], ["браки", "marriages"], ["смерти", "deaths"]] as const)
+    .filter(([, k]) => y[k] > 0).map(([w]) => w);
+  return words.length ? `${head}, ${words.join(", ")}` : head;
+}
+
+/** Строки списка «Дело:»: однолетнее дело — одна строка (значение «id|»),
+ *  многолетнее — строка на каждый год с записями («id|год»); год формы без
+ *  записей (начат «+») — своей строкой, чтобы список стоял на нём. */
+export function caseOptions(rows: ArchRow[], value: number, year: number | null): { value: string; label: string }[] {
+  const out: { value: string; label: string }[] = [];
+  for (const r of rows) {
+    const ys = yearsWithEntries(r);
+    if (ys.length < 2) {
+      out.push({ value: `${r.case.id}|`, label: withSections(r) });
+      continue;
+    }
+    const mine = r.case.id === value && year !== null && !ys.some((y) => y.year === year);
+    const all = mine ? [...ys, { year, births: 0, marriages: 0, deaths: 0 }].sort((a, b) => a.year! - b.year!) : ys;
+    for (const y of all) out.push({ value: `${r.case.id}|${y.year}`, label: yearLabel(r, y) });
+  }
+  return out;
+}
+
+/** Какая строка выбрана: строка года формы, нет её — строка дела. */
+export function caseValue(options: { value: string }[], value: number, year: number | null): string {
+  const exact = `${value}|${year ?? ""}`;
+  if (options.some((o) => o.value === exact)) return exact;
+  return options.find((o) => o.value.startsWith(`${value}|`))?.value ?? `${value}|`;
+}
+
+export function CaseLine({ section, rows, value, year = null, onChange }: {
+  section: 1 | 2 | 3 | 4; rows: ArchRow[]; value: number; year?: number | null;
+  onChange: (id: number, year?: number) => void;
 }) {
   const row = rows.find((r) => r.case.id === value);
   // Все дела — по годам (порядок `arch_list`, п. 86) на каждой вкладке
   // (Олег 07.12.2026, п. 91: на «Браках» и «Смертях» дела с записями этой
-  // вкладки стояли первыми, и список выглядел не по годам).
-  const ordered = rows;
+  // вкладки стояли первыми, и список выглядел не по годам). Многолетнее
+  // дело — строкой на каждый год (п. 118): выбор года — это дело и этот
+  // год на форме, как выбор отдельного дела года.
+  const options = section === 4 ? rows.map((r) => ({ value: `${r.case.id}|`, label: withSections(r) }))
+    : caseOptions(rows, value, year);
+  const selected = caseValue(options, value, year);
   return (
     <div className="caseline" data-case-line={section}>
       <span className="caseline-label">Дело:</span>{" "}
-      {rows.length > 1 ? (
-        <select data-case-select value={value} title="Дело, в которое ложатся новые записи этой вкладки"
+      {options.length > 1 ? (
+        <select data-case-select value={selected} title="Дело, в которое ложатся новые записи этой вкладки"
                 onChange={(e) => {
                   const form = SECTION_WORD[section];
                   if (dirtyForms().includes(form)) {
                     warn(`В форме «${form}» есть несохранённое`,
                          "сохраните или очистите набранное — и выберите другое дело");
-                    e.currentTarget.value = String(value);
+                    e.currentTarget.value = selected;
                     return;
                   }
-                  onChange(Number(e.target.value));
+                  const [id, y] = e.target.value.split("|");
+                  onChange(Number(id), y ? Number(y) : undefined);
                 }}>
-          {ordered.map((r) => <option key={r.case.id} value={r.case.id}>{withSections(r)}</option>)}
+          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       ) : (
         <b data-case-title>{row ? withSections(row) : ""}</b>

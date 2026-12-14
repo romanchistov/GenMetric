@@ -959,6 +959,15 @@ mod tests {
         assert_eq!(indexer, "Тестова", "новое дело года — с индексатором прежнего");
         assert_eq!(list(&conn).unwrap().iter().find(|r| r.case.id == arch.unwrap()).unwrap().shown, "Шмаково 1868–1870");
         assert!(out_of_year(&conn).unwrap().is_empty(), "второй раз — нечего раскладывать");
+        // «Последняя запись» года — для списка «Дело:» по годам (п. 118).
+        let last = |year: Option<i64>| -> Vec<i64> {
+            let mut st = conn.prepare(&statement("entry_list").unwrap()).unwrap();
+            st.query_map(rusqlite::named_params! { ":section": 1, ":year": year, ":last": 1, ":arch": arch },
+                         |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!(last(Some(1868)), vec![e1868], "последняя запись 1868 года");
+        assert_eq!(last(Some(1871)), Vec::<i64>::new(), "года без записей — ничего");
+        assert_eq!(last(None).len(), 1, "без года — последняя запись дела");
     }
 
     /// Новое дело, запись в него любого года — в его дело года; ручное

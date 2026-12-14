@@ -691,6 +691,10 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const [fatherFolded, foldFather] = useFold("birth_father", "Отец");
   const [motherFolded, foldMother] = useFold("birth_mother", "Мать");
   const [godsFolded, foldGods] = useFold("birth_godparents", "Восприемники");
+  // Свой «свернуть» у второго восприемника (Алекс, Бэклог р. 3 п. 107;
+  // Роман 14.12.2026: «не надо разделять восприемников на разные блоки…
+  // добавить второму восприемнику „свернуть“»): в некоторые годы он всегда один.
+  const [god2Folded, foldGod2] = useFold("birth_godparent2", "Восприемник 2");
   // Изначально свёрнуты (Роман 12.11.2026: «как „Свидетели“ в „Смертях“»).
   const [kinFolded, foldKin] = useFold("birth_kin", "Родственники восприемников и родителей", true);
 
@@ -765,7 +769,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     const stale = (p: Person, folded: boolean) => (folded ? { ...p, parsed: null } : p);
     father = stale(father, fatherFolded);
     mother = stale(mother, motherFolded);
-    [god1, god2, god3, god4] = [god1, god2, god3, god4].map((g) => stale(g, godsFolded));
+    [god1, god2, god3, god4] = [god1, god2, god3, god4].map((g, i) => stale(g, godsFolded || (i === 1 && god2Folded)));
     let ks = [kin1, kin2].map((k) => (kinFolded ? { ...k, parsed: null } : k));
     try {
       ks = await Promise.all(ks.map(withParsed)) as Kin[];
@@ -1450,8 +1454,12 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
         onPickPerson={godPick(0, setGod1)} onIofLeave={godPlaceFromFather(0, setGod1)}
           defaultRank={godRank}
       />
-      <PersonBlock
+      {god2Folded && (
+        <FoldLine block="birth_godparent2" title="Восприемник 2" summary={foldSummary([god2])} onOpen={() => foldGod2(false)} />
+      )}
+      <PersonBlock hidden={god2Folded}
         title="Восприемник 2"
+        titleAfter={<FoldLink block="birth_godparent2" onFold={() => foldGod2(true)} />}
         person={god2}
         onChange={godChange(1, setGod2)}
         rankKind="rank"

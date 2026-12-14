@@ -1378,7 +1378,7 @@ mod tests {
         // записи 1892 года уже есть, а не в копию с теми же реквизитами.
         let (case_id, _) = crate::records::case_for_year(&conn, 1892).unwrap();
         assert_eq!(text(&format!("SELECT coalesce(delo, '-') FROM mk_case WHERE id = {case_id}")), "7");
-        assert_eq!(text("SELECT CAST(count(*) AS TEXT) FROM mk_case"), "5", "новое дело не заведено");
+        assert_eq!(text("SELECT CAST(count(*) AS TEXT) FROM mk_case"), "5", "запись 1892 года нового дела года не завела: дела 7 — 1890, 1891, 1892; дело 15 и дело без номера");
         assert_eq!(text("SELECT CAST(count(DISTINCT arch_id) AS TEXT) FROM mk_case WHERE delo = '7'"), "1", "дело 7 — одно архивное дело");
         drop(conn);
         let _ = std::fs::remove_file(path);

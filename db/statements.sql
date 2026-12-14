@@ -460,7 +460,8 @@ SELECT e.id, m.arch_id, coalesce(e.rite_year, e.event_year), m.id
 -- @case_indexer_from
 -- Только что заведённое дело года — индексатор того дела, откуда пришли записи.
 UPDATE mk_case SET indexer = (SELECT indexer FROM mk_case WHERE id = :from)
- WHERE id = :id AND NOT EXISTS (SELECT 1 FROM entry WHERE case_id = :id);
+ WHERE id = :id AND NOT EXISTS (SELECT 1 FROM entry WHERE case_id = :id)
+   AND (SELECT indexer FROM mk_case WHERE id = :from) IS NOT NULL;
 
 -- @entry_move_case
 UPDATE entry SET case_id = :case WHERE id = :id;

@@ -766,15 +766,23 @@ pub fn out_of_year(conn: &Connection) -> Result<Vec<OutOfYear>, String> {
 }
 
 /// Разложить записи по делам своего года внутри того же архивного дела
-/// (нет такого дела года — заводится, с индексатором прежнего). Возвращает,
+/// (нет такого дела года — заводится, с индексатором прежнего). Дело года,
+/// из которого ушли все записи, убирается (ревьюер 14.12.2026). Возвращает,
 /// сколько записей перенесено. Транзакцию открывает вызывающий.
 pub fn split_years(conn: &Connection, rows: &[OutOfYear]) -> Result<usize, String> {
     let e = |e: rusqlite::Error| e.to_string();
-    let (indexer, mv) = (statement("case_indexer_from")?, statement("entry_move_case")?);
+    let (indexer, mv, drop) = (statement("case_indexer_from")?, statement("entry_move_case")?,
+                               statement("case_drop_if_empty")?);
     for &(entry, arch, year, from) in rows {
         let to = year_case(conn, arch, Some(year))?;
         conn.execute(&indexer, rusqlite::named_params! { ":id": to, ":from": from }).map_err(e)?;
         conn.execute(&mv, rusqlite::named_params! { ":id": entry, ":case": to }).map_err(e)?;
+    }
+    let mut left: Vec<i64> = rows.iter().map(|r| r.3).collect();
+    left.sort_unstable();
+    left.dedup();
+    for id in left {
+        conn.execute(&drop, rusqlite::named_params! { ":id": id }).map_err(e)?;
     }
     if !rows.is_empty() {
         refresh_titles(conn)?;
@@ -923,9 +931,13 @@ mod tests {
         let e1870 = add(1, 2, None, Some(1870));
         let no_year = add(1, 1, None, None);
         let free = add(9, 1, Some(1879), Some(1879));
+        // Дело года без года (импорт) — его записи с годом уходят, пустое убирается.
+        conn.execute("INSERT INTO mk_case (id, fond, opis, delo, village, year, parish_key, arch_id) \
+                      SELECT 5, fond, opis, delo, village, NULL, parish_key, arch_id FROM mk_case WHERE id = 1", []).unwrap();
+        let undated_case = add(5, 3, Some(1869), None);
         let rows = out_of_year(&conn).unwrap();
-        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), vec![e1868, d1868, e1870], "{rows:?}");
-        assert_eq!(split_years(&conn, &rows).unwrap(), 3);
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), vec![e1868, d1868, e1870, undated_case], "{rows:?}");
+        assert_eq!(split_years(&conn, &rows).unwrap(), 4);
         let case_of = |e: i64| -> (Option<i64>, Option<i64>) { conn.query_row(
             "SELECT c.year, c.arch_id FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE e.id = ?1", [e],
             |r| Ok((r.get(0)?, r.get(1)?))).unwrap() };
@@ -937,6 +949,11 @@ mod tests {
         assert_eq!(in_case(e1870), 2, "дело года 1870 не задвоено");
         assert_eq!((in_case(own), in_case(next_year), in_case(no_year)), (1, 1, 1), "на своём месте — не тронуты");
         assert_eq!(in_case(free), 9, "дело года без архивного дела не трогается");
+        assert_eq!(in_case(undated_case), 1, "запись 1869 года из дела без года — в дело 1869");
+        let gone: i64 = conn.query_row("SELECT count(*) FROM mk_case WHERE id = 5", [], |r| r.get(0)).unwrap();
+        assert_eq!(gone, 0, "опустевшее дело без года убрано");
+        assert_eq!(conn.query_row("SELECT count(*) FROM mk_case WHERE id = 1", [], |r| r.get::<_, i64>(0)).unwrap(), 1,
+                   "дело года с оставшимися записями на месте");
         let indexer: String = conn.query_row("SELECT indexer FROM mk_case c JOIN entry e ON e.case_id = c.id WHERE e.id = ?1",
                                              [e1868], |r| r.get(0)).unwrap();
         assert_eq!(indexer, "Тестова", "новое дело года — с индексатором прежнего");

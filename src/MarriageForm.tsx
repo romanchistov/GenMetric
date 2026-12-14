@@ -19,6 +19,7 @@ import { dismissWarn, report, warn } from "./errors";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { AUTO_RANK_WITNESS, useParishFlag } from "./flags";
 import { setClearer, setDirty } from "./dirty";
+import { useEscCancel } from "./editesc";
 import { marriageOrderWord, maskFragment, nameLost, rankForRole, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
@@ -586,6 +587,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
     return ["брак", e.page ? `стр. ${e.page}` : "", no !== null ? `№ ${no}` : "", ([e.groom, e.bride].filter(Boolean).join(" и ")) || ""].filter(Boolean).join(", ");
   }
 
+  useEscCancel(root, editingId, () => restoreAfterEdit());
   function restoreAfterEdit() {
     const b = beforeEdit.current;
     beforeEdit.current = null;

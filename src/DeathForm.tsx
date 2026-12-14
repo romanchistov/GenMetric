@@ -22,6 +22,7 @@ import { focusNextField } from "./focus";
 import NextYear from "./NextYear";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
+import { useEscCancel } from "./editesc";
 import { feminineSurname, masculineSurname, maskFragment, nameLost, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
@@ -950,6 +951,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
     return ["смерть", e.page ? `стр. ${e.page}` : "", no !== null ? `№ ${no}` : "", (e.deceased) || ""].filter(Boolean).join(", ");
   }
 
+  useEscCancel(root, editingId, () => restoreAfterEdit());
   function restoreAfterEdit() {
     const b = beforeEdit.current;
     beforeEdit.current = null;

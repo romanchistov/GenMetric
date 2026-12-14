@@ -19,6 +19,7 @@ import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, set
 import { AUTO_RANK_GODPARENT, useParishFlag } from "./flags";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
+import { useEscCancel } from "./editesc";
 import { feminineSurname, masculineSurname, maskFragment, wifeWithHusbandSurname, nameLost, rankForRole, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
@@ -1202,6 +1203,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   function cancelEdit() {
     restoreAfterEdit();
   }
+  useEscCancel(root, editingId, cancelEdit);
 
   /**
    * Готовит форму к следующей записи.

@@ -966,6 +966,7 @@ mod tests {
                          |r| r.get(0)).unwrap().map(Result::unwrap).collect()
         };
         assert_eq!(last(Some(1868)), vec![e1868], "последняя запись 1868 года");
+        assert_eq!(last(Some(1869)), vec![no_year], "по году дела — и записи дела 1869 без своего года обряда");
         assert_eq!(last(Some(1871)), Vec::<i64>::new(), "года без записей — ничего");
         assert_eq!(last(None).len(), 1, "без года — последняя запись дела");
     }

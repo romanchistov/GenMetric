@@ -103,6 +103,15 @@ def block_after(text: str, start: int, open_ch: str, close_ch: str) -> str:
 # ============================================================================
 
 
+
+def body_of(text: str, head: str) -> str:
+    """Тело функции TS/JS от заголовка до следующего верхнеуровневого `}`."""
+    if head not in text:
+        return ""
+    rest = text[text.index(head):]
+    end = rest.find("\n}\n")
+    return rest if end < 0 else rest[:end]
+
 def incident_20260813_baza_ne_doehala():
     """13.08.2026. Роман поставил новую версию поверх старой, база осталась
     от прошлой сборки, и половина программы молча не работала. Стоило трёх дней.
@@ -3521,8 +3530,10 @@ def incident_20261204_obshchaya_papka_del():
     check("над формой — название дела с разделами",
           "export function withSections(" in ui
           # С 14.12.2026 (п. 118) строки — caseOptions: дело — withSections, год — yearLabel с разделами года.
-          and "label: withSections(r)" in ui and "<b data-case-title>{row ? withSections(row)" in ui
-          and "export function yearLabel(" in ui)
+          and "<b data-case-title>{row ? withSections(row)" in ui
+          and "label: withSections(r)" in body_of(ui, "export function caseOptions(")
+          and "label: yearLabel(r, y)" in body_of(ui, "export function caseOptions(")
+          and "y[k] > 0" in body_of(ui, "export function yearLabel("))
 
 
 def incident_20261207_otvety_na_1_0_8():
@@ -3552,7 +3563,7 @@ def incident_20261207_otvety_na_1_0_8():
           and 'matches("[data-scan-no], [data-scan-sub]")' in focus and "function leaveSub()" in scan)
     check("дела над формой — по годам на всех вкладках",
           # С 14.12.2026 (п. 118) строки строит caseOptions — по порядку rows, без отбора по разделу.
-          "for (const r of rows) {" in cases and "rows.filter(own)" not in cases)
+          "rows.filter(own)" not in cases and "for (const r of rows) {" in body_of(cases, "export function caseOptions("))
     check("правка пола меняет номер — в эффекте и при Ctrl+Enter, обе формы",
           "export function countOnSexChange(" in count
           and all(f.count("countOnSexChange(saved, editingId") == 2 for f in (birth, death))

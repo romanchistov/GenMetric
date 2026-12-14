@@ -28,7 +28,11 @@ type PersonHit = { key: string; iof: string; place: string; mentions: number; ye
                   role?: string; born?: number | null; born_about?: [number, number] | null; died?: number | null; also?: string[]; spouse?: string | null };
 type Found = { persons: PersonHit[]; total: number };
 type Dossier = { iof: string; place: string; ranks: string[]; mentions: number; events: DossierEvent[];
-                 born?: number | null; born_about?: [number, number] | null; died?: number | null; possible?: PersonHit[] };
+                 born?: number | null; born_about?: [number, number] | null; died?: number | null; possible?: PersonHit[];
+                 /** Дети «возможно» (п. 105): мать не записана — жене дети мужа, тёзке — дети отца-тёзки. */
+                 maybe_children?: { event: DossierEvent; why: "wife" | "namesake" }[];
+                 /** Свои дети без матери, которые могут быть детьми тёзки (номера записей). */
+                 maybe_own?: number[] };
 
 /** С чем экран открыли из формы: ИОФ и НП персоны под курсором. */
 export type SearchRequest = { iof: string; place: string; clergy: boolean; n: number };
@@ -298,7 +302,8 @@ export default function SearchScreen({ active, request, onOpenEntry, onBack, bac
     return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   })();
   const fam = dossier ? family(dossier.events) : null;
-  const hasFamily = !!fam && (!!fam.parents || fam.marriages.length > 0 || fam.spouses.length > 0);
+  const maybeKids = dossier?.maybe_children ?? [];
+  const hasFamily = !!fam && (!!fam.parents || fam.marriages.length > 0 || fam.spouses.length > 0 || maybeKids.length > 0);
   const short = query.trim().replace(/\s+/g, "").length < 2;
 
   return (
@@ -484,6 +489,10 @@ export default function SearchScreen({ active, request, onOpenEntry, onBack, bac
                           {c.byDeath && (
                             <span className="sub"> · по записи о смерти{c.child?.age ? `, ${ageWords(c.child.age)}` : ""}</span>
                           )}
+                          {/* Мать не записана, а у отца есть тёзка того же возраста (п. 105). */}
+                          {dossier.maybe_own?.includes(c.event.entry_id) && (
+                            <span className="sub" data-child-maybe> · возможно — у отца есть тёзка</span>
+                          )}
                           {c.godparents.length > 0 && (
                             <span className="sub"> · восприемники: {c.godparents.map((gp, k) => (
                               <span key={k}>{k > 0 && ", "}{who(gp, dossier.place)}</span>
@@ -506,6 +515,23 @@ export default function SearchScreen({ active, request, onOpenEntry, onBack, bac
                     </p>
                   );
                 })}
+                {maybeKids.length > 0 && (
+                  <div className="children" data-maybe-children>
+                    <p>Возможно, дети — мать в записях не указана. Детей: {maybeKids.length}.</p>
+                    <ul>
+                      {maybeKids.map(({ event, why }) => {
+                        const kid = event.others.find((o) => o.role_code === "child");
+                        return (
+                          <li key={event.entry_id} data-maybe-child={why}>
+                            <span className="when">{event.year ?? "?"}</span>{" "}
+                            {kid ? who(kid, dossier.place) : "имя не записано"}
+                            <span className="sub"> · {why === "wife" ? "отец — муж" : "отец — тёзка"} {who(event.me, dossier.place)}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
 

@@ -153,6 +153,13 @@ pub struct Dossier {
     pub died: Option<i64>,
     /// «Возможно, тот же человек» — без слияния (спека, «Общее»).
     pub possible: Vec<PersonHit>,
+    /// Дети, у которых мать не записана, — «возможно» (Олег, Бэклог р. 3
+    /// п. 105, Роман 11.12.2026): жене — дети мужа от венчания до её смерти;
+    /// тёзке отца подходящего возраста без своей семьи — дети отца.
+    pub maybe_children: Vec<MaybeChild>,
+    /// Свои дети без записанной матери, которые могут быть детьми тёзки, —
+    /// номера записей: в своём досье они тоже «возможно».
+    pub maybe_own: Vec<i64>,
 }
 
 /// Больше персон список не показывает — «уточните запрос».
@@ -778,6 +785,107 @@ pub fn dossier(conn: &Connection, key: &str, place: &str, f: &Filter) -> Result<
     Ok(dossier_in(&Index::load(conn)?, key, place, f))
 }
 
+/// Ребёнок «возможно» (п. 105): запись о рождении глазами отца.
+#[derive(Debug, Serialize)]
+pub struct MaybeChild {
+    pub event: Event,
+    /// «wife» — ребёнок мужа, мать не записана; «namesake» — ребёнок тёзки.
+    pub why: &'static str,
+}
+
+impl Index {
+    fn resolve(&self, mut n: usize) -> usize {
+        while let Some(m) = self.persons[n].merged_into {
+            n = m;
+        }
+        n
+    }
+
+    /// Строки «отец» персоны в записях о рождении без записанной матери.
+    fn motherless(&self, n: usize) -> Vec<usize> {
+        self.persons[n].rows.iter().copied()
+            .filter(|&i| self.rows[i].section == 1 && self.rows[i].role == "father" && self.spouse[i].is_none() && self.rows[i].year.is_some())
+            .collect()
+    }
+
+    /// Ключ без номера записи или части («…#12.3», «…~2»).
+    fn base_key(key: &str) -> &str {
+        key.split(['#', '~']).next().unwrap_or(key)
+    }
+
+    /// Тёзки отца (тот же ИОФ и НП), которые могли быть отцом ребёнка года
+    /// `year`: мужчина, жив, возраст 17–75, без своей семьи (ни одного
+    /// упоминания с супругом). Без сведений о годах рождения — не тёзка:
+    /// ложная связь хуже пустого места.
+    fn namesakes(&self, father: usize, year: i64) -> Vec<usize> {
+        let (key, place) = (Self::base_key(&self.persons[father].key), &self.persons[father].place);
+        (0..self.persons.len()).filter(|&m| {
+            let p = &self.persons[m];
+            m != father && p.merged_into.is_none() && &p.place == place && Self::base_key(&p.key) == key
+                && !p.rows.iter().any(|&i| self.spouse[i].is_some() || self.rows[i].gender.as_deref() == Some("Ж"))
+                && p.died.is_none_or(|d| d + 1 >= year)
+                && match p.birth.and_then(|b| self.rows[b].year).map(|y| (y, y)).or_else(|| self.born_about(m)) {
+                    Some((b0, b1)) => year - b1 <= 75 && year - b0 >= 17,
+                    None => false,
+                }
+        }).collect()
+    }
+
+    /// Событие записи глазами строки `me` (как в досье).
+    fn event_of(&self, me: usize) -> Event {
+        let me = &self.rows[me];
+        let others = self.rows.iter()
+            .filter(|r| r.entry_id == me.entry_id && !std::ptr::eq(*r, me) && kind_of(&r.role) != Kind::Clergy
+                        && (!r.first.is_empty() || !r.surname.is_empty()))
+            .map(|r| r.mention(&self.persons))
+            .collect();
+        Event {
+            entry_id: me.entry_id, section: me.section, year: me.year, day: me.day, month: me.month,
+            page: me.page.clone(), note: me.entry_note.clone(), scan_file: me.scan_file.clone(), book_year: me.book_year, book_arch: me.book_arch,
+            me: me.mention(&self.persons), others,
+        }
+    }
+
+    /// Дети «возможно» для досье персоны `n` и её свои неуверенные дети.
+    fn maybe_children(&self, n: usize) -> (Vec<MaybeChild>, Vec<i64>) {
+        let mut out: Vec<MaybeChild> = Vec::new();
+        let mut seen: BTreeSet<i64> = BTreeSet::new();
+        let p = &self.persons[n];
+        // (а) Жена: дети мужа от венчания до её смерти (её смерти нет —
+        // до следующего венчания мужа).
+        for &i in p.rows.iter().filter(|&&i| self.rows[i].role == "bride") {
+            let (Some(j), Some(y0)) = (self.spouse[i], self.rows[i].year) else { continue };
+            let h = self.resolve(self.rows[j].person);
+            let next = self.persons[h].rows.iter()
+                .filter(|&&k| self.rows[k].role == "groom" && self.rows[k].year.is_some_and(|y| y > y0))
+                .filter_map(|&k| self.rows[k].year).min();
+            let end = p.died.or(next);
+            for c in self.motherless(h) {
+                let y = self.rows[c].year.unwrap_or_default();
+                if y >= y0 && end.is_none_or(|e| y <= e) && seen.insert(self.rows[c].entry_id) {
+                    out.push(MaybeChild { event: self.event_of(c), why: "wife" });
+                }
+            }
+        }
+        // (б) Тёзка отца: дети отцов-тёзок, которые могут быть и его.
+        let key = Self::base_key(&p.key);
+        for h in (0..self.persons.len()).filter(|&h| h != n && self.persons[h].merged_into.is_none()
+                                               && self.persons[h].place == p.place && Self::base_key(&self.persons[h].key) == key) {
+            for c in self.motherless(h) {
+                let y = self.rows[c].year.unwrap_or_default();
+                if self.namesakes(h, y).contains(&n) && seen.insert(self.rows[c].entry_id) {
+                    out.push(MaybeChild { event: self.event_of(c), why: "namesake" });
+                }
+            }
+        }
+        out.sort_by_key(|c| (c.event.year, c.event.month, c.event.day, c.event.entry_id));
+        let own = self.motherless(n).into_iter()
+            .filter(|&c| !self.namesakes(n, self.rows[c].year.unwrap_or_default()).is_empty())
+            .map(|c| self.rows[c].entry_id).collect();
+        (out, own)
+    }
+}
+
 /// То же по упоминаниям, уже прочитанным в память.
 pub fn dossier_in(index: &Index, key: &str, place: &str, f: &Filter) -> Dossier {
     let rows = &index.rows;
@@ -817,6 +925,7 @@ pub fn dossier_in(index: &Index, key: &str, place: &str, f: &Filter) -> Dossier 
     // ещё посмотреть. Но роли — как на экране: выключили «причт» — причта в
     // «Возможно» нет (долг п. 72, проверяющий 17.10.2026).
     let everything = Filter { own: f.own, part: f.part, clergy: f.clergy, skip: f.skip.clone(), ..Filter::default() };
+    let (maybe_children, maybe_own) = n.map(|n| index.maybe_children(n)).unwrap_or_default();
     let possible = person.map(|p| p.possible.iter().filter_map(|&m| {
         let theirs = index.mine(m, &everything, &None);
         (!theirs.is_empty()).then(|| index.hit(m, &theirs))
@@ -831,6 +940,8 @@ pub fn dossier_in(index: &Index, key: &str, place: &str, f: &Filter) -> Dossier 
         born_about: n.and_then(|n| index.born_about(n)),
         died: person.and_then(|p| p.died),
         possible,
+        maybe_children,
+        maybe_own,
     }
 }
 
@@ -1625,6 +1736,51 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    /// Дети без записанной матери (Олег, Бэклог р. 3 п. 105; Роман 11.12.2026):
+    /// жене — дети мужа от венчания до её смерти, «возможно»; тёзка отца
+    /// подходящего возраста без своей семьи — «возможно» у обоих.
+    #[test]
+    fn motherless_children_are_maybe() {
+        let Some((path, conn)) = fresh("family105") else { return };
+        let efim = |role: &str| person(role, 20, ("Ефим", "Кузьмин", "Дудин"), ("Ефим", "Кузьмич"), "Тестово", "крестьянин", "М");
+        let irina = |role: &str| person(role, 30, ("Ирина", "Агеева", "Кулаева"), ("Ирина", "Агеевна"), "Тестово", "", "Ж");
+        let kid = |name: &str, sex: &str| person("child", 10, (name, "", ""), (name, ""), "", "", sex);
+        save_entry(&conn, &entry(2, 1801, 14, 1, "2", vec![efim("groom"), irina("bride")])).unwrap();
+        // Дети Ефима без матери: 1802, 1805 — при жене; 1812 — после её смерти.
+        for (year, name) in [(1802, "Илья"), (1805, "Анна"), (1812, "Петр")] {
+            save_entry(&conn, &entry(1, year, 1, 3, "1", vec![kid(name, "М"), efim("father")])).unwrap();
+        }
+        save_entry(&conn, &entry(3, 1810, 1, 3, "3", vec![PersonInput { sort_order: 10, age_years: Some(30), ..person("deceased", 10,
+            ("Ирина", "Агеева", "Дудина"), ("Ирина", "Агеевна"), "Тестово", "", "Ж") }])).unwrap();
+        // Тёзки: два Ефима, сыновья Кузьмы Дудина, 1784 и 1791 (оговорка Олега).
+        let kuzma = person("father", 20, ("Кузьма", "Петров", "Дудин"), ("Кузьма", "Петрович"), "Тестово", "крестьянин", "М");
+        for year in [1784, 1791] {
+            save_entry(&conn, &entry(1, year, 2, 4, "7", vec![kid("Ефим", "М"), PersonInput { ..kuzma.clone() }])).unwrap();
+        }
+        let index = Index::load(&conn).unwrap();
+        let find = |text: &str| find_in(&index, &Filter { query: text.into(), ..all() }).persons;
+        let open = |h: &PersonHit| dossier_in(&index, &h.key, &h.place, &all());
+        let years = |d: &Dossier| d.maybe_children.iter().map(|c| (c.event.year.unwrap_or(0), c.why)).collect::<Vec<_>>();
+        let wife = find("ирина агеевна").into_iter().find(|h| open(h).events.iter().any(|e| e.me.role_code == "bride")).unwrap();
+        let wd = open(&wife);
+        assert!(years(&wd).contains(&(1802, "wife")) && years(&wd).contains(&(1805, "wife")), "дети мужа при жене: {:?}", years(&wd));
+        assert!(!years(&wd).iter().any(|y| y.0 == 1812), "после её смерти — не её: {:?}", years(&wd));
+        let efims = find("ефим кузьмич дудин");
+        let husband = efims.iter().find(|h| open(h).events.iter().any(|e| e.me.role_code == "groom")).unwrap();
+        let hd = open(husband);
+        let own: Vec<i64> = hd.events.iter().filter(|e| hd.maybe_own.contains(&e.entry_id)).filter_map(|e| e.year).collect();
+        // Рождение 1784 — сам муж (венчался в 1801); тёзка — Ефим 1791: в 1812
+        // ему 21 — «возможно», в 1802 и 1805 ему 11 и 14 — дети отца уверенно.
+        assert_eq!(hd.born, Some(1784), "своё рождение мужа");
+        assert!(own == vec![1812], "у отца есть тёзка подходящего возраста — его дети «возможно»: {own:?}");
+        let other = efims.iter().filter(|h| h.key != husband.key)
+            .find(|h| years(&open(h)).iter().any(|y| y.1 == "namesake"));
+        let od = open(other.expect("тёзка видит детей отца как «возможно»"));
+        assert_eq!((od.born, years(&od)), (Some(1791), vec![(1812, "namesake")]), "тёзке — «возможно», только с 17 лет");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
     /// Исправленная опечатка уходит из памяти подсказок (Роман 20.10.2026:
     /// «Павлоа», «Владимир Ремов» оставались после правки записи), а
     /// неизменённое пересохранение частоты не наращивает.
@@ -1787,6 +1943,27 @@ mod tests {
     /// Связи «семьи целиком» на настоящей базе — только у разработчика:
     /// GENMETRIC_SEARCH_DB=/путь/база.sqlite \
     ///   cargo test -p genmetric-core --release family_real -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn maybe_real() {
+        // Дети «возможно» (п. 105) на настоящей базе: сколько и как быстро.
+        let Ok(path) = std::env::var("GENMETRIC_SEARCH_DB") else { return };
+        let conn = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let index = Index::load(&conn).unwrap();
+        let started = std::time::Instant::now();
+        let (mut wife, mut namesake, mut own, mut slowest) = (0, 0, 0, std::time::Duration::ZERO);
+        for n in (0..index.persons.len()).filter(|&n| index.persons[n].merged_into.is_none()) {
+            let one = std::time::Instant::now();
+            let (kids, mine) = index.maybe_children(n);
+            slowest = slowest.max(one.elapsed());
+            wife += kids.iter().filter(|c| c.why == "wife").count();
+            namesake += kids.iter().filter(|c| c.why == "namesake").count();
+            own += mine.len();
+        }
+        println!("персон {}, жёнам детей «возможно» {wife}, тёзкам {namesake}, своих «возможно» {own}; всё {:?}, самое долгое досье {slowest:?}",
+                 index.persons.len(), started.elapsed());
+    }
+
     #[test]
     #[ignore]
     fn family_real() {

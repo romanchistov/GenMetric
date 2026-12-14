@@ -135,7 +135,7 @@ type EntryFull = {
 function kinGender(k: string): "М" | "Ж" | undefined {
   const v = k.trim().toLowerCase();
   if (["отец", "брат", "дядя", "дед", "супруг", "муж", "сын"].includes(v)) return "М";
-  if (["мать", "сестра", "тетка", "тётка", "бабка", "супруга", "жена", "дочь"].includes(v)) return "Ж";
+  if (["мать", "сестра", "тетка", "тётка", "бабка", "супруга", "жена", "дочь", "мачеха"].includes(v)) return "Ж";
   return undefined;
 }
 

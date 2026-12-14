@@ -620,7 +620,8 @@ export default function IofField({
     if (!resolve) return;
     // Пол имени: задан ролью — её, иначе — выбранный в окне (п. 120).
     // Отчество пола не несёт.
-    const sex = resolve.kind === "name" || resolve.sexless ? roleSex ?? asked : null;
+    // Отчеству — только выбранный в окне, не пол роли (ревьюер 14.12.2026).
+    const sex = resolve.kind === "name" ? roleSex ?? asked : resolve.sexless ? asked : null;
     try {
       await invoke("alias_save", { kind: resolve.kind, form: resolve.word, target: resolve.word, gender: sex });
     } catch (e) {

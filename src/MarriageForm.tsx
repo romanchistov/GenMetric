@@ -25,7 +25,7 @@ import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
 import { useNewYear } from "./newyear";
 import { FoldLine, FoldLink, foldSummary, useFold } from "./Fold";
-import { kinExtra, kinFilled, kinOf, kinOfMarriage, kinSex, NEW_KIN, type Kin } from "./kin";
+import { kinExtra, kinFilled, kinOf, kinOfMarriage, kinPlace, kinSex, NEW_KIN, withKinPlace, type Kin } from "./kin";
 
 /**
  * Форма ввода записи о браке (25.09.2026) — по образцу рождений.
@@ -668,6 +668,11 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
   const [witnessesFolded, foldWitnesses] = useFold("marriage_witnesses", "Поручители");
   // Изначально свёрнуты (Роман 12.11.2026: «как „Свидетели“ в „Смертях“»).
   const [kinFolded, foldKin] = useFold("marriage_kin", "Родственники поручителей", true);
+  /** «Чей родств.» → НП этого человека (п. 106). */
+  const kinPlaces: Record<string, string> = {
+    "жениха": groom.place, "невесты": bride.place,
+    ...Object.fromEntries(witnesses.map((w, i) => [`поручителя №${i + 1}`, w.place])),
+  };
 
   return (
     <FormYear.Provider value={year}>
@@ -824,10 +829,18 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
                          onChange={(p) => set((s) => ({ ...s, ...p }))}
                          gender={kinSex(k.kinship)} {...common}
                          onPickPerson={pickInto(set)}
+                         onIofLeave={() => {
+                           // НП — у того, чей он родственник (п. 106): только новая запись.
+                           if (editingId !== null || k.place.trim()) return;
+                           const place = kinPlace(k.kinOf, kinPlaces);
+                           if (!place) return;
+                           set((s) => withKinPlace(s, kinPlaces));
+                           return place;
+                         }}
                          titleAfter={i === 0 ? <FoldLink block="marriage_kin" onFold={() => foldKin(true)} /> : undefined}
                          before={<>
                            <Suggest label="Чей родств." kind="kin_of" value={k.kinOf} browse skipFilled only={kinOfMarriage(witnessCount)}
-                                    onChange={(kinOf) => set((s) => ({ ...s, kinOf }))} />
+                                    onChange={(kinOf) => set((s) => (editingId === null ? withKinPlace({ ...s, kinOf }, kinPlaces) : { ...s, kinOf }))} />
                            <Suggest label="Родство" kind="kinship" value={k.kinship} browse skipFilled
                                     onChange={(kinship) => set((s) => ({ ...s, kinship }))} />
                          </>} />

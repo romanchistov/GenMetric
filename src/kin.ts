@@ -20,6 +20,20 @@ export function kinSex(k: string): "М" | "Ж" | undefined {
   return undefined;
 }
 
+/** НП того, чей он родственник (Андрей, Бэклог р. 3 п. 106, Роман
+ *  14.12.2026): «восприемника №2» → НП второго восприемника. `places` —
+ *  значение «Чей родств.» (как в перечне, без регистра) → НП человека. */
+export function kinPlace(kinOf: string, places: Record<string, string>): string {
+  return (places[kinOf.trim().toLowerCase().replace(/\s+/g, " ").replace("№ ", "№")] ?? "").trim();
+}
+
+/** Подставить НП родственнику: только новая запись, ИОФ набран, НП пуст. */
+export function withKinPlace<K extends Kin>(k: K, places: Record<string, string>): K {
+  if (!k.iof.trim() || k.place.trim()) return k;
+  const place = kinPlace(k.kinOf, places);
+  return place ? { ...k, place } : k;
+}
+
 /** Набран ли человек: без ИОФ «чей» и родство — не человек (спека). */
 export const kinFilled = (k: Kin) => k.iof.trim() !== "";
 

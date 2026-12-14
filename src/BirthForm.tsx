@@ -27,7 +27,7 @@ import { useNewYear } from "./newyear";
 import { FoldLine, FoldLink, foldSummary, useFold } from "./Fold";
 import Suggest from "./Suggest";
 import { EntryOrderToggle, shownOrder, useEntryOrder } from "./entryorder";
-import { kinExtra, kinFilled, kinOf, kinOfBirth, kinSex, NEW_KIN, type Kin } from "./kin";
+import { kinExtra, kinFilled, kinOf, kinOfBirth, kinPlace, kinSex, NEW_KIN, withKinPlace, type Kin } from "./kin";
 import { useFullIof } from "./FullIof";
 import { staleGuard } from "./staleguard";
 
@@ -698,6 +698,11 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const [god2Folded, foldGod2] = useFold("birth_godparent2", "Восприемник 2");
   // Изначально свёрнуты (Роман 12.11.2026: «как „Свидетели“ в „Смертях“»).
   const [kinFolded, foldKin] = useFold("birth_kin", "Родственники восприемников и родителей", true);
+  /** «Чей родств.» → НП этого человека (п. 106). */
+  const kinPlaces: Record<string, string> = {
+    "отца": father.place, "матери": mother.place,
+    "восприемника №1": god1.place, "восприемника №2": god2.place, "восприемника №3": god3.place, "восприемника №4": god4.place,
+  };
 
   /** Для остальных персон выбор из базы заполняет населённый пункт и звание. */
   function pickInto(set: (fn: (p: Person) => Person) => void) {
@@ -1527,10 +1532,18 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
                          gender={kinSex(k.kinship)} rankKind="rank"
                          placeDefaults={placeDefaults} onPlaceRenamed={renamePlace}
                          onPickPerson={(hint) => set((p) => ({ ...p, place: hint.place ?? p.place, rank: hint.rank ?? p.rank }))}
+                         onIofLeave={() => {
+                           // НП — у того, чей он родственник (п. 106): только новая запись.
+                           if (editingId !== null || k.place.trim()) return;
+                           const place = kinPlace(k.kinOf, kinPlaces);
+                           if (!place) return;
+                           set((s) => withKinPlace(s, kinPlaces));
+                           return place;
+                         }}
                          titleAfter={i === 0 ? <FoldLink block="birth_kin" onFold={() => foldKin(true)} /> : undefined}
                          before={<>
                            <Suggest label="Чей родств." kind="kin_of" value={k.kinOf} browse skipFilled only={kinOfBirth(godCount)}
-                                    onChange={(kinOf) => set((s) => ({ ...s, kinOf }))} />
+                                    onChange={(kinOf) => set((s) => (editingId === null ? withKinPlace({ ...s, kinOf }, kinPlaces) : { ...s, kinOf }))} />
                            <Suggest label="Родство" kind="kinship" value={k.kinship} browse skipFilled
                                     onChange={(kinship) => set((s) => ({ ...s, kinship }))} />
                          </>} />

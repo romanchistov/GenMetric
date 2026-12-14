@@ -3661,7 +3661,8 @@ def incident_20261214_pol_pod_oknom_sverki():
     resolve = read("src/NameResolve.tsx")
     iof = read("src/IofField.tsx")
     check("окно сверки спрашивает пол при «Оставить как в книге»",
-          "askSex && kind === \"name\" ? setSexAsked(true)" in resolve and "askSex={!roleSex}" in iof)
+          "askSex ? setSexAsked(true)" in resolve
+          and "askSex={!roleSex && (resolve.kind === \"name\" || !!resolve.sexless)}" in iof)
     rec = read("src-tauri/core/src/records.rs")
     check("отчество «как в книге» пол не угадывает", "bare.ends_with('а') { \"Ж\" }" not in rec)
 

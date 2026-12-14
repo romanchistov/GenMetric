@@ -1028,13 +1028,24 @@ SELECT DISTINCT name, name_norm, gender FROM name_dict WHERE coalesce(base_name,
 -- подсказка suggest_first_name смешивает словарь с набранным и с архивом
 -- Excel, а цель соответствия обязана быть словарным именем, иначе оно так
 -- и останется «не сверенным» (проверяющий 23.09.2026).
-SELECT DISTINCT name AS form, gender FROM name_dict
- WHERE coalesce(base_name, '') = '' AND name_norm LIKE :prefix ESCAPE '\'
-   AND (:gender IS NULL OR gender = :gender)
- ORDER BY name LIMIT :limit;
+-- Старая форма («Иулиания», «Иоанн») цели не даёт, но по ней находится её
+-- основа с пометкой: у Марии по «Иул» была только «Иулитта» (Бэклог р. 3
+-- п. 116, 14.12.2026).
+SELECT form, gender, max(note) AS note FROM (
+  SELECT name AS form, gender, NULL AS note FROM name_dict
+   WHERE coalesce(base_name, '') = '' AND name_norm LIKE :prefix ESCAPE '\'
+     AND (:gender IS NULL OR gender = :gender)
+  UNION ALL
+  SELECT d.base_name, d.gender, d.name || ' — старая форма' FROM name_dict d
+   WHERE coalesce(d.base_name, '') <> '' AND d.usage_note LIKE 'Стар%'
+     AND d.name_norm LIKE :prefix ESCAPE '\'
+     AND (:gender IS NULL OR d.gender = :gender)
+     AND EXISTS (SELECT 1 FROM name_dict b WHERE b.name = d.base_name AND coalesce(b.base_name, '') = '')
+) GROUP BY form, gender
+ ORDER BY form LIMIT :limit;
 
 -- @dict_patr_prefix
-SELECT DISTINCT form, gender FROM name_form
+SELECT DISTINCT form, gender, NULL AS note FROM name_form
  WHERE kind IN ('patr_old_m', 'patr_old_f', 'patr_m', 'patr_f')
    AND form_norm LIKE :prefix ESCAPE '\'
    AND (:gender IS NULL OR gender = :gender)

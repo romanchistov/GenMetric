@@ -456,7 +456,8 @@ def incident_20260925_otchestvo_bez_familii():
     """
     rust = strip_comments(rust_all())
     check("отчество без фамилии сверяется", "rest.len() >= 2 && looks_like_patronymic" not in rust
-          and "!not_patr && looks_like_patronymic(first_rest)" in rust)
+          # «&& !book» — отчество «как в книге» (п. 116, 14.12.2026) не спрашивается.
+          and re.search(r"!not_patr (&& !book )?&& looks_like_patronymic\(first_rest\)", rust) is not None)
     form = strip_comments(read("src/BirthForm.tsx"))
     check("после подстановки жены — к первому восприемнику", "god1Iof.current?.focus()" in form)
     css = read("src/styles.css")
@@ -3628,6 +3629,21 @@ def incident_20261211_vopros_na_mac_i_spisok():
 
 
 
+def incident_20261214_iul_v_okne_sverki():
+    """Мария (предложения пользователей 14.12.2026, Бэклог р. 3 п. 116): в
+    окне сверки по «Иул» находилась только «Иулитта» — поиск окна шёл по
+    основам словаря, а «Иулиания» — старая форма «Юлиании». Теперь старая
+    форма даёт свою основу с пометкой «Иулиания — старая форма»
+    (`dict_name_prefix`); тест крейта `kept_as_in_book`, стенд s137.
+    """
+    stmts = read("db/statements.sql")
+    blk = stmts[stmts.index("-- @dict_name_prefix"):][:1400]
+    check("окно сверки находит основу по началу старой формы",
+          "usage_note LIKE 'Стар%'" in blk and "старая форма" in blk)
+    main = read("src-tauri/src/main.rs")
+    check("пометка доходит до окна", "distance: 0, note: r.get(2)?" in main)
+
+
 def incident_20261214_otkryt_v_neaktivnom_okne():
     """Алекс и Андрей (Бэклог р. 3 п. 108, 14.12.2026): первый щелчок по
     «Открыть» в «Набрано», когда окно программы неактивно, открывал не
@@ -3739,6 +3755,7 @@ def incident_20261211_arhiv_i_familiya_materi():
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
 ИНЦИДЕНТЫ = [
+    incident_20261214_iul_v_okne_sverki,
     incident_20261214_otkryt_v_neaktivnom_okne,
     incident_20261214_mat_god_dela_i_otchestva,
     incident_20261211_arhiv_i_familiya_materi,

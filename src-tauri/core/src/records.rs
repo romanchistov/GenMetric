@@ -638,12 +638,16 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
     // Сначала соответствие, заведённое человеком: оно сильнее словаря.
     // Целевое имя ищется в словаре как обычное — с полом и основой.
     let mut lookup_word = tokens[0].to_string();
+    // «Оставить как в книге» (Бэклог р. 3 п. 116, Роман 14.12.2026) —
+    // соответствие написания самому себе: слово известно, ни с чем не
+    // связано, без замены и без пометки в примечании.
+    let as_is = |target: &str, word: &str| normalize_name(target) == normalize_name(word);
     match if missing { None } else { alias("name", tokens[0])? } {
-        Some((Some(target), _)) => {
+        Some((Some(target), _)) if !as_is(&target, tokens[0]) => {
             out.name_alias = Some(target.clone());
             lookup_word = target;
         }
-        Some((None, gender)) => {
+        Some((_, gender)) => {
             // «Новое имя»: словарь его не знает, но человек сказал, что оно есть.
             out.known_name = true;
             out.gender = gender;
@@ -687,7 +691,9 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
         // что второе слово — часть фамилии; больше не спрашивать (техдолг,
         // ревьюер 23.09 и проверяющий 24.09.2026).
         let mut not_patr = false;
+        let mut book = false;
         match alias("patr", first_rest)? {
+            Some((Some(target), _)) if as_is(&target, first_rest) => book = true,
             Some((Some(target), _)) => {
                 out.patr_alias = Some(target.clone());
                 patr_word = target;
@@ -695,7 +701,18 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             Some((None, _)) => not_patr = true,
             None => {}
         }
-        let patr: Option<(String, String, String)> = conn
+        if book {
+            // Отчество «как в книге» (п. 116): имени отца по нему не знаем;
+            // пол — по окончанию, как в подсказке отчеств («‑а» — женское).
+            let bare = first_rest.trim_end_matches('ъ');
+            out.patronymic = Some(first_rest.to_string());
+            out.patronymic_modern = Some(bare.to_string());
+            if out.gender.is_none() {
+                out.gender = Some(if bare.ends_with('а') { "Ж" } else { "М" }.to_string());
+            }
+            rest = &rest[1..];
+        }
+        let patr: Option<(String, String, String)> = if book { None } else { conn
             .query_row(
                 // Имя отца — основа словаря («Кузьма», не вариант «Казьма»):
                 // строка «отец:» под полем — современная форма (Роман 26.10.2026).
@@ -709,7 +726,7 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())? };
         if let Some((father, modern, sex)) = patr {
             out.patronymic = Some(first_rest.to_string());
             out.patronymic_modern = Some(modern);
@@ -718,7 +735,7 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
                 out.gender = Some(sex);
             }
             rest = &rest[1..];
-        } else if !not_patr && looks_like_patronymic(first_rest) {
+        } else if !not_patr && !book && looks_like_patronymic(first_rest) {
             // «Иван Пискарев Сидоров» и «Иван Пискарев» без фамилии: второе
             // слово не отчество по словарю, но стоит на месте отчества и
             // выглядит как оно — форма спросит. Без фамилии тоже (Роман
@@ -2766,6 +2783,67 @@ mod tests {
         assert_eq!(masked("*** Кулаев"), vec!["Иван Иванов Кулаев", "Иван Кулаев", "Пётр Сидоров Кулаев", "Семён Петров Кулаев", "Фёдор Иванов Кулаев"],
                    "фамилия и после имени, и после отчества");
         assert!(masked("*** К").is_empty() && masked("***").is_empty());
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// «Оставить как в книге» (Бэклог р. 3 п. 116, Роман 14.12.2026):
+    /// соответствие написания самому себе — слово известно, ни с чем не
+    /// связано, окно сверки не нужно, замены и пометки нет.
+    #[test]
+    fn kept_as_in_book() {
+        let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
+        if !seed.exists() {
+            crate::seed_missing("тест пропущен");
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("genmetric-asis-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::copy(&seed, &path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let before = parse_iof_in(&conn, "Гаврюша Фетисонов Кулаев").unwrap();
+        assert!(!before.known_name, "до решения — окно сверки");
+        let save = |kind: &str, form: &str, target: Option<&str>, gender: Option<&str>| {
+            conn.execute(&statement("alias_save").unwrap(), rusqlite::named_params! {
+                ":kind": kind, ":form": form, ":form_norm": normalize_name(form), ":target": target, ":gender": gender }).unwrap();
+        };
+        save("name", "Гаврюша", Some("Гаврюша"), Some("М"));
+        let p = parse_iof_in(&conn, "Гаврюша Фетисонов Кулаев").unwrap();
+        assert!(p.known_name && p.name_alias.is_none(), "имя как в книге — без замены");
+        assert_eq!((p.first_name_modern.as_deref(), p.gender.as_deref()), (Some("Гаврюша"), Some("М")));
+        assert_eq!(p.patr_unknown.as_deref(), Some("Фетисонов"), "отчество спрашивается отдельно");
+        save("patr", "Фетисонов", Some("Фетисонов"), None);
+        let p = parse_iof_in(&conn, "Гаврюша Фетисонов Кулаев").unwrap();
+        assert_eq!((p.patronymic.as_deref(), p.patronymic_modern.as_deref(), p.surname.as_deref(), p.patr_unknown.as_deref(),
+                    p.patr_alias.as_deref(), p.father_name.as_deref()),
+                   (Some("Фетисонов"), Some("Фетисонов"), Some("Кулаев"), None, None, None));
+        // Женское отчество — пол по окончанию; «ъ» на конце не мешает.
+        save("patr", "Фетисонова", Some("Фетисонова"), None);
+        let w = parse_iof_in(&conn, "*** Фетисонова").unwrap();
+        assert_eq!((w.patronymic.as_deref(), w.gender.as_deref(), w.surname.as_deref()), (Some("Фетисонова"), Some("Ж"), None));
+        save("patr", "Фетисоновъ", Some("Фетисоновъ"), None);
+        let m = parse_iof_in(&conn, "Петр Фетисоновъ").unwrap();
+        assert_eq!((m.patronymic_modern.as_deref(), m.gender.as_deref()), (Some("Фетисонов"), Some("М")));
+        // «Это не отчество» (цели нет) — по-прежнему фамилия.
+        save("patr", "Кулаев", None, None);
+        let f = parse_iof_in(&conn, "Петр Кулаев").unwrap();
+        assert_eq!((f.patronymic.as_deref(), f.surname.as_deref()), (None, Some("Кулаев")));
+        // Окно сверки: по началу старой формы находится её основа с пометкой
+        // («Иул» — «Юлиания», у Марии была только «Иулитта»).
+        let found: Vec<(String, Option<String>)> = {
+            let mut st = conn.prepare(&statement("dict_name_prefix").unwrap()).unwrap();
+            st.query_map(rusqlite::named_params! { ":prefix": "иул%", ":gender": "Ж", ":limit": 12 },
+                         |r| Ok((r.get(0)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+        };
+        assert!(found.contains(&("Юлиания".to_string(), Some("Иулиания — старая форма".to_string()))), "{found:?}");
+        assert!(found.contains(&("Иулитта".to_string(), None)), "{found:?}");
+        let patr: i64 = conn.prepare(&statement("dict_patr_prefix").unwrap()).unwrap()
+            .query_map(rusqlite::named_params! { ":prefix": "иул%", ":gender": "Ж", ":limit": 12 },
+                       |r| r.get::<_, Option<String>>(2)).unwrap().count() as i64;
+        assert!(patr > 0, "окно отчеств — с той же третьей колонкой");
+        // Связь со словарём («Изменить» на «ⓘ О программе») — снова замена.
+        save("name", "Гаврюша", Some("Гавриил"), Some("М"));
+        assert_eq!(parse_iof_in(&conn, "Гаврюша").unwrap().name_alias.as_deref(), Some("Гавриил"));
         drop(conn);
         let _ = std::fs::remove_file(&path);
     }

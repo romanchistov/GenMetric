@@ -22,6 +22,16 @@ const SHOWN = 300;
 /** Отбор без учёта регистра, «ё» и конечного «ъ» — как сверка со словарём. */
 const fold = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/ъ(?=\s|$)/g, "").trim();
 
+/** «Оставить как в книге» (п. 116) — соответствие написания самому себе. */
+const asIs = (form: string, target: string | null) => !!target && fold(form) === fold(target);
+
+/** Строка перечня: связь, «как в книге» или прежние решения без цели. */
+function aliasText(a: Alias): string {
+  if (asIs(a.form, a.target)) return `«${a.form}» — как в книге`;
+  if (a.target) return `«${a.form}» → «${a.target}»`;
+  return `«${a.form}» — ${a.kind === "patr" ? "не отчество" : "новое имя"}`;
+}
+
 export default function AliasesBlock() {
   const [all, setAll] = useState<Alias[] | null>(null);
   const [query, setQuery] = useState("");
@@ -44,7 +54,8 @@ export default function AliasesBlock() {
     try {
       // Пол «нового имени» — прежний (п. 34б): «Изменить» его не теряет.
       await invoke("alias_save", { kind: a.kind, form: a.form, target, gender: a.gender ?? null });
-      setNote(target ? `«${a.form}» теперь становится «${target}». Набранные записи не изменились.`
+      setNote(target && asIs(a.form, target) ? `«${a.form}» остаётся как в книге. Набранные записи не изменились.`
+        : target ? `«${a.form}» теперь становится «${target}». Набранные записи не изменились.`
         : `«${a.form}» запомнено как не отчество. Набранные записи не изменились.`);
       await load();
     } catch (e) {
@@ -101,8 +112,11 @@ export default function AliasesBlock() {
             <tbody>
               {shown.slice(0, SHOWN).map((a) => (
                 <tr key={`${a.kind}|${a.form_norm}`} data-alias={a.form}>
-                  <td>{a.target ? `«${a.form}» → «${a.target}»` : `«${a.form}» — ${a.kind === "patr" ? "не отчество" : "новое имя"}`}</td>
-                  <td className="fieldhint">{a.target ? (a.kind === "patr" ? "отчество" : "имя") : ""}</td>
+                  <td>{aliasText(a)}</td>
+                  <td className="fieldhint">
+                    {a.target ? (a.kind === "patr" ? "отчество" : "имя") : ""}
+                    {asIs(a.form, a.target) ? ", без документальной формы" : ""}
+                  </td>
                   <td>
                     <button type="button" className="linkish" data-alias-change onClick={() => { setNote(null); setEditing(a); }}>
                       Изменить
@@ -131,6 +145,7 @@ export default function AliasesBlock() {
           onPick={(v) => void change(editing, v)}
           onCancel={() => setEditing(null)}
           onNotPatr={() => void change(editing, null)}
+          onKeep={() => void change(editing, editing.form)}
           cancelLabel="Не менять"
         />
       )}

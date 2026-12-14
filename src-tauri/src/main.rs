@@ -692,7 +692,7 @@ fn dict_search(app: State<App>, prefix: String, kind: String, gender: Option<Str
             .query_map(rusqlite::named_params! {
                 ":prefix": like_prefix(&normalize_name(&prefix)), ":gender": gender,
                 ":limit": limit.unwrap_or(12).clamp(1, 50),
-            }, |r| Ok(Similar { value: r.get(0)?, gender: r.get(1)?, distance: 0, note: None }))
+            }, |r| Ok(Similar { value: r.get(0)?, gender: r.get(1)?, distance: 0, note: r.get(2)? }))
             .map_err(|e| e.to_string())?;
         let mut out = Vec::new();
         for row in rows {

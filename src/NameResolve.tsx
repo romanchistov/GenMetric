@@ -30,6 +30,9 @@ type Props = {
   onCancel: () => void;
   /** «Это не отчество» — запомнить и больше не спрашивать. */
   onNotPatr?: () => void;
+  /** «Оставить как в книге» (Бэклог р. 3 п. 116, Роман 14.12.2026): слово
+   *  остаётся как написано, ни с чем не связано; окно больше не спросит. */
+  onKeep?: () => void;
   /** Подпись кнопки отмены: из «Запомненных написаний» набора нет. */
   cancelLabel?: string;
 };
@@ -38,7 +41,7 @@ type Props = {
  *  2026-12-03-dokumentalnye-imena): оно первым среди похожих. */
 type Row = { value: string; gender: string | null; note?: string };
 
-export default function NameResolve({ word, kind, gender, onPick, onCancel, onNotPatr, cancelLabel }: Props) {
+export default function NameResolve({ word, kind, gender, onPick, onCancel, onNotPatr, onKeep, cancelLabel }: Props) {
   const [query, setQuery] = useState("");
   const [similar, setSimilar] = useState<Row[]>([]);
   const [found, setFound] = useState<Row[]>([]);
@@ -131,6 +134,11 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
         <button type="button" className="primary" disabled={!list.length} onClick={pick}>
           Запомнить
         </button>
+        {onKeep && (
+          <button type="button" className="toggle" data-keep-as-is onClick={onKeep}>
+            Оставить как в книге
+          </button>
+        )}
         {kind === "patr" && (
           <button type="button" className="toggle" onClick={onNotPatr ?? onCancel}>
             Это не отчество

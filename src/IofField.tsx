@@ -609,6 +609,22 @@ export default function IofField({
       .catch((e) => report("Не удалось разобрать имя, отчество и фамилию", e));
   }
 
+  /** «Оставить как в книге» (п. 116): соответствие написания самому себе —
+   *  поле не меняется, пометки нет; дальше — как после выбора (отчество
+   *  сверится следующим окном). Пол имени — заданный ролью, не угаданный. */
+  async function resolveKeep() {
+    if (!resolve) return;
+    const sex = resolve.kind === "name" && !genderGuessed ? gender ?? null : null;
+    try {
+      await invoke("alias_save", { kind: resolve.kind, form: resolve.word, target: resolve.word, gender: sex });
+    } catch (e) {
+      report(`Не удалось запомнить «${resolve.word}» как в книге`, e);
+      return;
+    }
+    reparseAfterAlias();
+    afterResolve();
+  }
+
   /** «Это не отчество»: запомнить, поле не меняется, фокус дальше. */
   async function resolveNotPatr() {
     if (!resolve) return;
@@ -864,6 +880,7 @@ export default function IofField({
             onPick={(v) => void resolvePick(v)}
             onCancel={resolveCancel}
             onNotPatr={() => void resolveNotPatr()}
+            onKeep={() => void resolveKeep()}
           />
         )}
         {/* Что программа поняла: современное написание и пол. Строка появляется

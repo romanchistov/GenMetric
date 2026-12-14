@@ -349,7 +349,16 @@ export default function App() {
   // прокручивает только к полю вне окна, а поле под прилипшей кнопкой
   // «Сохранить» считает видимым — отсюда scroll-margin в styles.css.
   useEffect(() => {
+    // Окно снова стало активным (Алекс и Андрей, Бэклог р. 3 п. 108): WebView
+    // сам возвращает фокус последнему полю, и прокрутка к нему уводила из-под
+    // мыши кнопку «Открыть» в «Набрано» между нажатием и отпусканием — первый
+    // щелчок попадал в поле формы. Возврат фокуса окну страницу не двигает.
+    let away = false;
+    const leave = () => { away = true; };
+    // Фокус вернулся не в поле — отметка не ждёт следующего перехода клавишами.
+    const returned = () => { window.setTimeout(() => { away = false; }, 200); };
     const on = (e: FocusEvent) => {
+      if (away) { away = false; return; }
       const el = e.target as HTMLElement | null;
       // Только поля ввода. Кнопка получает фокус на нажатии мыши, и прокрутка
       // между нажатием и отпусканием уводила её из-под курсора — щелчок
@@ -358,6 +367,8 @@ export default function App() {
           || el.closest(".modal, .savebar")) return;
       el.scrollIntoView({ block: "nearest" });
     };
+    window.addEventListener("blur", leave);
+    window.addEventListener("focus", returned);
     document.addEventListener("focusin", on);
     // Кнопка «Сохранить» — продолжение полей формы (Enter на последнем поле
     // ведёт на неё, focus.ts): Shift+Enter и ↑ на ней — назад, к последнему
@@ -376,6 +387,8 @@ export default function App() {
     };
     document.addEventListener("keydown", back, true);
     return () => {
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("focus", returned);
       document.removeEventListener("focusin", on);
       document.removeEventListener("keydown", back, true);
     };

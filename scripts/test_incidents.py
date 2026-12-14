@@ -3628,6 +3628,22 @@ def incident_20261211_vopros_na_mac_i_spisok():
 
 
 
+def incident_20261214_otkryt_v_neaktivnom_okne():
+    """Алекс и Андрей (Бэклог р. 3 п. 108, 14.12.2026): первый щелчок по
+    «Открыть» в «Набрано», когда окно программы неактивно, открывал не
+    запись, а ставил курсор в поле формы; второй — работал. Окно,
+    становясь активным, само возвращает фокус последнему полю, а
+    автопрокрутка к полю в фокусе (`App.tsx`, `focusin`) двигала страницу
+    между нажатием и отпусканием мыши. Теперь фокус, вернувшийся после
+    ухода из окна (`blur` окна), страницу не прокручивает. Стенд s136.
+    """
+    app = strip_comments(read("src/App.tsx"))
+    on = app[app.index("let away = false;"):][:900] if "let away = false;" in app else ""
+    check("возврат фокуса окну не прокручивает к полю (п. 108)",
+          'window.addEventListener("blur", leave)' in app and "if (away) { away = false; return; }" in on
+          and on.index("if (away)") < on.index("scrollIntoView") if "scrollIntoView" in on else False)
+
+
 def incident_20261214_mat_god_dela_i_otchestva():
     """Денис (Бэклог р. 3 п. 45; видео 14.12.2026, версия 1.0.9): после
     «Сохранить и следующая» мать оставалась в новой записи — уже с фамилией
@@ -3723,6 +3739,7 @@ def incident_20261211_arhiv_i_familiya_materi():
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
 ИНЦИДЕНТЫ = [
+    incident_20261214_otkryt_v_neaktivnom_okne,
     incident_20261214_mat_god_dela_i_otchestva,
     incident_20261211_arhiv_i_familiya_materi,
     incident_20261211_vopros_na_mac_i_spisok,

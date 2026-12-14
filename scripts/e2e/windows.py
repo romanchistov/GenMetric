@@ -164,6 +164,16 @@ def edit_and_save(driver, wait, scope, css, count, expect):
     check("режим правки снят", not driver.find_elements(By.CSS_SELECTOR, f"{css} .editbar"))
 
 
+def keep_edit(driver):
+    """Esc у записи на правке, когда закрывать нечего, — «Отменить правку?»
+    (п. 109, 14.12.2026). Сценарию нужна правка: отвечаем «Отмена»."""
+    time.sleep(0.15)
+    for b in driver.find_elements(By.CSS_SELECTOR, '.modal[data-modal="ask"] [data-ask-no]'):
+        if b.is_displayed():
+            b.click()
+            time.sleep(0.2)
+
+
 def fill(driver, label, value, scope="//"):
     el = field(driver, label, scope)
     el.clear()
@@ -179,6 +189,7 @@ def fill(driver, label, value, scope="//"):
         el.send_keys(Keys.CONTROL, "a")
         el.send_keys(value)
     el.send_keys(Keys.ESCAPE)  # закрыть подсказку, если открылась
+    keep_edit(driver)
 
 
 def fill_case(driver, label, value, last=False):

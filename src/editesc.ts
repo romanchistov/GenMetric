@@ -48,7 +48,9 @@ export function useEscCancel(root: RefObject<HTMLElement | null>, editingId: num
       // Три формы живут в окне сразу — только видимая.
       if (!el || el.offsetParent === null || escTaken(e)) return;
       e.preventDefault();
-      const changed = snap.current !== null && snap.current !== formSnapshot(el);
+      // Снимка ещё нет (Esc в первые доли секунды) — меняли ли, неизвестно:
+      // спросить, а не отменить молча (сборка ветки 14.12.2026).
+      const changed = snap.current === null || snap.current !== formSnapshot(el);
       if (!changed) { cancelRef.current(); return; }
       asking = true;
       void ask("Отменить правку? Изменения в записи не сохранятся.", { yes: "Отменить правку" })

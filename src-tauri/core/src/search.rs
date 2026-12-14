@@ -808,9 +808,19 @@ impl Index {
             .collect()
     }
 
-    /// Ключ без номера записи или части («…#12.3», «…~2»).
-    fn base_key(key: &str) -> &str {
-        key.split(['#', '~']).next().unwrap_or(key)
+    /// Ключ без номера записи или части («…#12.3», «…~12.3»). Метку
+    /// отчества синонимов («кузьма#м») не трогать: после неё — фамилия
+    /// (ревьюер 14.12.2026 — тёзками выходили люди с разными фамилиями).
+    fn base_key(mut key: &str) -> &str {
+        while let Some((head, tail)) = key.rsplit_once(['#', '~']) {
+            let stamp = tail.split_once('.').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty()
+                && a.bytes().all(|c| c.is_ascii_digit()) && b.bytes().all(|c| c.is_ascii_digit()));
+            if !stamp {
+                break;
+            }
+            key = head;
+        }
+        key
     }
 
     /// Тёзки отца (тот же ИОФ и НП), которые могли быть отцом ребёнка года
@@ -1752,6 +1762,10 @@ mod tests {
         }
         save_entry(&conn, &entry(3, 1810, 1, 3, "3", vec![PersonInput { sort_order: 10, age_years: Some(30), ..person("deceased", 10,
             ("Ирина", "Агеева", "Дудина"), ("Ирина", "Агеевна"), "Тестово", "", "Ж") }])).unwrap();
+        // Ефим Кузьмич другой фамилии — не тёзка (ревьюер 14.12.2026: метка
+        // отчества «кузьма#м» в ключе обрезала фамилию).
+        save_entry(&conn, &entry(1, 1790, 2, 4, "8", vec![kid("Ефим", "М"),
+            person("father", 20, ("Кузьма", "Ильин", "Сомов"), ("Кузьма", "Ильич"), "Тестово", "крестьянин", "М")])).unwrap();
         // Тёзки: два Ефима, сыновья Кузьмы Дудина, 1784 и 1791 (оговорка Олега).
         let kuzma = person("father", 20, ("Кузьма", "Петров", "Дудин"), ("Кузьма", "Петрович"), "Тестово", "крестьянин", "М");
         for year in [1784, 1791] {
@@ -1777,6 +1791,10 @@ mod tests {
             .find(|h| years(&open(h)).iter().any(|y| y.1 == "namesake"));
         let od = open(other.expect("тёзка видит детей отца как «возможно»"));
         assert_eq!((od.born, years(&od)), (Some(1791), vec![(1812, "namesake")]), "тёзке — «возможно», только с 17 лет");
+        let somov = find("ефим кузьмич сомов");
+        assert!(somov.iter().all(|h| open(h).maybe_children.is_empty()), "другая фамилия — не тёзка");
+        assert_eq!(Index::base_key("ефим кузьма#м дудин#12.3"), "ефим кузьма#м дудин");
+        assert_eq!(Index::base_key("ефим кузьма#м дудин~12.3"), "ефим кузьма#м дудин");
         drop(conn);
         let _ = std::fs::remove_file(path);
     }
@@ -1940,9 +1958,8 @@ mod tests {
         }
     }
 
-    /// Связи «семьи целиком» на настоящей базе — только у разработчика:
-    /// GENMETRIC_SEARCH_DB=/путь/база.sqlite \
-    ///   cargo test -p genmetric-core --release family_real -- --ignored --nocapture
+    /// Дети «возможно» (п. 105) на настоящей базе:
+    ///   GENMETRIC_SEARCH_DB=… cargo test -p genmetric-core --release maybe_real -- --ignored --nocapture
     #[test]
     #[ignore]
     fn maybe_real() {
@@ -1964,6 +1981,9 @@ mod tests {
                  index.persons.len(), started.elapsed());
     }
 
+    /// Связи «семьи целиком» на настоящей базе — только у разработчика:
+    /// GENMETRIC_SEARCH_DB=/путь/база.sqlite \
+    ///   cargo test -p genmetric-core --release family_real -- --ignored --nocapture
     #[test]
     #[ignore]
     fn family_real() {

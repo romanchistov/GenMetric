@@ -151,7 +151,7 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
         </button>
         {onKeep && !sexAsked && (
           <button type="button" className="toggle" data-keep-as-is
-                  onClick={() => (askSex && kind === "name" ? setSexAsked(true) : onKeep(null))}>
+                  onClick={() => (askSex ? setSexAsked(true) : onKeep(null))}>
             Оставить как в книге
           </button>
         )}

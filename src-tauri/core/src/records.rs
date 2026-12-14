@@ -692,8 +692,9 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
         // ревьюер 23.09 и проверяющий 24.09.2026).
         let mut not_patr = false;
         let mut book = false;
+        let mut book_gender: Option<String> = None;
         match alias("patr", first_rest)? {
-            Some((Some(target), _)) if as_is(&target, first_rest) => book = true,
+            Some((Some(target), g)) if as_is(&target, first_rest) => { book = true; book_gender = g; }
             Some((Some(target), _)) => {
                 out.patr_alias = Some(target.clone());
                 patr_word = target;
@@ -708,6 +709,10 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             let bare = first_rest.trim_end_matches('ъ');
             out.patronymic = Some(first_rest.to_string());
             out.patronymic_modern = Some(bare.to_string());
+            // Пол, выбранный человеком в окне сверки отчества (имя пола не дало).
+            if out.gender.is_none() {
+                out.gender = book_gender;
+            }
             rest = &rest[1..];
         }
         let patr: Option<(String, String, String)> = if book { None } else { conn
@@ -2820,6 +2825,11 @@ mod tests {
         save("patr", "Фетисонова", Some("Фетисонова"), None);
         let w = parse_iof_in(&conn, "*** Фетисонова").unwrap();
         assert_eq!((w.patronymic.as_deref(), w.gender.as_deref(), w.surname.as_deref()), (Some("Фетисонова"), None, None));
+        // Пол, выбранный в окне отчества (имя пола не дало), — берётся
+        // (ревьюер 14.12.2026).
+        save("patr", "Агеевны", Some("Агеевны"), Some("Ж"));
+        let k = parse_iof_in(&conn, "*** Агеевны").unwrap();
+        assert_eq!(k.gender.as_deref(), Some("Ж"), "пол — из окна отчества");
         save("patr", "Ивановны", Some("Ивановны"), None);
         let g = parse_iof_in(&conn, "*** Ивановны").unwrap();
         assert_eq!((g.patronymic.as_deref(), g.gender.as_deref()), (Some("Ивановны"), None), "«Ивановны» — не мужской");

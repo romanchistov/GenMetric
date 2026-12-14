@@ -480,7 +480,7 @@ export default function IofField({
   // Не при наборе: пока слово не дописано, оно почти всегда «неизвестно».
   // И не при сохранении: Ctrl+Enter упёрся бы в окно посреди потока. Уход
   // из поля — Enter, Tab, стрелка, клик мимо — момент, когда слово готово.
-  const [resolve, setResolve] = useState<{ word: string; kind: "name" | "patr" } | null>(null);
+  const [resolve, setResolve] = useState<{ word: string; kind: "name" | "patr"; sexless?: boolean } | null>(null);
   /** Пол, заданный ролью (не угаданный по имени в этом же поле). */
   const roleSex = !genderGuessed ? gender ?? null : null;
   const valueRef = useRef(value);
@@ -564,7 +564,9 @@ export default function IofField({
     if (p.patr_unknown) {
       // Имя уже подставлено (если было чем), отчество — следующим окном:
       // «Такой же принцип и с отчеством» (Роман 23.09.2026).
-      setResolve({ word: toks[1], kind: "patr" });
+      // Имя пола не дало («***», имя «как в книге» без пола) — пол
+      // спрашивает окно отчества (ревьюер 14.12.2026, п. 120).
+      setResolve({ word: toks[1], kind: "patr", sexless: !p.gender });
     }
   }
 
@@ -618,7 +620,7 @@ export default function IofField({
     if (!resolve) return;
     // Пол имени: задан ролью — её, иначе — выбранный в окне (п. 120).
     // Отчество пола не несёт.
-    const sex = resolve.kind !== "name" ? null : roleSex ?? asked;
+    const sex = resolve.kind === "name" || resolve.sexless ? roleSex ?? asked : null;
     try {
       await invoke("alias_save", { kind: resolve.kind, form: resolve.word, target: resolve.word, gender: sex });
     } catch (e) {
@@ -885,7 +887,7 @@ export default function IofField({
             onCancel={resolveCancel}
             onNotPatr={() => void resolveNotPatr()}
             onKeep={(sex) => void resolveKeep(sex)}
-            askSex={!roleSex}
+            askSex={!roleSex && (resolve.kind === "name" || !!resolve.sexless)}
           />
         )}
         {/* Что программа поняла: современное написание и пол. Строка появляется

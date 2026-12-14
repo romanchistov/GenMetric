@@ -222,21 +222,24 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
   const placed = useRef(false);
 
   function load() {
-    invoke<{ columns: Column[] }>("list_case", { arch })
-      .then((c) => setCols(c.columns))
-      .catch((e) => report("Не удалось прочитать колонки списка", e));
-    invoke<Row[]>("list_rows", { arch })
-      .then((r) => {
+    // Колонки и строки — вместе: значения «повторять» последней строки
+    // подставляются по колонкам (Олег 14.12.2026, Бэклог р. 3 п. 123: при
+    // первом открытии они были пусты).
+    Promise.all([invoke<{ columns: Column[] }>("list_case", { arch }), invoke<Row[]>("list_rows", { arch })])
+      .then(([c, r]) => {
+        setCols(c.columns);
         setRows(r);
-        // Начало работы — с места последней строки: НП, блок, страница.
+        // Начало работы — с места последней строки: НП, страница, «повторять».
         const last = r[r.length - 1];
         if (!placed.current) {
           placed.current = true;
           if (!last) return;
           setPlace(last.place ?? ""); setPage(last.page ?? "");
+          const keep = Object.fromEntries(c.columns.filter((x) => x.repeat && last.vals[x.id]).map((x) => [x.id, last.vals[x.id]]));
+          setVals((v) => ({ ...keep, ...v }));
         }
       })
-      .catch((e) => report("Не удалось прочитать строки списка", e));
+      .catch((e) => report("Не удалось прочитать список", e));
   }
   useEffect(load, [arch]);
   // «Колонки…» сохранили на «Делах» — форма перечитывает колонки.
@@ -364,9 +367,12 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
       focusNextField(e.currentTarget, -1);
     }
   }
+  // В `.fieldbody` — высота поля как в метрических книгах (Роман 14.12.2026, п. 128).
   const plain = (value: string, onChange: (v: string) => void, attrs: Record<string, string> = {}) => (
-    <input data-field value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={keys}
-           autoComplete="off" spellCheck={false} {...attrs} />
+    <div className="fieldbody">
+      <input data-field value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={keys}
+             autoComplete="off" spellCheck={false} {...attrs} />
+    </div>
   );
 
   function field(c: Column) {

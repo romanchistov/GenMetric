@@ -462,16 +462,20 @@ function CaseDialog({ initial, onClose, onDone }: {
           </select>
         ) : <b>{isList(c) ? "Список" : "Метрическая книга"}</b>}
       </div>
-      {isList(c) && (
-        <div className="row fod">
-          <div className="field">
-            <label>Наименование</label>
+      {/* «Наименование» и «Год» — каждое своей строкой, как «Церковь» и
+          «Село» (Роман 14.12.2026, п. 131). */}
+      {isList(c) && (<>
+        <div className="field">
+          <label>Наименование</label>
+          <div className="fieldbody">
             <input data-field data-case-field="list_title" value={c.list_title ?? ""} onKeyDown={plainKeys}
                    autoComplete="off" spellCheck={false} placeholder="Список избирателей"
                    onChange={(e) => setC((prev) => ({ ...prev, list_title: e.target.value || null }))} />
           </div>
-          <div className="field short">
-            <label>Год</label>
+        </div>
+        <div className="field">
+          <label>Год</label>
+          <div className="fieldbody">
             <input data-field data-case-field="list_year" value={c.list_year ?? ""} onKeyDown={plainKeys} inputMode="numeric"
                    autoComplete="off"
                    onChange={(e) => {
@@ -480,7 +484,7 @@ function CaseDialog({ initial, onClose, onDone }: {
                    }} />
           </div>
         </div>
-      )}
+      </>)}
       <Suggest label="Архив" kind="archive" browse value={c.archive ?? ""} onChange={set("archive")} />
       <div className="row fod">
         {text("Фонд", "fond")}

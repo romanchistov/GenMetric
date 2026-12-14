@@ -827,6 +827,14 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
 .savebar.editing { display: flex; gap: 0.5em; align-items: stretch; }
 .savebar.editing > button.primary { flex: 1; }
 .savebar.editing > button.danger { flex: none; }
+/* Строка списка на правке (Роман, Олег, Нинель 14.12.2026, пп. 125, 129):
+   «Сохранить изменения» — во всю ширину, надпись в одну строку; «Отменить»
+   и «Удалить строку» под ней, одной ширины. Ничего не выходит за колонку
+   формы на скан. */
+.listform .savebar.editing { flex-wrap: wrap; row-gap: 0.35em; }
+.listform .savebar.editing > button.primary { flex: 1 1 100%; white-space: nowrap; }
+.listform .savebar.editing > button.toggle,
+.listform .savebar.editing > button.danger { flex: 1 1 0; min-width: 0; white-space: nowrap; padding: 0.45em 0.8em; box-sizing: border-box; }
 /* Смена прихода — важное действие: строка крупнее и выделена. */
 .parishrow.main {
   font-size: 1rem; padding: 0.45em 0.7em; margin-bottom: 0.5em;
@@ -834,6 +842,10 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
   justify-content: space-between; align-items: center;
 }
 .parishrow.main button.toggle { width: auto; flex: 0 0 auto; padding: 0.35em 1.1em; font-size: 0.95rem; }
+/* Узкая колонка: кнопки переносятся под название, а не ломают его по
+   буквам (Нинель 14.12.2026, п. 127). */
+.parishrow.main { flex-wrap: wrap; row-gap: 0.35em; }
+.parishrow.main > span { flex: 1 1 10em; min-width: 0; }
 /* Фонд, опись, дело: подпись короткая — место отдаём значению. */
 .row.fod .field { grid-template-columns: auto 1fr; gap: 0.35em; }
 /* «Стр.»: «1038об-1039» целиком. */
@@ -885,8 +897,10 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
   .pair.npair { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 }
 /* Ребёнок и флажок «незаконнорожд.» — одной строкой: высоту не занимает. */
-.childline { display: flex; align-items: flex-start; gap: 0.5em; }
-.childline > .field { flex: 1; min-width: 0; }
+/* В узкой колонке рядом со сканом флажок уходит под поле, а не сжимает
+   имя ребёнка и его подсказку (Нинель 14.12.2026, п. 127). */
+.childline { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 0.5em; }
+.childline > .field { flex: 1 1 16em; min-width: 0; }
 .childline > .unknownbox { padding-top: 0.25em; }
 /* Блок размера шрифта уже: при окне 380 px верхняя строка уходила за край. */
 .scale { gap: 0.15em; }
@@ -1407,6 +1421,11 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 .archrow { padding: 0.45em 0.6em; border: 0.0625em solid #dfe6ee; border-radius: 0.4em; }
 .archhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.8em; justify-content: space-between; }
 .archbtns { display: inline-flex; gap: 0.8em; }
+/* Ссылки — справа от названия и у дела-списка (у него их четыре): переносится
+   название, а не ссылки под него (Роман 14.12.2026, п. 132). */
+.archhead { flex-wrap: nowrap; }
+.archhead > b { flex: 1 1 auto; min-width: 0; }
+.archbtns { flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .archgroup { margin: 0.6em 0 0.2em; font-size: 0.95rem; display: inline; }
 .archdone > summary { cursor: pointer; margin: 0.2em 0 0.4em; }
 .archrow[data-arch-done] { opacity: 0.75; }
@@ -1430,7 +1449,7 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 .listcol .colno { color: var(--muted); text-align: right; }
 .listcol .colmove { display: flex; gap: 0.2em; }
 .listcol .colname { display: flex; flex-direction: column; min-width: 0; }
-.listcol .colname > input { width: 100%; min-width: 0; }
+.listcol .colname > input { width: 100%; min-width: 0; padding: 0.16em 0.5em; line-height: 1.25; }
 .listcol .colname > .fieldhint { font-size: 0.75rem; margin-left: 0.2em; }
 .listcol .colrepeat { display: flex; align-items: center; gap: 0.35em; white-space: nowrap; }
 .listcol .colrepeat > input { width: auto; margin: 0; }
@@ -1439,7 +1458,9 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 .listhead { display: flex; flex-direction: column; gap: 0.12em; }
 .listfields { display: flex; flex-wrap: wrap; gap: 0 0.6em; }
 .listfields > div { flex: 1 1 100%; }
-.listfields > .listshort { flex: 1 1 9em; }
+/* Короткое поле — с подписью не уже 15em: иначе без «в столбик» в узкой
+   колонке поле сжималось до двух букв (Нинель 14.12.2026, п. 130). */
+.listfields > .listshort { flex: 1 1 15em; }
 /* «Всегда в столбик» — и в «Списке»: каждое поле своей строкой (Нинель
    10.12.2026, Бэклог р. 3 п. 96). */
 :root.onecol .listfields > .listshort { flex: 1 1 100%; }

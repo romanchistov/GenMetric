@@ -1138,7 +1138,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   return (
     <FormYear.Provider value={year}>
     <FormNew.Provider value={editingId === null}>
-    <div onKeyDown={hotkeys} ref={root} className="death formroot">
+    <div onKeyDown={hotkeys} ref={root} className="death formroot" data-form-name="Смерти">
       {/* Предохранитель «забытая страница» (Роман 07.10.2026): не останавливает
           набор и пропадает сам, когда страницу сменили. */}
       {pageGuard && (

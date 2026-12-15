@@ -421,7 +421,7 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
     return first || "—";
   };
   return (
-    <div className="formroot listform" ref={root} data-list-form
+    <div className="formroot listform" ref={root} data-list-form data-form-name={FORM}
          onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(); } }}>
       {cols.length === 0 ? (
         <p className="hint" data-list-no-columns>У этого списка ещё нет колонок: на вкладке «Дела» у дела — «Колонки…».</p>

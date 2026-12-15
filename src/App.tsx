@@ -13,6 +13,7 @@ import DeathForm from "./DeathForm";
 import { ClergyProvider } from "./clergy";
 import { report, warn } from "./errors";
 import { dirtyForms } from "./dirty";
+import { listenNewEntry } from "./newentry";
 import { FIELDS } from "./focus";
 import ArchiveBlock from "./ArchiveBlock";
 import AliasesBlock from "./AliasesBlock";
@@ -308,6 +309,8 @@ export default function App() {
     // Курсор — в то же поле, откуда ушли: набор продолжается с того же места.
     setTimeout(() => { if (el && el.isConnected && el.offsetParent !== null) el.focus(); }, 0);
   }
+  // Ctrl+N (⌘N) — новая запись в видимой форме (п. 112, `src/newentry.ts`).
+  useEffect(() => listenNewEntry(), []);
   // Ctrl+Enter (⌘+Enter на Mac) — сохранить запись, и когда курсор не в
   // поле формы: после щелчка по скану, по пустому месту, по кнопке (Роман
   // 12.11.2026, п. 141: на Mac «шорткат просто не перехватывается»). Формы

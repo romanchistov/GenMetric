@@ -25,7 +25,7 @@ export function guardBrowser(): () => void {
     // AltGr на Windows приходит как Ctrl+Alt — это ввод символа, не клавиша браузера.
     const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
     if (e.key === "F5" || e.key === "BrowserRefresh" || e.key === "BrowserBack" || e.key === "BrowserForward"
-        || (mod && ["KeyR", "KeyP", "KeyS"].includes(e.code))) {
+        || (mod && ["KeyR", "KeyP", "KeyS", "KeyN"].includes(e.code))) {
       e.preventDefault();
     }
   };

@@ -1280,7 +1280,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   return (
     <FormYear.Provider value={year}>
     <FormNew.Provider value={editingId === null}>
-    <div onKeyDown={hotkeys} ref={root} className="birth formroot">
+    <div onKeyDown={hotkeys} ref={root} className="birth formroot" data-form-name="Рождения">
       {/* Предохранитель «забытая страница» (Роман 07.10.2026): не останавливает
           набор и пропадает сам, когда страницу сменили. */}
       {pageGuard && (

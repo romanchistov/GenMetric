@@ -30,6 +30,11 @@ export function setClearer(form: string, clear: (() => void) | null): void {
   else clearers.delete(form);
 }
 
+/** Очищает одну форму (Ctrl+N, п. 112). */
+export function clearForm(form: string): void {
+  clearers.get(form)?.();
+}
+
 /** Очищает формы с несохранённым. */
 export function clearDirtyForms(): void {
   for (const form of dirtyForms()) clearers.get(form)?.();

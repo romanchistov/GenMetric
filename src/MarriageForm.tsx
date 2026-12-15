@@ -681,7 +681,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
   return (
     <FormYear.Provider value={year}>
     <FormNew.Provider value={editingId === null}>
-    <div onKeyDown={hotkeys} ref={root} className="marriage formroot">
+    <div onKeyDown={hotkeys} ref={root} className="marriage formroot" data-form-name="Браки">
       {/* Предохранитель «забытая страница» (Роман 07.10.2026): не останавливает
           набор и пропадает сам, когда страницу сменили. */}
       {pageGuard && (

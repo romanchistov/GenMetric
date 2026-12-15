@@ -19,6 +19,7 @@ import { dismissWarn, report, warn } from "./errors";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { AUTO_RANK_WITNESS, useParishFlag } from "./flags";
 import { setClearer, setDirty } from "./dirty";
+import { editEnded, notFromReview } from "./reviewback";
 import { useEscCancel } from "./editesc";
 import { marriageOrderWord, maskFragment, nameLost, rankForRole, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
@@ -501,7 +502,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
   // «Очистить» в окне «Приходы» (Роман 03.11.2026): правка — как «Отменить»,
   // новая запись — как «следующая».
   useEffect(() => {
-    setClearer("Браки", () => (editingId !== null ? restoreAfterEdit() : next()));
+    setClearer("Браки", () => { notFromReview(); if (editingId !== null) restoreAfterEdit(); else next(); });
     return () => setClearer("Браки", null);
   });
 
@@ -589,6 +590,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
 
   useEscCancel(root, editingId, () => restoreAfterEdit());
   function restoreAfterEdit() {
+    const ended = editingId;
     const b = beforeEdit.current;
     beforeEdit.current = null;
     entryScan.closed();
@@ -601,6 +603,8 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
     freshWhileEditing.current = false;
     yearWhileEditing.current = null;
     clergyState.close();
+    // Запись открыта из «Списка на сверку…» — назад к нему (п. 110).
+    editEnded(ended);
   }
 
   /** Следующая запись: страница, год, месяц и причт остаются. */

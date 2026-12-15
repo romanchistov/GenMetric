@@ -87,6 +87,34 @@ console.log("\nБлок «Семья»\n");
   check("брат умершего — не родитель, в «Семью» не идёт",
         family([ev(3, m("deceased_relative", "Пётр", { kinship: "брат" }), [m("deceased", "Иван")])]).spouses.length === 0);
 }
+{
+  // П. 139 (Ruslan, чат 15.12.2026): дочь, известная только по смерти 1894 в
+  // 12 лет (род. ок. 1882), стояла у жены, на которой отец женился в 1888.
+  const al = (role, extra = {}) => m(role, "Александр Петров", { gender: "М", ...extra });
+  const olga = m("bride", "Ольга Иванова", { gender: "Ж" });
+  const favsta = m("bride", "Фавста Сидорова", { gender: "Ж" });
+  const wed1 = ev(2, al("groom"), [olga], { year: 1878, entry_id: 11 });
+  const wed3 = ev(2, al("groom"), [favsta], { year: 1888, entry_id: 12 });
+  const kidF = ev(1, al("father"), [m("child", "Александр", { gender: "М" }), m("mother", "Фавста Сидорова", { gender: "Ж" })], { year: 1890, entry_id: 13 });
+  const kidO = ev(1, al("father"), [m("child", "Петр", { gender: "М" }), m("mother", "Ольга Иванова", { gender: "Ж" })], { year: 1880, entry_id: 14 });
+  const nastya = ev(3, al("deceased_relative", { kinship: "отец" }), [m("deceased", "Анастасия", { gender: "Ж", age: "12 лет" })], { year: 1894, entry_id: 15 });
+  const groupOf = (f, name) => f.spouses.find((g) => g.children.some((c) => c.child?.iof === name));
+  const f1 = family([wed1, wed3, kidO, kidF, nastya]);
+  check("ребёнок по смерти, родившийся до венчания отца, — не у новой жены, а у прежней",
+        groupOf(f1, "Анастасия")?.spouse?.iof === "Ольга Иванова", groupOf(f1, "Анастасия")?.spouse?.iof ?? "без супруга");
+  const f2 = family([wed3, kidF, nastya]);
+  check("прежней семьи в базе нет — отдельно, без матери, не у новой жены",
+        groupOf(f2, "Анастасия") !== undefined && groupOf(f2, "Анастасия")?.spouse === undefined, groupOf(f2, "Анастасия")?.spouse?.iof ?? "без супруга");
+  const named = ev(3, al("deceased_relative", { kinship: "отец" }), [m("deceased", "Анастасия", { gender: "Ж", age: "12 лет" }),
+                   m("deceased_relative", "Фавста Сидорова", { gender: "Ж", kinship: "мать" })], { year: 1894, entry_id: 16 });
+  const f3 = family([wed1, wed3, kidO, kidF, named]);
+  check("и названная «матерью» жена, венчанная позже рождения, ребёнка не получает",
+        groupOf(f3, "Анастасия")?.spouse?.iof === "Ольга Иванова", groupOf(f3, "Анастасия")?.spouse?.iof ?? "без супруга");
+  const ivan = ev(3, al("deceased_relative", { kinship: "отец" }), [m("deceased", "Иван", { gender: "М", age: "2 года" })], { year: 1894, entry_id: 17 });
+  const f4 = family([wed1, wed3, kidO, kidF, ivan]);
+  check("ребёнок, родившийся после венчания, — у новой жены, как раньше", groupOf(f4, "Иван")?.spouse?.iof === "Фавста Сидорова",
+        groupOf(f4, "Иван")?.spouse?.iof ?? "без супруга");
+}
 const anna2 = m("mother", "Анна Петрова Капитонова", { iof_modern: "анна Петровна", gender: "Ж" });
 const fam = family([
   ev(2, m("groom", "Иван Капитонов"), [m("bride", "Анна Петрова", { iof_modern: "Анна Петровна" })], { entry_id: 1, year: 1888 }),

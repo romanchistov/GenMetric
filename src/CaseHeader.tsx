@@ -17,6 +17,7 @@ import { type ArchCase, type ArchRow, cipher, isList } from "./cases";
 import { ColumnsDialog } from "./lists";
 import { useScan } from "./scan";
 import { ask } from "./ask";
+import { openedFromReview, REVIEW_BACK, type ReviewPlace } from "./reviewback";
 
 /**
  * Вкладка «Дела» (схема 15, спека 2026-12-01-dela-arhivnye, Б; Роман и Олег
@@ -88,6 +89,13 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
   viewBlock?: React.ReactNode;
 }) {
   const [review, setReview] = useState(false);
+  /** Место списка, куда вернуться после правки записи из него (п. 110). */
+  const [reviewPlace, setReviewPlace] = useState<ReviewPlace | null>(null);
+  useEffect(() => {
+    const back = (e: Event) => { setReviewPlace((e as CustomEvent<ReviewPlace>).detail); setReview(true); };
+    window.addEventListener(REVIEW_BACK, back);
+    return () => window.removeEventListener(REVIEW_BACK, back);
+  }, []);
   // null — ещё не прочитано: кнопка «Список на сверку…» не мигает до ответа.
   const [toReview, setToReview] = useState<number | null>(null);
   const [parishes, setParishes] = useState(false);
@@ -194,13 +202,16 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
       )}
       {review && (
         <ReviewDialog
-          onClose={() => { setReview(false); invoke<number>("review_count").then(setToReview)
+          place={reviewPlace}
+          onClose={() => { setReview(false); setReviewPlace(null); invoke<number>("review_count").then(setToReview)
             .catch((e) => report("Не удалось прочитать список на сверку", e)); }}
-          onOpenEntry={(section, id) => {
+          onOpenEntry={(section, id, place) => {
             const form = ["", "Рождения", "Браки", "Смерти"][section] ?? "";
             if (dirtyForms().includes(form)) return form;
             setReview(false);
+            setReviewPlace(null);
             onOpenEntry(section, id);
+            openedFromReview(id, place);
             return null;
           }}
         />

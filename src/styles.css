@@ -1468,3 +1468,13 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
 .listplace > .placecap { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.15em; }
 /* Подсказка НП не уже названия пункта, даже в узком поле (п. 96). */
 .listform .suggest { min-width: 16em; max-width: 90vw; right: auto; }
+
+/* Строка под мышью темнее (Алекс, Бэклог р. 3 п. 114): видно, к какой
+   записи относятся «Открыть» и «скан» у правого края. Затемнение —
+   полупрозрачным слоем поверх фона, цвет пола и жёлтая правка видны. */
+.facts.saved tbody tr:hover td,
+.facts.review tr:hover td,
+.reviewgroupitems li:hover,
+.archrow:hover {
+  background-image: linear-gradient(rgba(30, 60, 100, 0.1), rgba(30, 60, 100, 0.1));
+}

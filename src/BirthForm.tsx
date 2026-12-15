@@ -19,6 +19,7 @@ import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, set
 import { AUTO_RANK_GODPARENT, useParishFlag } from "./flags";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
+import { editEnded, notFromReview } from "./reviewback";
 import { useEscCancel } from "./editesc";
 import { feminineSurname, husbandSurnameUsable, masculineSurname, maskFragment, wifeWithHusbandSurname, nameLost, rankForRole, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
@@ -1061,7 +1062,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // «Очистить» в окне «Приходы» (Роман 03.11.2026): правка — как «Отменить»,
   // новая запись — как «следующая».
   useEffect(() => {
-    setClearer("Рождения", () => (editingId !== null ? cancelEdit() : next()));
+    setClearer("Рождения", () => { notFromReview(); if (editingId !== null) cancelEdit(); else next(); });
     return () => setClearer("Рождения", null);
   });
 
@@ -1189,6 +1190,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
 
   /** Вернуться туда, где стояли до правки. */
   function restoreAfterEdit() {
+    const ended = editingId;
     const b = beforeEdit.current;
     beforeEdit.current = null;
     entryScan.closed();
@@ -1205,6 +1207,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     freshWhileEditing.current = false;
     yearWhileEditing.current = null;
     clergyState.close();
+    // Запись открыта из «Списка на сверку…» — назад к нему (п. 110).
+    editEnded(ended);
   }
 
   /** Отменить правку: форма пустая, запись в базе не тронута. */

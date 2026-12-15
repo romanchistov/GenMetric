@@ -37,10 +37,10 @@
     node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 56, ошибок 0» (счёт по полу, сквозной счёт, номер при смене пола, цвет строк «Набрано», группы «Дел прихода»)
     node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 83, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
     node --experimental-strip-types scripts/test_month.mjs      # → «Итог: успешно 75, ошибок 0» (месяц сам: по дню обряда, первая цифра дня, смена года)
-    node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 53, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
+    node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 57, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 203, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 752, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 754, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -998,6 +998,18 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 `birth_godparent1`/`2`). Стенд s151. Поставка стенда (`dev/public/seed.sqlite`)
 собирается `build_seed.build(путь, places=build_seed.TEST_PLACES)` —
 после новой роли её пересобрать, иначе сохранение на стенде падает.
+
+**После правки записи из сверки — снова список** (с 15.12.2026, Мария,
+п. 110): `src/reviewback.ts` — «Открыть запись» в окне сверки помнит
+запись и место списка, `restoreAfterEdit` форм зовёт `editEnded`, и окно
+идёт на «Дела» с открытой сверкой. Новый путь, которым кончается правка, —
+через `restoreAfterEdit`; очистка формы программой — с `notFromReview`.
+Строка под мышью темнее (п. 114) — слоем `background-image`, цвет пола
+остаётся. Стенд s152.
+
+**Ребёнок по смерти — по году рождения и венчанию** (с 15.12.2026, Ruslan,
+п. 139): `family()` в `src/dossier.ts` не отдаёт ребёнка жене, венчанной
+позже его рождения (больше чем на год), даже названной «матерью».
 
 **Звание по роли при выборе персоны** (с 14.10.2026, `rankForRole` в
 `src/names.ts`): отцом и поручителем (с 15.10.2026) — «крестьянский сын» →

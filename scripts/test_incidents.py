@@ -3673,6 +3673,20 @@ def incident_20261214_spiski_posle_sborki():
     check("правка строки не стирает прежний блок (п. 133)", "block = coalesce(:block, block)" in stmts)
 
 
+def incident_20261215_rebyonok_u_pozdnej_zheny():
+    """Ruslan, чат сообщества 15.12.2026 (Бэклог р. 3 п. 139): в «Поиске»
+    дочь, известная только по записи о смерти (1894, 12 лет — род. ок.
+    1882), стояла в «Семье» у жены, на которой отец женился в 1888. Ребёнок
+    по смерти выбирал жену по году смерти, а не рождения, и венчание не
+    смотрел. Теперь жена, венчанная позже рождения (с годом запаса), ребёнка
+    не получает (`family` в `src/dossier.ts`)."""
+    dossier = strip_comments(read("src/dossier.ts"))
+    body = dossier[dossier.index("export function family("):][:4000]
+    check("ребёнок по смерти — по году рождения и венчанию",
+          "const born = childYear(entry)" in body and "w > born + 1" in body and "if (group && before(group)) group = undefined" in body)
+    check("проверки правила — в test_dossier.mjs", "(п. 139)" in read("scripts/test_dossier.mjs") or "П. 139" in read("scripts/test_dossier.mjs"))
+
+
 def incident_20261215_vospriemnik1_svernut():
     """Роман 14.12.2026 (проверка сборки 5945b3c, пп. 33–34; Бэклог р. 3
     п. 136): «восприемника 1 тоже должна быть возможность свернуть… каждого
@@ -3901,6 +3915,7 @@ def incident_20261211_arhiv_i_familiya_materi():
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
 ИНЦИДЕНТЫ = [
+    incident_20261215_rebyonok_u_pozdnej_zheny,
     incident_20261215_vospriemnik1_svernut,
     incident_20261215_poisk_bez_sinonimov,
     incident_20261215_otcu_zhenskoe_imya,

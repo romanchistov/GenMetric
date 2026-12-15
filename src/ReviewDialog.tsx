@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import Modal from "./Modal";
 import { report } from "./errors";
 import { dirtyForms } from "./dirty";
+import type { ReviewPlace } from "./reviewback";
 
 /**
  * Список на сверку после импорта из Excel (спека 2026-10-03, п. 5).
@@ -50,15 +51,26 @@ function source(sheet: string, row: number | null): string {
 }
 const SECTION = ["", "рождение", "брак", "смерть"];
 
-export default function ReviewDialog({ onClose, onOpenEntry }: {
+export default function ReviewDialog({ onClose, onOpenEntry, place }: {
   onClose: () => void;
   /** Открыть запись в форме. Возвращает название формы, если она занята
-   *  (в ней набрана или открыта другая запись) — тогда окно остаётся. */
-  onOpenEntry: (section: number, id: number) => string | null;
+   *  (в ней набрана или открыта другая запись) — тогда окно остаётся.
+   *  `place` — где стоит список: после правки записи окно вернётся туда (п. 110). */
+  onOpenEntry: (section: number, id: number, place: ReviewPlace) => string | null;
+  /** Возврат после правки записи, открытой отсюда: прежнее место списка. */
+  place?: ReviewPlace | null;
 }) {
   const [items, setItems] = useState<Item[]>([]);
   const [busyForm, setBusyForm] = useState<string | null>(null);
-  const [showDone, setShowDone] = useState(false);
+  const [showDone, setShowDone] = useState(place?.showDone ?? false);
+  /** Прокрутка списка — вернуть, когда строки прочитаны (п. 110). */
+  const scroller = useRef<HTMLDivElement>(null);
+  const scrollBack = useRef<number | null>(place?.scroll ?? null);
+  useEffect(() => {
+    if (scrollBack.current === null || items.length === 0 || !scroller.current) return;
+    scroller.current.scrollTop = scrollBack.current;
+    scrollBack.current = null;
+  }, [items]);
 
   // review_list асинхронный (п. 165): ответы могут прийти не по порядку —
   // берём только ответ на последний запрос.
@@ -117,7 +129,7 @@ export default function ReviewDialog({ onClose, onOpenEntry }: {
   /** Одна правка помощника во многих записях — разом (Роман 12.11.2026:
    *  1761 строка «с.Горелое» → «Горелое»; 16.11.2026: и в записях, где
    *  помощник поправил ещё что-то, — берётся только эта правка). */
-  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(place?.groups ?? []));
   /** Группа, для которой нажали «Взять правку во всех» один раз: второе
    *  нажатие — «Да, взять в N записях» (как у замены в записях). */
   const [sureGroup, setSureGroupState] = useState<string | null>(null);
@@ -231,7 +243,8 @@ export default function ReviewDialog({ onClose, onOpenEntry }: {
     return n;
   });
   const openEntry = (i: Item) => i.entry_id !== null && i.section !== null && (
-    <button type="button" className="toggle small" onClick={() => setBusyForm(onOpenEntry(i.section!, i.entry_id!))}>
+    <button type="button" className="toggle small" onClick={() => setBusyForm(onOpenEntry(i.section!, i.entry_id!,
+      { showDone, groups: [...openGroups], scroll: scroller.current?.scrollTop ?? 0 }))}>
       Открыть запись
     </button>
   );
@@ -263,7 +276,7 @@ export default function ReviewDialog({ onClose, onOpenEntry }: {
           </p>
         )}
       </div>
-      <div className="reviewscroll">
+      <div className="reviewscroll" ref={scroller}>
       {ORDER.map((kind) => {
         const rows = items.filter((i) => i.kind === kind);
         if (!rows.length) return null;

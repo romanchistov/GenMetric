@@ -5,6 +5,7 @@ import ErrorBar from "./ErrorBar";
 import FontScale from "./FontScale";
 import OneColumn, { useOneColumn } from "./OneColumn";
 import CaseHeader, { type Case } from "./CaseHeader";
+import { notFromReview, REVIEW_BACK } from "./reviewback";
 import { type ArchRow, CaseLine, isList, startYear, tabKey } from "./cases";
 import BirthForm from "./BirthForm";
 import MarriageForm from "./MarriageForm";
@@ -183,12 +184,21 @@ export default function App() {
   // Дело — на год книги (02.10.2026): запись другого года уводит работу в
   // дело этого года, и экран «Дело» перечитывается.
   const [caseReload, setCaseReload] = useState(0);
+  // Правка записи из «Списка на сверку…» кончилась — на «Дела», окно сверки
+  // откроет CaseHeader (п. 110).
+  useEffect(() => {
+    const back = () => setScreen("case");
+    window.addEventListener(REVIEW_BACK, back);
+    return () => window.removeEventListener(REVIEW_BACK, back);
+  }, []);
   // «Сохранить дело» с годом — формы встают на него (спека 2026-10-03, п. 1.2);
   // «Открыть запись» из списка на сверку — запись в форме своего раздела.
   // n — счётчик: то же значение второй раз тоже должно сработать.
   const [workYear, setWorkYear] = useState<{ year: number; n: number; fresh?: boolean; freshSections?: number[]; section: 1 | 2 | 3 } | null>(null);
   const [openReq, setOpenReq] = useState<{ section: number; id: number; n: number } | null>(null);
   function openEntry(section: number, id: number) {
+    // Из сверки CaseHeader отметит запись после этого вызова (п. 110).
+    notFromReview();
     chooseKind("mk");
     setScreen(section === 1 ? "births" : section === 2 ? "marriages" : "deaths");
     setOpenReq((prev) => ({ section, id, n: (prev?.n ?? 0) + 1 }));

@@ -86,6 +86,9 @@ CREATE TABLE name_alias (
   target      TEXT,                       -- имя или отчество из словаря
   gender      TEXT    CHECK (gender IN ('М','Ж')),
   created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+  -- 1 — «как в книге» (п. 140, 15.12.2026): в записи написание книги, а
+  -- target — словарное имя для «Поиска» и отчеств (или само написание).
+  book        INTEGER,
   UNIQUE (kind, form_norm)
 );
 

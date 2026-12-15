@@ -1074,14 +1074,17 @@ fn merge_in_tx(conn: &Connection, src: &Connection, uid: &str, _file: &str) -> R
 
     // --- Связанные написания имён. ---
     {
-        let mut stmt = src.prepare(&statement("merge_aliases")?).map_err(s)?;
+        // Файл помощника прежней схемы — без «как в книге» (п. 140).
+        let has_book = src.prepare("SELECT 1 FROM pragma_table_info('name_alias') WHERE name = 'book'")
+            .and_then(|mut st| st.exists([])).map_err(s)?;
+        let mut stmt = src.prepare(&statement(if has_book { "merge_aliases" } else { "merge_aliases_old" })?).map_err(s)?;
         let mut rows = stmt.query([]).map_err(s)?;
         let add = statement("merge_alias_add")?;
         while let Some(r) = rows.next().map_err(s)? {
-            let (kind, form, form_norm, target, gender): (String, String, String, Option<String>, Option<String>) =
-                (r.get(0).map_err(s)?, r.get(1).map_err(s)?, r.get(2).map_err(s)?, r.get(3).map_err(s)?, r.get(4).map_err(s)?);
+            let (kind, form, form_norm, target, gender, book): (String, String, String, Option<String>, Option<String>, Option<i64>) =
+                (r.get(0).map_err(s)?, r.get(1).map_err(s)?, r.get(2).map_err(s)?, r.get(3).map_err(s)?, r.get(4).map_err(s)?, r.get(5).map_err(s)?);
             report.aliases += conn.execute(&add, rusqlite::named_params! {
-                ":kind": kind, ":form": form, ":form_norm": form_norm, ":target": target, ":gender": gender,
+                ":kind": kind, ":form": form, ":form_norm": form_norm, ":target": target, ":gender": gender, ":book": book,
             }).map_err(s)? as i64;
         }
     }

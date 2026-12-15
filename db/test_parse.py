@@ -187,7 +187,7 @@ def main() -> int:
           "strip_suffix('ъ')" in rust)
     check("main.rs: «Это не отчество» (соответствие без цели) больше не спрашивает",
           # «&& !book» — отчество «как в книге» (п. 116, 14.12.2026) тоже не спрашивается.
-          "Some((None, _)) => not_patr = true" in rust
+          "Some((None, _, _)) => not_patr = true" in rust
           and re.search(r"!not_patr (&& !book )?&& looks_like_patronymic\(first_rest\)", rust) is not None)
     check("main.rs: отчество без фамилии тоже сверяется («Иван Пискарев»)",
           "rest.len() >= 2 && looks_like_patronymic" not in rust)
@@ -235,7 +235,7 @@ def main() -> int:
         check("«Пискарь» неизвестен", not p["known"])
         db.execute(sql["alias_save"], dict(kind="name", form="Пискарь",
                                            form_norm=normalize_name("Пискарь"),
-                                           target="Кесарь", gender=None))
+                                           target="Кесарь", gender=None, book=None))
         p = parse(db, sql, "Пискарь Иванов Сидоров")
         check("после «Запомнить» известен", p["known"])
         check("алиас в разборе", p["name_alias"] == "Кесарь", p["name_alias"])
@@ -245,26 +245,26 @@ def main() -> int:
               parse(db, sql, "Пискарьъ")["known"])
         db.execute(sql["alias_save"], dict(kind="name", form="Пискарь",
                                            form_norm=normalize_name("Пискарь"),
-                                           target="Цезарь", gender=None))
+                                           target="Цезарь", gender=None, book=None))
         check("повторное решение заменяет прежнее",
               one("SELECT count(*), max(target) FROM name_alias WHERE kind='name'") == (1, "Цезарь"))
         db.execute(sql["alias_save"], dict(kind="name", form="Ждан",
                                            form_norm=normalize_name("Ждан"),
-                                           target=None, gender="М"))
+                                           target=None, gender="М", book=None))
         p = parse(db, sql, "Ждан Петров")
         check("«новое имя» без цели — известно, пол из соответствия",
               p["known"] and p["gender"] == "М" and p["modern"] == "Ждан", str(p))
         db.execute(sql["alias_save"], dict(kind="patr", form="Пискарев",
                                            form_norm=normalize_name("Пискарев"),
-                                           target="Кесарев", gender=None))
+                                           target="Кесарев", gender=None, book=None))
         p = parse(db, sql, "Иван Пискарев Сидоров")
         check("соответствие отчества: «Пискарев» опознано", p["patronymic"] == "Пискарев")
 
         db.execute(sql["alias_save"], dict(kind="patr", form="Зорянова",
                                            form_norm=normalize_name("Зорянова"),
-                                           target=None, gender=None))
+                                           target=None, gender=None, book=None))
         check("«Это не отчество» запомнено: соответствие без цели",
-              db.execute(sql["alias_find"], dict(kind="patr", form_norm="зорянова")).fetchone() == (None, None))
+              db.execute(sql["alias_find"], dict(kind="patr", form_norm="зорянова")).fetchone() == (None, None, None))
 
         print("\n3. Похожие")
         check("расстояние букарина ↔ бухарино = 2",

@@ -31,8 +31,9 @@ type Props = {
   /** «Это не отчество» — запомнить и больше не спрашивать. */
   onNotPatr?: () => void;
   /** «Оставить как в книге» (Бэклог р. 3 п. 116, Роман 14.12.2026): слово
-   *  остаётся как написано, ни с чем не связано; окно больше не спросит. */
-  onKeep?: (sex: "М" | "Ж" | null) => void;
+   *  остаётся как написано; окно больше не спросит. `target` — словарное
+   *  имя, к которому слово отнесли (п. 140, 15.12.2026), null — ни к какому. */
+  onKeep?: (sex: "М" | "Ж" | null, target: string | null) => void;
   /** Пол не задан ролью (ребёнок, умерший, восприемник; Роман 14.12.2026,
    *  п. 120): «Оставить как в книге» сначала спрашивает пол — программа его
    *  не угадывает. */
@@ -47,6 +48,9 @@ type Row = { value: string; gender: string | null; note?: string };
 
 export default function NameResolve({ word, kind, gender, onPick, onCancel, onNotPatr, onKeep, askSex, cancelLabel }: Props) {
   const [sexAsked, setSexAsked] = useState(false);
+  /** «Отнести к имени» после «Оставить как в книге» (п. 140): пол уже выбран
+   *  (или не нужен) — `sex`; undefined — вопроса ещё нет. */
+  const [relate, setRelate] = useState<{ sex: "М" | "Ж" | null } | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [similar, setSimilar] = useState<Row[]>([]);
   const [found, setFound] = useState<Row[]>([]);
@@ -76,18 +80,32 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
   }, [query, kind, gender]);
 
   const list = query.trim() ? found : similar;
+  /** «Оставить как в книге», пол известен — спросить, к какому имени отнести. */
+  function keep(sex: "М" | "Ж" | null) {
+    if (!onKeep) return;
+    // Шаг «отнести» — всегда: похожих нет, а нужное имя находится поиском.
+    setRelate({ sex });
+    setActive(0);
+  }
 
+  /** Шаг «Отнести к имени» (п. 140): список окна и поиск в нём выбирают,
+   *  к какому словарному имени отнести слово, — не заменяют его. */
+  const shown = relate ? list.filter((r) => !relate.sex || !r.gender || r.gender === relate.sex) : list;
+  function choose(value: string) {
+    if (relate && onKeep) onKeep(relate.sex, value);
+    else onPick(value);
+  }
   function pick() {
-    if (list[active]) onPick(list[active].value);
+    if (shown[active]) choose(shown[active].value);
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (list.length) setActive((i) => (i + 1) % list.length);
+      if (shown.length) setActive((i) => (i + 1) % shown.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (list.length) setActive((i) => (i - 1 + list.length) % list.length);
+      if (shown.length) setActive((i) => (i - 1 + shown.length) % shown.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
       // Ctrl+Enter — не выбор: он подставлял первое похожее, а следующий
@@ -118,13 +136,14 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
         </div>
       </div>
       <ul className="suggest static resolve">
-        {list.length === 0 && <li className="empty">ничего не найдено</li>}
-        {list.map((r, i) => (
+        {shown.length === 0 && <li className="empty">ничего не найдено</li>}
+        {shown.map((r, i) => (
           <li
             key={r.value}
             ref={i === active ? scrollInList : undefined}
             className={i === active ? "active" : ""}
-            onMouseDown={(e) => { e.preventDefault(); setActive(i); onPick(r.value); }}
+            data-resolve-row={r.value}
+            onMouseDown={(e) => { e.preventDefault(); setActive(i); choose(r.value); }}
           >
             <span className="val">
               {r.value}
@@ -135,23 +154,34 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
           </li>
         ))}
       </ul>
-      {sexAsked && onKeep && (
+      {relate && onKeep && (
+        <div className="keeprelate" data-keep-relate>
+          <p>«{word}» останется как в книге. Отнести к {kind === "patr" ? "отчеству" : "имени"} — выберите в списке выше
+            (или найдите поиском) — или:</p>
+          <div className="row">
+            <button type="button" className="toggle" data-keep-relate-none onClick={() => onKeep(relate.sex, null)}>
+              ни к какому — в «Поиске» не объединится с другими написаниями
+            </button>
+          </div>
+        </div>
+      )}
+      {sexAsked && !relate && onKeep && (
         <div className="field sexline" data-keep-sex>
           <label>Пол</label>
           <div className="fieldbody sexpick ask">
-            <button type="button" autoFocus data-keep-sex-m onClick={() => onKeep("М")}>мужской</button>
-            <button type="button" data-keep-sex-f onClick={() => onKeep("Ж")}>женский</button>
+            <button type="button" autoFocus data-keep-sex-m onClick={() => keep("М")}>мужской</button>
+            <button type="button" data-keep-sex-f onClick={() => keep("Ж")}>женский</button>
             <span className="fieldhint">«{word}» останется как в книге — выберите пол</span>
           </div>
         </div>
       )}
       <div className="modalbar">
-        <button type="button" className="primary" disabled={!list.length} onClick={pick}>
-          Запомнить
+        <button type="button" className="primary" disabled={!shown.length} onClick={pick}>
+          {relate ? "Отнести" : "Запомнить"}
         </button>
-        {onKeep && !sexAsked && (
+        {onKeep && !sexAsked && !relate && (
           <button type="button" className="toggle" data-keep-as-is
-                  onClick={() => (askSex ? setSexAsked(true) : onKeep(null))}>
+                  onClick={() => (askSex ? setSexAsked(true) : keep(null))}>
             Оставить как в книге
           </button>
         )}

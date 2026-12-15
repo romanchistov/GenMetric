@@ -667,6 +667,8 @@ def main() -> int:
               db.execute("SELECT count(*) FROM mk_case").fetchone()[0] == 2)
         check("соответствие «Пискарь» → «Кесарь» пережило обновление",
               db.execute("SELECT target FROM name_alias WHERE form_norm='пискарь'").fetchone() == ("Кесарь",))
+        check("соответствия получили колонку book (п. 140), старые — без связи",
+              db.execute("SELECT book FROM name_alias WHERE form_norm='пискарь'").fetchone() == (None,))
         db.close()
 
         # Бэклог р. 3 п. 119 (14.12.2026): шаг «дело — на год книги» (02.10.2026)

@@ -1478,3 +1478,8 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
 .archrow:hover {
   background-image: linear-gradient(rgba(30, 60, 100, 0.1), rgba(30, 60, 100, 0.1));
 }
+
+/* «Отнести к имени» после «Оставить как в книге» (п. 140). */
+.keeprelate { margin: 0.5em 0; }
+.keeprelate p { margin: 0 0 0.35em; }
+.keeprelate .row { display: flex; flex-wrap: wrap; gap: 0.35em; }

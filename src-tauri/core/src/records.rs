@@ -621,10 +621,12 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
     let missing = is_no_name(tokens[0]);
 
     let alias_find = statement("alias_find")?;
-    let alias = |kind: &str, word: &str| -> Result<Option<(Option<String>, Option<String>)>, String> {
+    // (цель, пол, «как в книге» — п. 140)
+    type Alias = (Option<String>, Option<String>, bool);
+    let alias = |kind: &str, word: &str| -> Result<Option<Alias>, String> {
         conn.query_row(&alias_find,
                        rusqlite::named_params! { ":kind": kind, ":form_norm": normalize_name(word) },
-                       |r| Ok((r.get(0)?, r.get(1)?)))
+                       |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<i64>>(2)? == Some(1))))
             .optional()
             .map_err(|e| e.to_string())
     };
@@ -642,12 +644,20 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
     // соответствие написания самому себе: слово известно, ни с чем не
     // связано, без замены и без пометки в примечании.
     let as_is = |target: &str, word: &str| normalize_name(target) == normalize_name(word);
+    // «Как в книге», отнесённое к словарному имени (п. 140, 15.12.2026):
+    // в записи — написание книги (поле не заменяется), современное и пол —
+    // по словарному имени: «Поиск» склеивает и выводит отчество детей.
+    let mut book_link: Option<Option<String>> = None;
     match if missing { None } else { alias("name", tokens[0])? } {
-        Some((Some(target), _)) if !as_is(&target, tokens[0]) => {
-            out.name_alias = Some(target.clone());
+        Some((Some(target), gender, book)) if !as_is(&target, tokens[0]) => {
+            if book {
+                book_link = Some(gender);
+            } else {
+                out.name_alias = Some(target.clone());
+            }
             lookup_word = target;
         }
-        Some((_, gender)) => {
+        Some((_, gender, _)) => {
             // «Новое имя»: словарь его не знает, но человек сказал, что оно есть.
             out.known_name = true;
             out.gender = gender;
@@ -675,6 +685,17 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             out.gender = gender;
             out.first_name_modern = Some(base.unwrap_or(name));
         }
+        if let Some(gender) = book_link {
+            // Слово человек уже сверил — окно не открывать, даже если
+            // словарное имя потом убрали из словаря.
+            if !out.known_name {
+                out.known_name = true;
+                out.first_name_modern = Some(lookup_word.clone());
+            }
+            if out.gender.is_none() {
+                out.gender = gender;
+            }
+        }
     }
 
     let mut rest = &tokens[1..];
@@ -694,12 +715,15 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
         let mut book = false;
         let mut book_gender: Option<String> = None;
         match alias("patr", first_rest)? {
-            Some((Some(target), g)) if as_is(&target, first_rest) => { book = true; book_gender = g; }
-            Some((Some(target), _)) => {
-                out.patr_alias = Some(target.clone());
+            Some((Some(target), g, _)) if as_is(&target, first_rest) => { book = true; book_gender = g; }
+            Some((Some(target), _, linked)) => {
+                // Отнесённое «как в книге» (п. 140) — в поле не заменяется.
+                if !linked {
+                    out.patr_alias = Some(target.clone());
+                }
                 patr_word = target;
             }
-            Some((None, _)) => not_patr = true,
+            Some((None, _, _)) => not_patr = true,
             None => {}
         }
         if book {
@@ -2849,6 +2873,32 @@ mod tests {
         };
         assert!(found.contains(&("Юлиания".to_string(), Some("Иулиания — старая форма".to_string()))), "{found:?}");
         assert!(found.contains(&("Иулитта".to_string(), None)), "{found:?}");
+        // Отнесённое «как в книге» (п. 140, 15.12.2026): «Кирей» → «Кириак».
+        // В записи — написание книги, поле не заменяется; современное и пол —
+        // словарные; отчество детей «Поиск» выведет по «Кириак».
+        let link = |kind: &str, form: &str, target: &str, gender: Option<&str>| {
+            conn.execute(&statement("alias_save").unwrap(), rusqlite::named_params! {
+                ":kind": kind, ":form": form, ":form_norm": normalize_name(form), ":target": target, ":gender": gender, ":book": 1 }).unwrap();
+        };
+        assert!(!parse_iof_in(&conn, "Кирей Петров Лаптев").unwrap().known_name, "до решения — окно");
+        link("name", "Кирей", "Кириак", Some("М"));
+        let k = parse_iof_in(&conn, "Кирей Петров Лаптев").unwrap();
+        assert_eq!((k.known_name, k.first_name.as_deref(), k.first_name_modern.as_deref(), k.name_alias.as_deref(), k.gender.as_deref()),
+                   (true, Some("Кирей"), Some("Кириак"), None, Some("М")), "запись — книга, современное — словарь");
+        // Отчество, отнесённое к словарному: «Киреев» → «Кириаков».
+        link("patr", "Киреев", "Кириаков", None);
+        let s2 = parse_iof_in(&conn, "Андрей Киреев Лаптев").unwrap();
+        assert_eq!((s2.patronymic.as_deref(), s2.patronymic_modern.as_deref(), s2.father_name.as_deref(), s2.patr_alias.as_deref(), s2.surname.as_deref()),
+                   (Some("Киреев"), Some("Кириакович"), Some("Кириак"), None, Some("Лаптев")));
+        // Окно отчества узнаёт «Киреев» через соответствие имени.
+        conn.execute("DELETE FROM name_alias WHERE kind = 'patr' AND form_norm = 'киреев'", []).unwrap();
+        let offered = crate::docnames::resolve_patr(&conn, "Киреев").unwrap();
+        assert_eq!(offered.first().map(|d| d.name.as_str()), Some("Кириаков"), "{:?}", offered.iter().map(|d| &d.name).collect::<Vec<_>>());
+        assert!(offered[0].comment.contains("Кирей → Кириак"), "{}", offered[0].comment);
+        // Прежнее «как в книге» без связи — как было.
+        link("name", "Жербил", "Жербил", Some("Ж"));
+        let j = parse_iof_in(&conn, "Жербил").unwrap();
+        assert_eq!((j.known_name, j.first_name_modern.as_deref(), j.gender.as_deref()), (true, Some("Жербил"), Some("Ж")));
         let patr: i64 = conn.prepare(&statement("dict_patr_prefix").unwrap()).unwrap()
             .query_map(rusqlite::named_params! { ":prefix": "иул%", ":gender": "Ж", ":limit": 12 },
                        |r| r.get::<_, Option<String>>(2)).unwrap().count() as i64;

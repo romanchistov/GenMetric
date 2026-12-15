@@ -6,6 +6,7 @@ import { focusNextField, focusNextEmptyField, scrollInList, toScanNo } from "./f
 import type { Item } from "./Suggest";
 import { report } from "./errors";
 import NameResolve from "./NameResolve";
+import { bookKey, bookWords, bookWordsChanged } from "./bookwords";
 
 export type Parsed = {
   first_name: string | null;
@@ -168,6 +169,9 @@ export default function IofField({
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const parsedRef = useRef<Parsed | null>(null);
   const [words, setWords] = useState<Item[]>([]);
+  /** Слова «как в книге» — серая пометка в подсказке (п. 140). */
+  const [book, setBook] = useState<Set<string>>(new Set());
+  useEffect(() => { if (words.length) void bookWords().then(setBook); }, [words]);
   const [persons, setPersons] = useState<PersonHint[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -616,14 +620,16 @@ export default function IofField({
   /** «Оставить как в книге» (п. 116): соответствие написания самому себе —
    *  поле не меняется, пометки нет; дальше — как после выбора (отчество
    *  сверится следующим окном). Пол имени — заданный ролью, не угаданный. */
-  async function resolveKeep(asked: "М" | "Ж" | null) {
+  async function resolveKeep(asked: "М" | "Ж" | null, target: string | null) {
     if (!resolve) return;
     // Пол имени: задан ролью — её, иначе — выбранный в окне (п. 120).
     // Отчество пола не несёт.
     // Отчеству — только выбранный в окне, не пол роли (ревьюер 14.12.2026).
     const sex = resolve.kind === "name" ? roleSex ?? asked : resolve.sexless ? asked : null;
     try {
-      await invoke("alias_save", { kind: resolve.kind, form: resolve.word, target: resolve.word, gender: sex });
+      // Отнесено к словарному (п. 140) — цель словарная, в записи — книга.
+      await invoke("alias_save", { kind: resolve.kind, form: resolve.word, target: target ?? resolve.word, gender: sex, book: true });
+      bookWordsChanged();
     } catch (e) {
       report(`Не удалось запомнить «${resolve.word}» как в книге`, e);
       return;
@@ -817,7 +823,9 @@ export default function IofField({
                 }}
               >
                 <span className="val">{w.value}</span>
-                <span className={`tier t${w.tier}`}>{KIND_TITLE}</span>
+                {wordIndex < 2 && book.has(bookKey(wordIndex === 0 ? "name" : "patr", w.value))
+                  ? <span className="tier t4" data-book-word>как в книге</span>
+                  : <span className={`tier t${w.tier}`}>{KIND_TITLE}</span>}
               </li>
             ));
 
@@ -887,7 +895,7 @@ export default function IofField({
             onPick={(v) => void resolvePick(v)}
             onCancel={resolveCancel}
             onNotPatr={() => void resolveNotPatr()}
-            onKeep={(sex) => void resolveKeep(sex)}
+            onKeep={(sex, target) => void resolveKeep(sex, target)}
             askSex={!roleSex && (resolve.kind === "name" || !!resolve.sexless)}
           />
         )}

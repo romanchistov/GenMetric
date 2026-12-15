@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS name_alias (
   target      TEXT,
   gender      TEXT,
   created_at  TEXT,
+  book        INTEGER,               -- «как в книге» (п. 140); у прежнего файла — ALTER в open_common
   UNIQUE (kind, form_norm)
 );
 

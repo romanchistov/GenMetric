@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { report, warn } from "./errors";
 import NameResolve from "./NameResolve";
+import { bookWordsChanged } from "./bookwords";
 
 /**
  * «Запомненные написания имён и отчеств» на «ⓘ О программе» (задача 15,
@@ -14,7 +15,7 @@ import NameResolve from "./NameResolve";
  * записи не меняются: для них — «Найти в записях».
  */
 
-type Alias = { kind: "name" | "patr"; form: string; form_norm: string; target: string | null; gender?: string | null };
+type Alias = { kind: "name" | "patr"; form: string; form_norm: string; target: string | null; gender?: string | null; book?: boolean };
 
 /** Сколько строк показывать списком. */
 const SHOWN = 300;
@@ -28,6 +29,7 @@ const asIs = (form: string, target: string | null) => !!target && fold(form) ===
 /** Строка перечня: связь, «как в книге» или прежние решения без цели. */
 function aliasText(a: Alias): string {
   if (asIs(a.form, a.target)) return `«${a.form}» — как в книге`;
+  if (a.book && a.target) return `«${a.form}» — как в книге, в «Поиске» — «${a.target}»`;
   if (a.target) return `«${a.form}» → «${a.target}»`;
   return `«${a.form}» — ${a.kind === "patr" ? "не отчество" : "новое имя"}`;
 }
@@ -49,13 +51,15 @@ export default function AliasesBlock() {
 
   useEffect(() => { void load(); }, []);
 
-  async function change(a: Alias, target: string | null, sex?: "М" | "Ж" | null) {
+  async function change(a: Alias, target: string | null, sex?: "М" | "Ж" | null, book?: boolean) {
     setEditing(null);
     try {
       // Пол «нового имени» — прежний (п. 34б): «Изменить» его не теряет.
       // «Как в книге» без пола — пол из окна (п. 120).
-      await invoke("alias_save", { kind: a.kind, form: a.form, target, gender: a.gender ?? sex ?? null });
+      await invoke("alias_save", { kind: a.kind, form: a.form, target, gender: a.gender ?? sex ?? null, book: !!book });
+      bookWordsChanged();
       setNote(target && asIs(a.form, target) ? `«${a.form}» остаётся как в книге. Набранные записи не изменились.`
+        : book && target ? `«${a.form}» остаётся как в книге, в «Поиске» — «${target}». Набранные записи не изменились.`
         : target ? `«${a.form}» теперь становится «${target}». Набранные записи не изменились.`
         : `«${a.form}» запомнено как не отчество. Набранные записи не изменились.`);
       await load();
@@ -74,6 +78,7 @@ export default function AliasesBlock() {
     setSure(null);
     try {
       const later = await invoke<string | null>("alias_remove", { kind: a.kind, formNorm: a.form_norm });
+      bookWordsChanged();
       if (later) warn("Общий список написаний не обновился", later);
       setNote(`«${a.form}» забыто: при следующем наборе программа снова спросит, ${a.kind === "patr" ? "какому отчеству" : "какому имени"} оно соответствует.`);
       await load();
@@ -146,7 +151,7 @@ export default function AliasesBlock() {
           onPick={(v) => void change(editing, v)}
           onCancel={() => setEditing(null)}
           onNotPatr={() => void change(editing, null)}
-          onKeep={(sex) => void change(editing, editing.form, sex)}
+          onKeep={(sex, target) => void change(editing, target ?? editing.form, sex, true)}
           askSex={editing.kind === "name" && editing.gender !== "М" && editing.gender !== "Ж"}
           cancelLabel="Не менять"
         />

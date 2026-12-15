@@ -702,17 +702,31 @@ fn dict_search(app: State<App>, prefix: String, kind: String, gender: Option<Str
     })
 }
 
+/// Слова «как в книге» — пометка в подсказке полей ИОФ (п. 140): [вид, написание].
+#[tauri::command]
+fn alias_book_words(app: State<App>) -> Result<Vec<(String, String)>, String> {
+    with_conn_shared(&app, "Слова «как в книге»", |conn| {
+        let mut st = conn.prepare(&statement("alias_book_words")?).map_err(|e| e.to_string())?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    })
+}
+
 /// «Запомнить» в окне сверки. target None — «новое имя» с полом.
+/// `book` — «как в книге» (п. 140): в записи остаётся написание, target —
+/// словарное имя, к которому его отнесли (или само написание).
 #[tauri::command]
 fn alias_save(app: State<App>, kind: String, form: String, target: Option<String>,
-              gender: Option<String>) -> Result<(), String> {
+              gender: Option<String>, book: Option<bool>) -> Result<(), String> {
     with_conn_shared(&app, &format!("Соответствие «{form}»"), |conn| {
         if kind != "name" && kind != "patr" {
             return Err(format!("Неизвестный вид соответствия: {kind}"));
         }
         conn.execute(&statement("alias_save")?, rusqlite::named_params! {
-            ":kind": kind, ":form": form.trim(), ":form_norm": normalize_name(&form),
-            ":target": target, ":gender": gender,
+            // С заглавной (п. 143, Олег 15.12.2026: «кондратей» в подсказке
+            // строчными — слово сверялось до заглавной буквы поля).
+            ":kind": kind, ":form": genmetric_core::text::title_case(form.trim()), ":form_norm": normalize_name(&form),
+            ":target": target, ":gender": gender, ":book": book.filter(|b| *b).map(|_| 1),
         }).map_err(|e| e.to_string())?;
         Ok(())
     })
@@ -3622,6 +3636,7 @@ fn main() {
             similar_names,
             dict_search,
             alias_save,
+            alias_book_words,
             alias_list,
             place_directory,
             place_by_surname,

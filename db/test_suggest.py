@@ -403,10 +403,10 @@ def main() -> int:
         check("опечатка в начале фамилии ничего не находит — видно, что фамилия новая",
               suggest(db, sql, "surname", "там") == [])
         # Написания, связанные человеком со словарём, — в подсказке имени.
-        db.execute(sql["alias_save"], dict(kind="name", form="Пескарь", form_norm="пескарь", target="Кесарь", gender="М"))
-        db.execute(sql["alias_save"], dict(kind="patr", form="Пескарев", form_norm="пескарев", target="Кесаревич", gender=None))
-        db.execute(sql["alias_save"], dict(kind="patr", form="Пескунов", form_norm="пескунов", target=None, gender=None))
-        db.execute(sql["alias_save"], dict(kind="patr", form="Пескарева", form_norm="пескарева", target="Кесаревна", gender=None))
+        db.execute(sql["alias_save"], dict(kind="name", form="Пескарь", form_norm="пескарь", target="Кесарь", gender="М", book=None))
+        db.execute(sql["alias_save"], dict(kind="patr", form="Пескарев", form_norm="пескарев", target="Кесаревич", gender=None, book=None))
+        db.execute(sql["alias_save"], dict(kind="patr", form="Пескунов", form_norm="пескунов", target=None, gender=None, book=None))
+        db.execute(sql["alias_save"], dict(kind="patr", form="Пескарева", form_norm="пескарева", target="Кесаревна", gender=None, book=None))
         check("связанное отчество — по полу: невесте женское, жениху мужское (Роман 06.10.2026)",
               suggest(db, sql, "patronymic", "пескар", gender="Ж") == ["Пескарева"]
               and suggest(db, sql, "patronymic", "пескар", gender="М") == ["Пескарев"]
@@ -420,10 +420,10 @@ def main() -> int:
               "Пескарев" in patr and "Пескунов" not in patr, str(patr))
         # П. 137 (Роман 14.12.2026): у соответствия «Иульяния» → «Юлиания» пола
         # нет, слова нет в словаре — и отцу на «Иул» оно шло первым (частота).
-        db.execute(sql["alias_save"], dict(kind="name", form="Иульяния", form_norm="иульяния", target="Юлиания", gender=None))
+        db.execute(sql["alias_save"], dict(kind="name", form="Иульяния", form_norm="иульяния", target="Юлиания", gender=None, book=None))
         db.execute("INSERT INTO usage_stat (kind, scope, scope_key, value, value_norm, count, last_used_at)"
                    " VALUES ('first_name','global','','Иульяния','иульяния',9,datetime('now'))")
-        db.execute(sql["alias_save"], dict(kind="name", form="Зюзя", form_norm="зюзя", target="Зюзя", gender=None))
+        db.execute(sql["alias_save"], dict(kind="name", form="Зюзя", form_norm="зюзя", target="Зюзя", gender=None, book=None))
         father = suggest(db, sql, "first_name", "иул", gender="М")
         mother = suggest(db, sql, "first_name", "иул", gender="Ж")
         check("соответствие без пола — по полу словарной цели: отцу «Иульяния» нет (п. 137)",

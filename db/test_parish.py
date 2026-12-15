@@ -95,7 +95,9 @@ def main() -> int:
         print("\n2. Заведённое в приходе А")
         a.execute(sql["place_save"], card("Новосёлки Дальние", "д.", "Макарьевский", "Костромская", "Нежитинская"))
         a.execute(sql["lookup_extend"], dict(kind="rank_m", value="волостной писарь", value_norm=norm("волостной писарь")))
-        a.execute(sql["alias_save"], dict(kind="name", form="Пискарь", form_norm=norm("Пискарь"), target="Кесарь", gender="М"))
+        a.execute(sql["alias_save"], dict(kind="name", form="Пискарь", form_norm=norm("Пискарь"), target="Кесарь", gender="М", book=None))
+        # Отнесённое «как в книге» (п. 140, 15.12.2026) — связь едет в другие приходы.
+        a.execute(sql["alias_save"], dict(kind="name", form="Кирей", form_norm=norm("Кирей"), target="Кириак", gender="М", book=1))
         a.execute("INSERT INTO person_index (iof, iof_norm, place, rank, gender) VALUES ('Пётр Сидоров', 'петр сидоров', '', '', 'М')")
         a.execute("INSERT INTO clergy_index (iof, iof_norm, rank, uses) VALUES ('Иоанн Скворцов', 'иоанн скворцов', 'священник', 3)")
         sync(a)
@@ -128,7 +130,9 @@ def main() -> int:
               b.execute("SELECT origin, sort_order > (SELECT max(sort_order) FROM main.lookup WHERE kind = 'rank_m' AND origin = 'seed') "
                         "FROM main.lookup WHERE kind = 'rank_m' AND value = 'волостной писарь'").fetchone() == ("user", 1))
         check("соответствие имени из А есть в Б",
-              b.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Пискарь"))).fetchone() == ("Кесарь", "М"))
+              b.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Пискарь"))).fetchone() == ("Кесарь", "М", None))
+        check("«как в книге» со связью из А есть в Б (п. 140)",
+              b.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Кирей"))).fetchone() == ("Кириак", "М", 1))
         check("персона из А в Б не подсказывается", one_b("SELECT count(*) FROM person_index") == 0)
         check("причт из А в Б не попал", one_b("SELECT count(*) FROM clergy_index") == 0)
 
@@ -243,13 +247,13 @@ def main() -> int:
         print("\n7. Соответствие имени: повторное решение заменяет прежнее")
         a.execute("UPDATE main.name_alias SET created_at = '2026-10-01 10:00:00' WHERE form = 'Пискарь'")
         a.execute("UPDATE common.name_alias SET created_at = '2026-10-01 10:00:00' WHERE form = 'Пискарь'")
-        a.execute(sql["alias_save"], dict(kind="name", form="Пискарь", form_norm=norm("Пискарь"), target="Писарь", gender="М"))
+        a.execute(sql["alias_save"], dict(kind="name", form="Пискарь", form_norm=norm("Пискарь"), target="Писарь", gender="М", book=None))
         sync(a)
         a.close()
         b = open_parish(path_b, common)
         sync(b)
         check("новое решение из А — в Б",
-              b.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Пискарь"))).fetchone() == ("Писарь", "М"))
+              b.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Пискарь"))).fetchone() == ("Писарь", "М", None))
         check("дубликатов перечня нет",
               b.execute("SELECT count(*) FROM main.lookup WHERE kind = 'rank_m' AND value_norm = ?",
                         (norm("волостной писарь"),)).fetchone()[0] == 1)
@@ -268,13 +272,13 @@ def main() -> int:
         check("в А сверка убрала удалённое в Б",
               a.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Пискарь"))).fetchone() is None)
         a.execute("UPDATE common.name_alias_removed SET removed_at = '2026-10-01 10:00:00'")
-        a.execute(sql["alias_save"], dict(kind="name", form="Пискарь", form_norm=norm("Пискарь"), target="Кесарь", gender="М"))
+        a.execute(sql["alias_save"], dict(kind="name", form="Пискарь", form_norm=norm("Пискарь"), target="Кесарь", gender="М", book=None))
         sync(a)
         a.close()
         b = open_parish(path_b, common)
         sync(b)
         check("решение после удаления доходит до Б",
-              b.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Пискарь"))).fetchone() == ("Кесарь", "М"))
+              b.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Пискарь"))).fetchone() == ("Кесарь", "М", None))
 
         print("\n8. Настройки окна — общие")
         set_common = ("INSERT INTO common.setting (key, value) VALUES (?1, ?2) "

@@ -992,18 +992,24 @@ SELECT name, comment FROM place WHERE trim(coalesce(comment, '')) <> '';
 SELECT name, name_norm FROM place;
 
 -- @alias_find
-SELECT target, gender FROM name_alias WHERE kind = :kind AND form_norm = :form_norm;
+-- book = 1 — «как в книге» (п. 140): слово в записи остаётся, target — словарное.
+SELECT target, gender, book FROM name_alias WHERE kind = :kind AND form_norm = :form_norm;
 
 -- @alias_save
 -- «Запомнить» в окне сверки: одно соответствие на написание, повторное
 -- решение заменяет прежнее. Время — с долями секунды: «Удалить» и снова
 -- «Запомнить» в одну секунду сверка иначе сочла бы удалённым (п. 34а).
-INSERT OR REPLACE INTO name_alias (kind, form, form_norm, target, gender, created_at)
-VALUES (:kind, :form, :form_norm, :target, :gender, strftime('%Y-%m-%d %H:%M:%f', 'now'));
+INSERT OR REPLACE INTO name_alias (kind, form, form_norm, target, gender, created_at, book)
+VALUES (:kind, :form, :form_norm, :target, :gender, strftime('%Y-%m-%d %H:%M:%f', 'now'), :book);
+
+-- @alias_book_words
+-- Слова «как в книге» — серая пометка в подсказке полей ИОФ (п. 140).
+-- Прежние строки «как в книге» — цель равна написанию, без book.
+SELECT kind, form FROM name_alias WHERE book = 1 OR target = form;
 
 -- @alias_list
 -- Блок «Запомненные написания» (задача 15): все соответствия прихода.
-SELECT kind, form, form_norm, target, gender FROM name_alias ORDER BY form_norm, kind;
+SELECT kind, form, form_norm, target, gender, book FROM name_alias ORDER BY form_norm, kind;
 
 -- @alias_remove
 -- «Удалить»: при следующем наборе написания окно сверки откроется снова.
@@ -1862,11 +1868,15 @@ SELECT name_norm FROM place;
 
 -- @merge_aliases
 -- Написания имён, которые помощник связал со словарём в окне сверки.
-SELECT kind, form, form_norm, target, gender FROM name_alias;
+-- Файл помощника прежней схемы — без колонки book (merge_aliases_old).
+SELECT kind, form, form_norm, target, gender, book FROM name_alias;
+
+-- @merge_aliases_old
+SELECT kind, form, form_norm, target, gender, NULL FROM name_alias;
 
 -- @merge_alias_add
-INSERT OR IGNORE INTO name_alias (kind, form, form_norm, target, gender)
-VALUES (:kind, :form, :form_norm, :target, :gender);
+INSERT OR IGNORE INTO name_alias (kind, form, form_norm, target, gender, book)
+VALUES (:kind, :form, :form_norm, :target, :gender, :book);
 
 -- @merge_origin_get
 SELECT id, entry_id, fingerprint, pending_fp FROM merge_origin

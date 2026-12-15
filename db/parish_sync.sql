@@ -217,18 +217,19 @@ DELETE FROM common.name_alias
                 WHERE r.kind = name_alias.kind AND r.form_norm = name_alias.form_norm
                   AND r.removed_at >= coalesce(name_alias.created_at, ''));
 
-INSERT INTO common.name_alias (kind, form, form_norm, target, gender, created_at)
-SELECT kind, form, form_norm, target, gender, created_at FROM main.name_alias WHERE true
+INSERT INTO common.name_alias (kind, form, form_norm, target, gender, created_at, book)
+SELECT kind, form, form_norm, target, gender, created_at, book FROM main.name_alias WHERE true
     ON CONFLICT (kind, form_norm) DO UPDATE
    SET form = excluded.form, target = excluded.target, gender = excluded.gender,
-       created_at = excluded.created_at
+       created_at = excluded.created_at, book = excluded.book
  WHERE coalesce(excluded.created_at, '') > coalesce(name_alias.created_at, '');
 
-INSERT INTO main.name_alias (kind, form, form_norm, target, gender, created_at)
-SELECT kind, form, form_norm, target, gender, coalesce(created_at, datetime('now'))
+INSERT INTO main.name_alias (kind, form, form_norm, target, gender, created_at, book)
+SELECT kind, form, form_norm, target, gender, coalesce(created_at, datetime('now')), book
   FROM common.name_alias WHERE true
     ON CONFLICT (kind, form_norm) DO UPDATE
    SET form = excluded.form, target = excluded.target, gender = excluded.gender,
-       created_at = excluded.created_at
+       created_at = excluded.created_at, book = excluded.book
  WHERE coalesce(excluded.target, '') <> coalesce(name_alias.target, '')
-    OR coalesce(excluded.gender, '') <> coalesce(name_alias.gender, '');
+    OR coalesce(excluded.gender, '') <> coalesce(name_alias.gender, '')
+    OR coalesce(excluded.book, 0) <> coalesce(name_alias.book, 0);

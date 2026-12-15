@@ -25,6 +25,9 @@ pub struct Alias {
     /// Пол «нового имени» (цели нет, пол задан) — «Изменить» его сохраняет
     /// (Бэклог р. 3 п. 34б).
     pub gender: Option<String>,
+    /// «Как в книге» (п. 140): в записи — написание, `target` — к какому
+    /// словарному имени отнесено (или само написание).
+    pub book: bool,
 }
 
 fn s(e: impl std::fmt::Display) -> String {
@@ -34,7 +37,8 @@ fn s(e: impl std::fmt::Display) -> String {
 pub fn list(conn: &Connection) -> Result<Vec<Alias>, String> {
     let mut stmt = conn.prepare(&statement("alias_list")?).map_err(s)?;
     let rows = stmt
-        .query_map([], |r| Ok(Alias { kind: r.get(0)?, form: r.get(1)?, form_norm: r.get(2)?, target: r.get(3)?, gender: r.get(4)? }))
+        .query_map([], |r| Ok(Alias { kind: r.get(0)?, form: r.get(1)?, form_norm: r.get(2)?, target: r.get(3)?, gender: r.get(4)?,
+                                          book: r.get::<_, Option<i64>>(5)? == Some(1) }))
         .map_err(s)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(s)
 }

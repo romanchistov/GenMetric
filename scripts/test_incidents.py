@@ -3673,6 +3673,16 @@ def incident_20261214_spiski_posle_sborki():
     check("правка строки не стирает прежний блок (п. 133)", "block = coalesce(:block, block)" in stmts)
 
 
+def incident_20261215_napisanie_so_strochnoj():
+    """Олег, проверка сборки b1ede46 15.12.2026 (Бэклог р. 3 п. 143): в
+    «Запомненных написаниях» стояло «кондратей» со строчной — окно сверки
+    запоминало написание как набрано. Теперь `alias_save` пишет написание с
+    заглавной (`text::title_case`), и шим стенда — тоже."""
+    main = strip_comments(read("src-tauri/src/main.rs"))
+    body = main[main.index("fn alias_save("):][:2500]
+    check("написание соответствия — с заглавной", '":form": genmetric_core::text::title_case(form.trim())' in body)
+
+
 def incident_20261215_rebyonok_u_pozdnej_zheny():
     """Ruslan, чат сообщества 15.12.2026 (Бэклог р. 3 п. 139): в «Поиске»
     дочь, известная только по записи о смерти (1894, 12 лет — род. ок.
@@ -3916,6 +3926,7 @@ def incident_20261211_arhiv_i_familiya_materi():
 
 ИНЦИДЕНТЫ = [
     incident_20261215_rebyonok_u_pozdnej_zheny,
+    incident_20261215_napisanie_so_strochnoj,
     incident_20261215_vospriemnik1_svernut,
     incident_20261215_poisk_bez_sinonimov,
     incident_20261215_otcu_zhenskoe_imya,

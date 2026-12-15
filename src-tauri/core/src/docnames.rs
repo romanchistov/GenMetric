@@ -14,6 +14,7 @@
 use std::sync::OnceLock;
 
 use crate::statement;
+use rusqlite::OptionalExtension;
 use crate::text::normalize_name;
 
 const LINKS: &str = include_str!("../../../db/name_synonyms.csv");
@@ -146,6 +147,22 @@ pub fn resolve_patr(conn: &rusqlite::Connection, word: &str) -> Result<Vec<DocNa
     }
     let female = kind.ends_with('f');
     let mut out: Vec<DocName> = Vec::new();
+    // Имя отца, отнесённое к словарному в окне сверки (п. 140, 15.12.2026:
+    // «Кирей» как в книге → «Кириак»): «Киреев» → «Кириаков» — первым.
+    let find = statement("alias_find")?;
+    for tail in ["", "й", "а", "я"] {
+        let name = format!("{stem}{tail}");
+        let linked: Option<Option<String>> = conn
+            .query_row(&find, rusqlite::named_params! { ":kind": "name", ":form_norm": name }, |r| r.get(0))
+            .optional().map_err(|e| e.to_string())?;
+        if let Some(target) = linked.flatten().filter(|t| normalize_name(t) != name) {
+            for form in patr_of(conn, &normalize_name(&target), kind)? {
+                if !out.iter().any(|o| o.name == form) {
+                    out.push(DocName { name: form, female, comment: format!("ваше соответствие: {} → {target}", title_first(&name)) });
+                }
+            }
+        }
+    }
     for tail in ["", "й", "а", "я"] {
         let name = format!("{stem}{tail}");
         for d in resolve(conn, &name, Some(false))? {
@@ -157,6 +174,11 @@ pub fn resolve_patr(conn: &rusqlite::Connection, word: &str) -> Result<Vec<DocNa
         }
     }
     Ok(out)
+}
+
+/// «кирей» → «Кирей» — для комментария строки окна.
+fn title_first(norm: &str) -> String {
+    crate::text::title_case(norm)
 }
 
 /// Отчества вида `kind` у заголовочного мужского имени (блок `patr_of_name`).

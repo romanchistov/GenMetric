@@ -102,6 +102,15 @@ pub fn open_common(dir: &Path) -> Result<Connection, String> {
         conn.execute_batch("ALTER TABLE place ADD COLUMN comment TEXT")
             .map_err(|e| format!("общий файл: не добавлена колонка комментария пункта: {e}"))?;
     }
+    // «Как в книге» у соответствий (п. 140, 15.12.2026) — та же причина.
+    let has_book: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('name_alias') WHERE name = 'book'")
+        .and_then(|mut st| st.exists([]))
+        .map_err(s)?;
+    if !has_book {
+        conn.execute_batch("ALTER TABLE name_alias ADD COLUMN book INTEGER")
+            .map_err(|e| format!("общий файл: не добавлена колонка «как в книге»: {e}"))?;
+    }
     conn.execute("INSERT OR IGNORE INTO parish (id, file) VALUES (1, ?1)", [FIRST_FILE]).map_err(s)?;
     adopt_orphans(&conn, dir)?;
     Ok(conn)

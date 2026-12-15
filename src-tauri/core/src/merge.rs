@@ -1669,6 +1669,31 @@ mod tests {
 
     /// Дело помощника, все записи которого у нас уже есть (в деле другого
     /// года — импорт «по реквизитам»), пустым у нас не остаётся (ревьюер 11.11.2026).
+    /// П. 140 (ревьюер 15.12.2026): файл помощника прежней схемы — без
+    /// колонки `name_alias.book`; его соответствия приходят без связи, а
+    /// из файла новой схемы связь «как в книге» приходит.
+    #[test]
+    fn aliases_from_old_and_new_helper() {
+        let Some((ours_path, ours)) = fresh("al-ours", 1889, "11") else { return };
+        let Some((old_path, old)) = fresh("al-old", 1890, "12") else { return };
+        let Some((new_path, new)) = fresh("al-new", 1891, "13") else { return };
+        old.execute_batch("ALTER TABLE name_alias DROP COLUMN book;
+                           INSERT INTO name_alias (kind, form, form_norm, target) VALUES ('name', 'Пискарь', 'пискарь', 'Кесарь');").unwrap();
+        save_entry(&old, &birth(1890, "3", 1, true, "Евдокия", ("Яков", "Ильин", "Ермаков"), "Малово")).unwrap();
+        new.execute("INSERT INTO name_alias (kind, form, form_norm, target, gender, book) VALUES ('name', 'Кирей', 'кирей', 'Кириак', 'М', 1)", []).unwrap();
+        save_entry(&new, &birth(1891, "4", 1, false, "Фёдор", ("Павел", "Петров", ""), "Малово")).unwrap();
+        let r = run(&ours, &old, "старый.sqlite", true).unwrap();
+        assert_eq!(r.aliases, 1);
+        let r = run(&ours, &new, "новый.sqlite", true).unwrap();
+        assert_eq!(r.aliases, 1);
+        let got = |norm: &str| ours.query_row("SELECT target, book FROM name_alias WHERE form_norm = ?1", [norm],
+                                             |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))).unwrap();
+        assert_eq!(got("пискарь"), ("Кесарь".to_string(), None), "из прежней схемы — без связи");
+        assert_eq!(got("кирей"), ("Кириак".to_string(), Some(1)), "из новой — со связью");
+        drop((ours, old, new));
+        for p in [ours_path, old_path, new_path] { let _ = std::fs::remove_file(p); }
+    }
+
     #[test]
     fn empty_case_is_not_left() {
         let Some((a_path, ours)) = fresh("empty-a", 1914, "20") else { return };

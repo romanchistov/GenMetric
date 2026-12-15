@@ -248,7 +248,10 @@ pub fn sync(conn: &Connection) -> Result<(), String> {
     conn.execute_batch("BEGIN IMMEDIATE").map_err(s)?;
     // Объединения пунктов из других приходов (03.11.2026) — после сверки:
     // она приносит и память объединений, и оставшийся пункт.
-    match conn.execute_batch(SYNC_SQL).map_err(s).and_then(|()| crate::place_merge::apply_merges(conn).map(|_| ())) {
+    // Прежние строчные написания соответствий — с заглавной (п. 143), до сверки.
+    match crate::aliases::capitalize(conn).map(|_| ())
+        .and_then(|()| conn.execute_batch(SYNC_SQL).map_err(s))
+        .and_then(|()| crate::place_merge::apply_merges(conn).map(|_| ())) {
         Ok(()) => conn.execute_batch("COMMIT").map_err(s),
         Err(e) => {
             let _ = conn.execute_batch("ROLLBACK");

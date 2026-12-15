@@ -3681,6 +3681,12 @@ def incident_20261215_napisanie_so_strochnoj():
     main = strip_comments(read("src-tauri/src/main.rs"))
     body = main[main.index("fn alias_save("):][:2500]
     check("написание соответствия — с заглавной", '":form": genmetric_core::text::title_case(form.trim())' in body)
+    # Прежние строчные — сверка прихода приводит (ревьюер 15.12.2026: иначе
+    # Олег увидел бы своё «кондратей» и на новой сборке).
+    parish = strip_comments(read("src-tauri/core/src/parish.rs"))
+    sync = parish[parish.index("pub fn sync("):][:1500]
+    check("прежние написания — с заглавной при сверке", "crate::aliases::capitalize(conn)" in sync
+          and "fn capitalized_on_sync" in read("src-tauri/core/src/aliases.rs"))
 
 
 def incident_20261215_rebyonok_u_pozdnej_zheny():

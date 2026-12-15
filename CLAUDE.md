@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 61, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 203, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 755, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 756, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 152 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 154 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -836,7 +836,12 @@ SQL не писать: считать по шагам во временной т
 `alias_book_words`; порядок не меняется). `book` в общий файл —
 `ALTER` в `open_common`, в приход — `add_missing_columns`; слияние читает
 файлы без колонки (`merge_aliases_old`). Написание пишется с заглавной
-(п. 143). Стенд s153.
+(п. 143); прежние строчные приводит сверка прихода (`aliases::capitalize`
+в `parish::sync`, приход и общий файл). На шаге «отнести» строка заранее
+не выбрана, Esc — назад (п. 142: Enter по первой похожей). Окно отчества
+берёт имя отца из любого соответствия имени, не только «как в книге»
+(«Пискарь → Кесарь»: «Пискарев» → «Кесарев»). Слияние файла помощника без
+колонки — тест `aliases_from_old_and_new_helper`. Стенд s153.
 
 **Список «Дело:» по годам** (с 14.12.2026, Роман, п. 118): многолетнее
 дело — строка на каждый год с записями (`caseOptions`, `yearLabel` в

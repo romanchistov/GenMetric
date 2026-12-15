@@ -34,6 +34,34 @@ fn s(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// Написания соответствий — с заглавной (Бэклог р. 3 п. 143, Олег 15.12.2026:
+/// «кондратей» в «Запомненных написаниях» и в подсказке). Новое пишет так
+/// `alias_save`; прежние приводит сверка прихода (`parish::sync`) — в
+/// приходе и, если подключён, в общем файле. `lower`/`upper` SQLite
+/// кириллицы не знает — поэтому здесь, в Rust. Возвращает число исправленных.
+pub fn capitalize(conn: &Connection) -> Result<usize, String> {
+    let mut fixed = 0;
+    let schemas: &[&str] = if crate::parish::has_common(conn) { &["main", "common"] } else { &["main"] };
+    for db in schemas {
+        let rows: Vec<(i64, String)> = {
+            let mut st = conn.prepare(&format!("SELECT rowid, form FROM {db}.name_alias")).map_err(s)?;
+            let it = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(s)?;
+            it.collect::<Result<_, _>>().map_err(s)?
+        };
+        for (id, form) in rows {
+            let good = crate::text::title_case(form.trim());
+            if good != form {
+                // «Как в книге» прежнего вида (цель = написание) — и цель,
+                // иначе пометка `alias_book_words` пропала бы (ревьюер 15.12.2026).
+                fixed += conn.execute(&format!("UPDATE {db}.name_alias SET form = ?1,
+                    target = CASE WHEN target = form THEN ?1 ELSE target END WHERE rowid = ?2"),
+                    rusqlite::params![good, id]).map_err(s)?;
+            }
+        }
+    }
+    Ok(fixed)
+}
+
 pub fn list(conn: &Connection) -> Result<Vec<Alias>, String> {
     let mut stmt = conn.prepare(&statement("alias_list")?).map_err(s)?;
     let rows = stmt
@@ -83,6 +111,39 @@ mod tests {
         list(conn).unwrap().into_iter()
             .find(|a| a.kind == kind && a.form_norm == normalize_name(form))
             .map(|a| a.target)
+    }
+
+    /// П. 143 (Олег 15.12.2026): прежние строчные написания сверка прихода
+    /// приводит к заглавной — и в приходе, и в общем файле; слова «как в
+    /// книге» (`alias_book_words`) читаются этим же Rust.
+    #[test]
+    fn capitalized_on_sync() {
+        let Some(seed) = seed() else {
+            crate::seed_missing("тест заглавной пропущен");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("genmetric-aliases-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = parish::open_current(&dir, &seed).unwrap();
+        // Как было до п. 143: написание строчное, в приходе и в общем файле.
+        a.conn.execute("INSERT INTO name_alias (kind, form, form_norm, target) VALUES ('name', 'кондратей', 'кондратей', 'Кондратий')", []).unwrap();
+        a.conn.execute("INSERT INTO common.name_alias (kind, form, form_norm, target, created_at)
+                        SELECT kind, form, form_norm, target, created_at FROM name_alias WHERE form_norm = 'кондратей'", []).unwrap();
+        a.conn.execute("INSERT INTO name_alias (kind, form, form_norm, target, book) VALUES ('name', 'Кирей', 'кирей', 'Кириак', 1)", []).unwrap();
+        a.conn.execute("INSERT INTO name_alias (kind, form, form_norm, target) VALUES ('patr', 'фетисонов', 'фетисонов', 'фетисонов')", []).unwrap();
+        parish::sync(&a.conn).unwrap();
+        let forms: Vec<String> = ["main", "common"].iter().map(|db| a.conn.query_row(
+            &format!("SELECT form FROM {db}.name_alias WHERE form_norm = 'кондратей'"), [], |r| r.get(0)).unwrap()).collect();
+        assert_eq!(forms, vec!["Кондратей", "Кондратей"]);
+        let words: Vec<(String, String)> = {
+            let mut st = a.conn.prepare(&statement("alias_book_words").unwrap()).unwrap();
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!(words, vec![("name".to_string(), "Кирей".to_string()), ("patr".to_string(), "Фетисонов".to_string())],
+                   "связь и прежнее строчное «как в книге» — да, обычное соответствие — нет");
+        drop(a);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Задача 15: удалённое в одном приходе не возвращается сверкой ни в нём,

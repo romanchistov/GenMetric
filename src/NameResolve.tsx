@@ -66,7 +66,9 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
 
   useEffect(() => {
     const q = query.trim();
-    if (!q) { setFound([]); setActive(0); return; }
+    // На шаге «отнести» строка заранее не выбрана: Enter по первой
+    // похожей запоминал чужое имя («Говно» → «Гонор», п. 142; ревьюер 15.12.2026).
+    if (!q) { setFound([]); setActive(relate ? -1 : 0); return; }
     const mine = ++seq.current;
     // Только словарь: обычная подсказка (suggest) мешает словарь с набранным
     // и с архивом Excel, а цель соответствия обязана быть словарным именем.
@@ -74,7 +76,7 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
       .then((rows) => {
         if (mine !== seq.current) return;
         setFound(rows);
-        setActive(0);
+        setActive(relate ? -1 : 0);
       })
       .catch((e) => report("Не удалось найти имена", e));
   }, [query, kind, gender]);
@@ -85,7 +87,7 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
     if (!onKeep) return;
     // Шаг «отнести» — всегда: похожих нет, а нужное имя находится поиском.
     setRelate({ sex });
-    setActive(0);
+    setActive(-1);
   }
 
   /** Шаг «Отнести к имени» (п. 140): список окна и поиск в нём выбирают,
@@ -94,6 +96,13 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
   function choose(value: string) {
     if (relate && onKeep) onKeep(relate.sex, value);
     else onPick(value);
+  }
+  /** Esc на шаге «отнести» — назад к выбору, ничего не запомнив. */
+  function back() {
+    setRelate(undefined);
+    setSexAsked(false);
+    setQuery("");
+    setActive(0);
   }
   function pick() {
     if (shown[active]) choose(shown[active].value);
@@ -105,7 +114,7 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
       if (shown.length) setActive((i) => (i + 1) % shown.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (shown.length) setActive((i) => (i - 1 + shown.length) % shown.length);
+      if (shown.length) setActive((i) => (i < 0 ? shown.length - 1 : (i - 1 + shown.length) % shown.length));
     } else if (e.key === "Enter") {
       e.preventDefault();
       // Ctrl+Enter — не выбор: он подставлял первое похожее, а следующий
@@ -115,9 +124,12 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
   }
 
   return (
-    <Modal title={`Какому ${what} из справочника соответствует «${word}»?`} kind={`resolve-${kind}`} onClose={onCancel}>
+    <Modal title={relate ? `К какому ${what} отнести «${word}»?` : `Какому ${what} из справочника соответствует «${word}»?`}
+           kind={`resolve-${kind}`} onClose={relate ? back : onCancel}>
       <p className="hint">
-        {kind === "patr"
+        {relate
+          ? `«${word}» останется в записи как в книге. В «Поиске» оно объединится с выбранным ${kind === "patr" ? "отчеством" : "именем"}.`
+          : kind === "patr"
           ? "Отчества с таким написанием в справочнике нет. Выберите, какое имелось в виду, — в записи останется пометка, как было в документе."
           : "Имени с таким написанием в справочнике нет. Выберите, какое имелось в виду, — в записи останется пометка «Имя в документе», и в следующий раз программа подставит его сама."}
       </p>
@@ -156,13 +168,9 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
       </ul>
       {relate && onKeep && (
         <div className="keeprelate" data-keep-relate>
-          <p>«{word}» останется как в книге. Отнести к {kind === "patr" ? "отчеству" : "имени"} — выберите в списке выше
-            (или найдите поиском) — или:</p>
-          <div className="row">
-            <button type="button" className="toggle" data-keep-relate-none onClick={() => onKeep(relate.sex, null)}>
-              ни к какому — в «Поиске» не объединится с другими написаниями
-            </button>
-          </div>
+          <button type="button" className="toggle" data-keep-relate-none onClick={() => onKeep(relate.sex, null)}>
+            Ни к какому — в «Поиске» не объединится с другими написаниями
+          </button>
         </div>
       )}
       {sexAsked && !relate && onKeep && (
@@ -176,7 +184,7 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
         </div>
       )}
       <div className="modalbar">
-        <button type="button" className="primary" disabled={!shown.length} onClick={pick}>
+        <button type="button" className="primary" disabled={!shown[active]} onClick={pick}>
           {relate ? "Отнести" : "Запомнить"}
         </button>
         {onKeep && !sexAsked && !relate && (
@@ -190,7 +198,9 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
             Это не отчество
           </button>
         )}
-        <button type="button" className="toggle" onClick={onCancel}>{cancelLabel ?? "Исправить набор"} (Esc)</button>
+        <button type="button" className="toggle" onClick={relate ? back : onCancel}>
+          {relate ? "Назад" : cancelLabel ?? "Исправить набор"} (Esc)
+        </button>
       </div>
     </Modal>
   );

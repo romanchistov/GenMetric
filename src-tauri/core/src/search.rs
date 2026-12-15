@@ -568,7 +568,10 @@ pub fn find_in(index: &Index, f: &Filter) -> Found {
     // попадание — как в середине слова: написанное точно идёт выше.
     let syn = synonyms::synonyms();
     let alt: Vec<(Vec<String>, Option<String>)> = words.iter()
-        .map(|w| (syn.groups_of(w), Some(syn.patronymic(w)).filter(|p| p != w)))
+        // Отчество — только нынешней формы («…ич», «…вна», «…ична»): старая
+        // «Иванова» — и фамилия, иначе запрос «иванова» находил всех
+        // «Ивановн» (ревьюер 15.12.2026).
+        .map(|w| (syn.groups_of(w), Some(syn.patronymic(w)).filter(|p| p != w && ["ич", "вна", "ична"].iter().any(|e| w.ends_with(e)))))
         .collect();
     // Каждое набранное слово должно подойти какому-то слову персоны. Персоны,
     // у которых все слова совпали с начала, идут выше тех, у кого хоть одно
@@ -1904,6 +1907,10 @@ mod tests {
         assert_eq!(both.last().map(String::as_str), Some("Иосиф Ильич Белов"), "написанное точно — выше синонима: {both:?}");
         assert!(both.contains(&"Юзеф Ковальский".to_string()));
         assert!(!hits("юзе").contains(&"Иосиф Ильич Белов".to_string()), "обрывок синонимом не ищется");
+        save_entry(&conn, &entry(1, 1913, 1, 2, "1", vec![child("Анна"),
+            person("mother", 30, ("Мария", "Егоровна", "Белова"), ("Мария", "Егоровна"), "Лубяны", "", "Ж")])).unwrap();
+        assert!(!hits("георгиева").iter().any(|h| h.starts_with("Мария")), "старая форма отчества — и фамилия: синонимом не ищется");
+        assert!(hits("георгиевна белова").iter().any(|h| h.starts_with("Мария")), "нынешняя форма — синонимом ищется");
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

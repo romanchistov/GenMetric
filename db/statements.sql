@@ -1402,12 +1402,19 @@ AND (:gender IS NULL
      OR EXISTS (SELECT 1 FROM name_form f
                  WHERE f.form_norm = usage_stat.value_norm AND f.gender = :gender)
      OR (NOT EXISTS (SELECT 1 FROM name_form f WHERE f.form_norm = usage_stat.value_norm)
-         AND NOT EXISTS (SELECT 1 FROM name_alias a
-                          WHERE a.form_norm = usage_stat.value_norm
-                            AND (a.gender <> :gender
-                                 OR (a.gender IS NULL
-                                     AND EXISTS (SELECT 1 FROM name_form h WHERE h.form = a.target AND h.gender IS NOT NULL)
-                                     AND NOT EXISTS (SELECT 1 FROM name_form h WHERE h.form = a.target AND h.gender = :gender))))))
+         -- Соответствия «другого пола» — один раз на запрос (не на каждую
+         -- строку частот: ревьюер 15.12.2026 — перебор словаря по каждому
+         -- соответствию стоил 100+ мс на нажатие): пол записан и другой, либо
+         -- не записан, а у словарной цели есть пол и он другой.
+         AND usage_stat.value_norm NOT IN (
+               SELECT form_norm FROM name_alias
+                WHERE kind = CASE :kind WHEN 'patronymic' THEN 'patr' ELSE 'name' END AND gender <> :gender
+               UNION ALL
+               SELECT a.form_norm FROM name_alias a
+                 JOIN name_form h ON h.form = a.target AND (h.kind = 'name') = (a.kind = 'name')
+                WHERE a.kind = CASE :kind WHEN 'patronymic' THEN 'patr' ELSE 'name' END
+                  AND a.gender IS NULL AND h.gender IS NOT NULL
+                GROUP BY a.form_norm HAVING sum(h.gender = :gender) = 0)))
 
 -- @surname_gender_filter
 -- Фамилии по полу персоны (06.10.2026): женщине не предлагать «Томилин»,
@@ -1473,10 +1480,16 @@ SELECT a.form, 3, 0 FROM name_alias a
    -- «Иульяния» → «Юлиания»: пола у соответствия нет почти ни у одного).
    -- Без пола и без словарного имени («как в книге» до п. 120, «новое
    -- имя») — обоим, как раньше.
-   AND (:gender IS NULL OR a.gender = :gender
-        OR (a.gender IS NULL
-            AND (EXISTS (SELECT 1 FROM name_form h WHERE h.kind = 'name' AND h.form = a.target AND h.gender = :gender)
-                 OR NOT EXISTS (SELECT 1 FROM name_form h WHERE h.kind = 'name' AND h.form = a.target AND h.gender IS NOT NULL))))
+   AND (:gender IS NULL
+        OR a.form_norm NOT IN (
+             SELECT form_norm FROM name_alias WHERE kind = 'name' AND gender <> :gender
+             UNION ALL
+             SELECT x.form_norm FROM name_alias x
+               -- «+»: не индекс по виду (перебор 3 000 имён на каждое
+               -- соответствие, 40 мс), а временный индекс по написанию — 5 мс.
+               JOIN name_form h ON h.form = x.target AND +h.kind = 'name'
+              WHERE x.kind = 'name' AND x.gender IS NULL AND h.gender IS NOT NULL
+              GROUP BY x.form_norm HAVING sum(h.gender = :gender) = 0))
 
 -- @name_known
 -- Есть ли в словаре имя (или его вариант), начинающееся с набранного:

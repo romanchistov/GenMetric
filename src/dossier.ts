@@ -301,10 +301,10 @@ export function family(events: DossierEvent[]): Family {
     // Второй родитель в той же записи — по нему группа; нет — группа той
     // жены (мужа), чьи дети родились раньше этой смерти, а если семьи нет —
     // своя группа без супруга.
-    // Венчание с супругом позже рождения ребёнка (год смерти минус возраст)
-    // — не его семья (Ruslan, Бэклог р. 3 п. 139: дочь, родившаяся ок. 1882,
-    // стояла у жены, на которой отец женился в 1888). Год рождения
-    // примерный — год запаса.
+    // Жена, венчанная позже рождения ребёнка (год смерти минус возраст в
+    // годах), его не получает (Ruslan, Бэклог р. 3 п. 139: дочь, родившаяся
+    // ок. 1882, стояла у жены, на которой отец женился в 1888). Названную в
+    // самой записи мать правило не трогает — запись главнее.
     const otherParent = of(e, "deceased_relative", "deceased_parent")
       .find((p) => p.key !== e.me.key && /^(отец|мать)/i.test((p.kinship ?? "").trim()));
     const key = (m: Mention | undefined) => (m ? m.iof_modern.toLowerCase().replace(/ё/g, "е") : "");
@@ -316,17 +316,15 @@ export function family(events: DossierEvent[]): Family {
     };
     const entry: FamilyChild = { event: e, child: { ...child, died: child.died ?? e.year }, godparents: [], byDeath: true };
     const born = childYear(entry);
-    const before = (g: Family["spouses"][number]) => { const w = wed(g); return w !== null && born !== null && w > born + 1; };
+    const after = (g: Family["spouses"][number]) => { const w = wed(g); return w !== null && born !== null && w > born; };
     let group = otherParent ? spouses.find((g) => key(g.spouse) === key(otherParent)) : undefined;
-    if (group && before(group)) group = undefined;
-    if (!group && (!otherParent || spouses.some((g) => key(g.spouse) === key(otherParent)))) {
-      const start = (g: Family["spouses"][number]) => wed(g) ?? firstYear(g);
-      group = spouses.filter((g) => !before(g) && (wed(g) !== null || e.year == null || firstYear(g) <= e.year))
-        .sort((a, b) => start(b) - start(a))[0]
-        ?? (spouses.length === 1 && wed(spouses[0]) === null ? spouses[0] : undefined);
+    if (!group && !otherParent) {
+      group = spouses.filter((g) => (e.year == null || firstYear(g) <= e.year) && !after(g))
+        .sort((a, b) => firstYear(b) - firstYear(a))[0]
+        ?? (spouses.length === 1 && !after(spouses[0]) ? spouses[0] : undefined);
     }
     if (!group) {
-      const spouse = otherParent && !spouses.some((g) => key(g.spouse) === key(otherParent)) ? otherParent : undefined;
+      const spouse = otherParent;
       group = spouses.find((g) => key(g.spouse) === key(spouse));
       if (!group) spouses.push(group = { spouse, children: [] });
     }

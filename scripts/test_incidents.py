@@ -3678,12 +3678,12 @@ def incident_20261215_rebyonok_u_pozdnej_zheny():
     дочь, известная только по записи о смерти (1894, 12 лет — род. ок.
     1882), стояла в «Семье» у жены, на которой отец женился в 1888. Ребёнок
     по смерти выбирал жену по году смерти, а не рождения, и венчание не
-    смотрел. Теперь жена, венчанная позже рождения (с годом запаса), ребёнка
-    не получает (`family` в `src/dossier.ts`)."""
+    смотрел. Теперь жена, венчанная позже рождения, ребёнка не получает
+    (`family` в `src/dossier.ts`)."""
     dossier = strip_comments(read("src/dossier.ts"))
     body = dossier[dossier.index("export function family("):][:4000]
     check("ребёнок по смерти — по году рождения и венчанию",
-          "const born = childYear(entry)" in body and "w > born + 1" in body and "if (group && before(group)) group = undefined" in body)
+          "const born = childYear(entry)" in body and "w > born;" in body and "&& !after(g))" in body)
     check("проверки правила — в test_dossier.mjs", "(п. 139)" in read("scripts/test_dossier.mjs") or "П. 139" in read("scripts/test_dossier.mjs"))
 
 

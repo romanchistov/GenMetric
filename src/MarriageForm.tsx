@@ -884,7 +884,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
                   </td>
                   <td>стр. {e.page ?? "—"}</td>
                   <td>
-                    <button type="button" className="linkish" onClick={() => void openEntry(e.id)}>
+                    <button type="button" className="linkish" onClick={() => { notFromReview(); void openEntry(e.id); }}>
                       {e.clergy_noname ? "Открыть — причт без имени" : "Открыть"}
                     </button>
                     <ScanLink file={e.scan_file} year={e.event_year ?? null} />

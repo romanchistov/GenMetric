@@ -23,16 +23,19 @@ export function dirtyForms(): string[] {
  * очистить: новая запись — как «следующая», правка — как «Отменить» (запись
  * в базе не тронута).
  */
-const clearers = new Map<string, () => void>();
+/** `next` — Ctrl+N (п. 112): «как следующая без сохранения» — то, что
+ *  форма сама переносит в следующую запись (колонки «повторять» у
+ *  «Списка»), остаётся; смена прихода чистит всё (ревьюер 15.12.2026). */
+const clearers = new Map<string, (next?: boolean) => void>();
 
-export function setClearer(form: string, clear: (() => void) | null): void {
+export function setClearer(form: string, clear: ((next?: boolean) => void) | null): void {
   if (clear) clearers.set(form, clear);
   else clearers.delete(form);
 }
 
 /** Очищает одну форму (Ctrl+N, п. 112). */
 export function clearForm(form: string): void {
-  clearers.get(form)?.();
+  clearers.get(form)?.(true);
 }
 
 /** Очищает формы с несохранённым. */

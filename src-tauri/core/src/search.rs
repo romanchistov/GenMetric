@@ -1796,10 +1796,17 @@ mod tests {
             person("bride", 20, ("Анна", "Петрова", "Лапина"), ("Анна", "Петровна"), "Тестово", "крестьянская девица", "Ж")])).unwrap();
         save_entry(&conn, &entry(1, 1897, 17, 2, "7", vec![kid("Федор"), man("father", 20, ilya, "Федорович", "крестьянин")])).unwrap();
 
+        // Роль импорта «супруг умершего» — родственник, тот же умерший (ревьюер 15.12.2026).
+        let luka = ("Лука", "Сергеев", "Белов");
+        save_entry(&conn, &entry(1, 1891, 1, 3, "9", vec![kid("Сава"), man("father", 20, luka, "Сергеевич", "умерший крестьянин")])).unwrap();
+        save_entry(&conn, &entry(3, 1895, 2, 5, "10", vec![person("deceased", 10, ("Анна", "Петрова", "Белова"), ("Анна", "Петровна"), "Тестово", "крестьянская вдова", "Ж"),
+            man("deceased_spouse", 20, luka, "Сергеевич", "крестьянин")])).unwrap();
+
         let index = Index::load(&conn).unwrap();
         let find = |text: &str| find_in(&index, &Filter { query: text.into(), ..all() }).persons;
         let open = |h: &PersonHit| dossier_in(&index, &h.key, &h.place, &all());
         let counts = |text: &str| find(text).iter().map(|h| h.mentions).collect::<Vec<_>>();
+        assert_eq!(counts("лука сергеевич белов"), vec![2], "«супруг умершего» позже — тот же умерший");
         let p = find("петр иванович кулаев");
         assert_eq!(p.len(), 2, "умерший и живой позже — два досье: {:?}", p.iter().map(|h| (h.iof.clone(), h.mentions)).collect::<Vec<_>>());
         assert!(p.iter().all(|h| open(h).possible.len() == 1), "между ними — «возможно»");

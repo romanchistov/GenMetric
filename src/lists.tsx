@@ -277,7 +277,7 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
     Object.fromEntries(cols.filter((c) => c.repeat && v[c.id]).map((c) => [c.id, v[c.id]]));
   useEffect(() => {
     setDirty(FORM, typed || editing !== null);
-    setClearer(FORM, () => clear(false));
+    setClearer(FORM, (next) => clear(!!next));
     return () => { setDirty(FORM, false); setClearer(FORM, null); };
   });
 

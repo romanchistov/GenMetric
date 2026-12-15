@@ -430,7 +430,10 @@ fn dead_mark(r: &Row) -> bool {
 /// жених, невеста, родитель, свидетель. Родственник умершего, восприемника,
 /// поручителя назван по родству — он может быть и умершим (на копии базы
 /// Романа: умерший отец — родственник «отец» в записи о смерти сына).
+/// Роли импорта («bride_parent», «deceased_spouse») — по `role_class`, с
+/// родственниками своей стороны (ревьюер 15.12.2026).
 fn alive_role(role: &str) -> bool {
+    let role = super::role_class(role);
     !matches!(role, "deceased" | "deceased_relative") && !role.starts_with("kin_") && !role.ends_with("_relative")
 }
 

@@ -418,6 +418,20 @@ def main() -> int:
         patr = suggest(db, sql, "patronymic", "песк")
         check("связанное отчество предлагается, «это не отчество» — нет",
               "Пескарев" in patr and "Пескунов" not in patr, str(patr))
+        # П. 137 (Роман 14.12.2026): у соответствия «Иульяния» → «Юлиания» пола
+        # нет, слова нет в словаре — и отцу на «Иул» оно шло первым (частота).
+        db.execute(sql["alias_save"], dict(kind="name", form="Иульяния", form_norm="иульяния", target="Юлиания", gender=None))
+        db.execute("INSERT INTO usage_stat (kind, scope, scope_key, value, value_norm, count, last_used_at)"
+                   " VALUES ('first_name','global','','Иульяния','иульяния',9,datetime('now'))")
+        db.execute(sql["alias_save"], dict(kind="name", form="Зюзя", form_norm="зюзя", target="Зюзя", gender=None))
+        father = suggest(db, sql, "first_name", "иул", gender="М")
+        mother = suggest(db, sql, "first_name", "иул", gender="Ж")
+        check("соответствие без пола — по полу словарной цели: отцу «Иульяния» нет (п. 137)",
+              "Иульяния" not in father and father, str(father))
+        check("…а матери есть, первой (частота)", mother[:1] == ["Иульяния"], str(mother))
+        check("«как в книге» без пола — обоим, как раньше",
+              "Зюзя" in suggest(db, sql, "first_name", "зюз", gender="М")
+              and "Зюзя" in suggest(db, sql, "first_name", "зюз", gender="Ж"))
 
         db.close()
 

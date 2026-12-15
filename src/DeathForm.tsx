@@ -215,6 +215,10 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // иногда нет, а два свидетеля есть. Блок изначально свёрнут.
   const [wit1, setWit1] = useState<Person>(EMPTY_PERSON);
   const [wit2, setWit2] = useState<Person>(EMPTY_PERSON);
+  // Третий свидетель — кнопкой «Добавить свидетеля», как третий восприемник
+  // (Александр, чат 14.12.2026; Бэклог р. 1 п. 26): в книгах бывает три.
+  const [wit3, setWit3] = useState<Person>(EMPTY_PERSON);
+  const [witCount, setWitCount] = useState(2);
   // Пол умершего руками — только когда по имени его не понять. От него
   // зависит колонка счёта, как у рождений.
   const [sexManual, setSexManual] = useState<Sex | null>(null);
@@ -342,7 +346,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
 
   function renamePlace(oldName: string, newName: string) {
     const fix = <T extends Person>(p: T): T => (p.place === oldName ? { ...p, place: newName } : p);
-    setDead(fix); setRel(fix); setWit1(fix); setWit2(fix);
+    setDead(fix); setRel(fix); setWit1(fix); setWit2(fix); setWit3(fix);
   }
   usePlaceRenamed(renamePlace);
 
@@ -679,7 +683,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       await new Promise((ok) => setTimeout(ok, 0));
       d = latestDead.current;
     }
-    let ws = [wit1, wit2];
+    let ws = witCount >= 3 ? [wit1, wit2, wit3] : [wit1, wit2];
     try {
       // Свёрнутый родственник: поля ИОФ на экране нет, разбор мог устареть.
       if (relFolded) r = { ...r, parsed: null };
@@ -880,7 +884,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   function formDirty(): boolean {
     // День — тоже набранное, как в рождениях и браках (до 10.10.2026 здесь
     // его не было: «Открыть» из поиска молча стирало набранный день смерти).
-    return [dead, rel, wit1, wit2].some((p) => p.iof.trim() || p.place.trim() || p.rank.trim())
+    return [dead, rel, wit1, wit2, wit3].some((p) => p.iof.trim() || p.place.trim() || p.rank.trim())
       || dead.cause.trim().length > 0 || dead.age.trim().length > 0 || nameless
       || deathDay !== null || burialDay !== null;
   }
@@ -929,6 +933,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       setRel({ ...person(rm, NEW_RELATIVE), kinship: rm ? rm.kinship ?? "" : KIN_DEFAULT });
       setWit1(person(by("death_witness1"), EMPTY_PERSON));
       setWit2(person(by("death_witness2"), EMPTY_PERSON));
+      setWit3(person(by("death_witness3"), EMPTY_PERSON));
+      setWitCount(by("death_witness3") ? 3 : 2);
       clergyState.open([person(by("clergy1"), EMPTY_PERSON), person(by("clergy2"), EMPTY_PERSON),
                         person(by("clergy3"), EMPTY_PERSON)]);
       setEditingId(e.id);
@@ -990,6 +996,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
     setRel({ ...NEW_RELATIVE });
     setWit1({ ...EMPTY_PERSON });
     setWit2({ ...EMPTY_PERSON });
+    setWit3({ ...EMPTY_PERSON });
+    setWitCount(2);
     setSexManual(null);
     setAskSex(false);
     setDeathDay(null);
@@ -1222,16 +1230,23 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       </div>
 
       {witFolded && (
-        <FoldLine block="death_witnesses" title="Свидетели" summary={foldSummary([wit1, wit2])} onOpen={() => foldWit(false)} />
+        <FoldLine block="death_witnesses" title="Свидетели" summary={foldSummary([wit1, wit2, wit3])} onOpen={() => foldWit(false)} />
       )}
       <div className="cols" hidden={witFolded} data-death-witnesses>
-        {[wit1, wit2].map((w, i) => (
+        {([[wit1, setWit1], [wit2, setWit2], [wit3, setWit3]] as const).slice(0, witCount).map(([w, set], i) => (
           <PersonBlock key={i} title={`Свидетель ${i + 1}`} person={w}
-                       onChange={(p) => (i === 0 ? setWit1 : setWit2)((s) => ({ ...s, ...p }))}
-                       onPickPerson={pickInto(i === 0 ? setWit1 : setWit2)} {...common}
+                       onChange={(p) => set((s) => ({ ...s, ...p }))}
+                       onPickPerson={pickInto(set)} {...common}
                        titleAfter={i === 0 ? <FoldLink block="death_witnesses" onFold={() => foldWit(true)} /> : undefined} />
         ))}
       </div>
+      {witCount < 3 && (
+        <div className="addrow" hidden={witFolded}>
+          <button type="button" className="toggle" data-add-death-witness onClick={() => setWitCount(3)}>
+            Добавить свидетеля
+          </button>
+        </div>
+      )}
 
       <ClergyBlock
         people={[clergy1, clergy2, clergy3]}

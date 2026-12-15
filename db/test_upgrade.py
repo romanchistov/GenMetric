@@ -445,6 +445,8 @@ def main() -> int:
               one("SELECT count(*) FROM role WHERE code IN ('witness5','witness6')") == 2)
         check("роли свидетелей смерти доехали (06.11.2026)",
               one("SELECT count(*) FROM role WHERE code IN ('death_witness1','death_witness2') AND section = 3") == 2)
+        check("роль третьего свидетеля смерти доехала (15.12.2026, п. 26)",
+              one("SELECT count(*) FROM role WHERE code = 'death_witness3' AND section = 3") == 1)
         check("появились колонки возраста умершего (age_text, age_weeks)",
               "age_text" in cols and "age_weeks" in cols)
         check("появилась таблица соответствий имён",

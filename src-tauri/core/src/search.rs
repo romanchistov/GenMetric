@@ -562,6 +562,14 @@ pub fn find_in(index: &Index, f: &Filter) -> Found {
         return Found { persons: Vec::new(), total: 0 };
     }
     let place = place_key(f);
+    // Слово запроса — и синонимом (Бэклог р. 3 п. 135, Роман 14.12.2026: по
+    // «Юзеф» не находился «Иосиф»): целое имя из таблицы синонимов подходит
+    // персоне той же группы имени, отчество — той же группы отчества. Такое
+    // попадание — как в середине слова: написанное точно идёт выше.
+    let syn = synonyms::synonyms();
+    let alt: Vec<(Vec<String>, Option<String>)> = words.iter()
+        .map(|w| (syn.groups_of(w), Some(syn.patronymic(w)).filter(|p| p != w)))
+        .collect();
     // Каждое набранное слово должно подойти какому-то слову персоны. Персоны,
     // у которых все слова совпали с начала, идут выше тех, у кого хоть одно
     // нашлось в середине: точное попадание не должно тонуть среди обрывков.
@@ -574,8 +582,9 @@ pub fn find_in(index: &Index, f: &Filter) -> Found {
         let have: BTreeSet<&String> = mine.iter().flat_map(|r| r.words.iter()).collect();
         let mut exact = true;
         let mut fits = true;
-        for w in &words {
-            match have.iter().map(|h| word_match(h, w)).max().unwrap_or(0) {
+        for (w, (names, patr)) in words.iter().zip(&alt) {
+            let by_synonym = mine.iter().any(|r| names.contains(&r.first_n) || patr.as_ref() == Some(&r.patr_n));
+            match have.iter().map(|h| word_match(h, w)).max().unwrap_or(0).max(u8::from(by_synonym)) {
                 0 => { fits = false; break; }
                 1 => exact = false,
                 _ => {}
@@ -1131,7 +1140,9 @@ mod tests {
         let both = vec![("Иван Капитонович".to_string(), "Фетинино".to_string(), 5),
                         ("Иван Капитонович".to_string(), "Воспица".to_string(), 1)];
         assert_eq!(hits(q("кап ив")), both, "слова в любом порядке и не целиком; одна строка — ИОФ в одном НП");
-        assert_eq!(hits(q("ИОАНН капитонов")), both[..1].to_vec(), "книжное написание, регистр, «ъ» — у того, кто так записан");
+        // С 15.12.2026 (п. 135) «Иоанн» — синоним «Ивана»: находится и
+        // записанный «Иваном», но ниже того, кто записан так, как набрано.
+        assert_eq!(hits(q("ИОАНН капитонов")), both, "книжное написание, регистр, «ъ» — записанный так первым");
         assert_eq!(hits(q("иван капитонович")), both, "современное написание");
         assert_eq!(hits(q("иван сидор")), vec![], "каждое слово должно найтись у одной персоны");
         assert_eq!(hits(q("и")), vec![], "с одной буквы поиск не идёт");
@@ -1868,6 +1879,31 @@ mod tests {
         let foma = hits("фома");
         assert_eq!(foma.len(), 1);
         assert_eq!(foma[0].0, "Фома Егорович Белов", "сын Егора — Егорович");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn query_by_synonym() {
+        // П. 135 (Роман 14.12.2026): «Юзеф» не находил «Иосифа» и наоборот —
+        // синонимы склеивали досье, а слово запроса сравнивалось с написанным.
+        let Some((path, conn)) = fresh("synq") else { return };
+        let child = |name: &str| person("child", 10, (name, "", ""), (name, ""), "", "", "М");
+        save_entry(&conn, &entry(1, 1910, 1, 2, "1", vec![child("Петр"),
+            person("father", 20, ("Иосиф", "Ильин", "Белов"), ("Иосиф", "Ильич"), "Лубяны", "", "М")])).unwrap();
+        save_entry(&conn, &entry(1, 1911, 1, 2, "1", vec![child("Павел"),
+            person("father", 20, ("Юзеф", "", "Ковальский"), ("Юзеф", ""), "Лубяны", "", "М")])).unwrap();
+        save_entry(&conn, &entry(1, 1912, 1, 2, "1", vec![child("Фома"),
+            person("father", 20, ("Иосафат", "", "Белов"), ("Иосафат", ""), "Лубяны", "", "М")])).unwrap();
+        let hits = |text: &str| -> Vec<String> {
+            find(&conn, &Filter { query: text.into(), ..all() }).unwrap().persons.into_iter().map(|p| p.iof).collect()
+        };
+        assert_eq!(hits("юзеф белов"), vec!["Иосиф Ильич Белов".to_string()], "«Юзеф» находит «Иосифа»");
+        assert_eq!(hits("иосиф ковальский"), vec!["Юзеф Ковальский".to_string()], "и наоборот");
+        let both = hits("юзеф");
+        assert_eq!(both.last().map(String::as_str), Some("Иосиф Ильич Белов"), "написанное точно — выше синонима: {both:?}");
+        assert!(both.contains(&"Юзеф Ковальский".to_string()));
+        assert!(!hits("юзе").contains(&"Иосиф Ильич Белов".to_string()), "обрывок синонимом не ищется");
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

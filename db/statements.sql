@@ -1395,10 +1395,19 @@ SELECT value, min(tier) AS tier, max(count) AS cnt
 -- снова предлагались все имена (заказчик 15.09.2026), хотя словарная ветка
 -- уже фильтровалась. Сверяем со словарём; имя, которого в словаре нет,
 -- показываем обоим — лучше лишнее, чем спрятать настоящее.
+-- Слово не из словаря, но связанное в окне сверки, — по полу соответствия,
+-- а без него — по полу словарной цели (п. 137, 15.12.2026: «Иульяния» →
+-- «Юлиания» шла отцу первой, по частоте).
 AND (:gender IS NULL
-     OR NOT EXISTS (SELECT 1 FROM name_form f WHERE f.form_norm = usage_stat.value_norm)
      OR EXISTS (SELECT 1 FROM name_form f
-                 WHERE f.form_norm = usage_stat.value_norm AND f.gender = :gender))
+                 WHERE f.form_norm = usage_stat.value_norm AND f.gender = :gender)
+     OR (NOT EXISTS (SELECT 1 FROM name_form f WHERE f.form_norm = usage_stat.value_norm)
+         AND NOT EXISTS (SELECT 1 FROM name_alias a
+                          WHERE a.form_norm = usage_stat.value_norm
+                            AND (a.gender <> :gender
+                                 OR (a.gender IS NULL
+                                     AND EXISTS (SELECT 1 FROM name_form h WHERE h.form = a.target AND h.gender IS NOT NULL)
+                                     AND NOT EXISTS (SELECT 1 FROM name_form h WHERE h.form = a.target AND h.gender = :gender))))))
 
 -- @surname_gender_filter
 -- Фамилии по полу персоны (06.10.2026): женщине не предлагать «Томилин»,
@@ -1457,9 +1466,17 @@ SELECT form, 4, 0 FROM name_form
 -- теми оригинальными написаниями, которые пользователь уже вводил и
 -- связывал». И «новые имена» (без цели) — тоже.
 UNION ALL
-SELECT form, 3, 0 FROM name_alias
- WHERE kind = 'name' AND form_norm LIKE :prefix ESCAPE '\'
-   AND (:gender IS NULL OR gender IS NULL OR gender = :gender)
+SELECT a.form, 3, 0 FROM name_alias a
+ WHERE a.kind = 'name' AND a.form_norm LIKE :prefix ESCAPE '\'
+   -- Пол соответствия, а без него — пол документального имени словаря
+   -- (Роман 14.12.2026, Бэклог р. 3 п. 137: отцу на «Иул» первой шла
+   -- «Иульяния» → «Юлиания»: пола у соответствия нет почти ни у одного).
+   -- Без пола и без словарного имени («как в книге» до п. 120, «новое
+   -- имя») — обоим, как раньше.
+   AND (:gender IS NULL OR a.gender = :gender
+        OR (a.gender IS NULL
+            AND (EXISTS (SELECT 1 FROM name_form h WHERE h.kind = 'name' AND h.form = a.target AND h.gender = :gender)
+                 OR NOT EXISTS (SELECT 1 FROM name_form h WHERE h.kind = 'name' AND h.form = a.target AND h.gender IS NOT NULL))))
 
 -- @name_known
 -- Есть ли в словаре имя (или его вариант), начинающееся с набранного:

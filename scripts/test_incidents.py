@@ -3673,6 +3673,63 @@ def incident_20261214_spiski_posle_sborki():
     check("правка строки не стирает прежний блок (п. 133)", "block = coalesce(:block, block)" in stmts)
 
 
+def incident_20261215_vospriemnik1_svernut():
+    """Роман 14.12.2026 (проверка сборки 5945b3c, пп. 33–34; Бэклог р. 3
+    п. 136): «восприемника 1 тоже должна быть возможность свернуть… каждого
+    независимо друг от друга или обоих». В п. 107 своё «свернуть» получил
+    только второй. Теперь — и первый (`birth_godparent1`); свёрнутого
+    сохранение разбирает заново, как других свёрнутых."""
+    birth = strip_comments(read("src/BirthForm.tsx"))
+    check("своё «свернуть» у первого", 'useFold("birth_godparent1", "Восприемник 1")' in birth
+          and '<FoldLink block="birth_godparent1"' in birth and "<PersonBlock hidden={god1Folded}" in birth)
+    check("свёрнутый первый — разбор заново при сохранении", "(i === 0 && god1Folded)" in birth)
+
+
+def incident_20261215_poisk_bez_sinonimov():
+    """Роман 14.12.2026 (проверка сборки 5945b3c, п. 13; Бэклог р. 3 п. 135):
+    «Поиск» по «Юзеф» не находил «Иосифа» и наоборот, хотя новость сборки
+    обещала синонимы. Синонимы склеивали досье (ключ персоны), а слово
+    запроса сравнивалось только с написанным. Теперь целое имя или отчество
+    из таблицы синонимов подходит персоне той же группы (`find_in`,
+    `Synonyms::groups_of`)."""
+    search = strip_comments(read("src-tauri/core/src/search.rs"))
+    body = search[search.index("pub fn find_in"):][:2500]
+    check("запрос расширяется группами синонимов", "syn.groups_of(w)" in body and "by_synonym" in body)
+    check("тест крейта — «Юзеф» находит «Иосифа»", "fn query_by_synonym" in read("src-tauri/core/src/search.rs"))
+
+
+def incident_20261215_otcu_zhenskoe_imya():
+    """Роман 14.12.2026 (Бэклог р. 3 п. 137): отцу на «Иул» первой строкой
+    подсказки шла «Иульяния». Её нет в словаре; человек связал её в окне
+    сверки с «Юлиания», но пол у соответствия не записан (у Романа — у 46
+    из 47), а частоты и соответствия без пола шли к любой роли. Теперь пол
+    берётся у словарной цели — и в частотах (`usage_gender_filter`), и в
+    ветке соответствий (`suggest_first_name`). Проверка исполняет сам запрос."""
+    import sqlite3
+    st = read("db/statements.sql")
+
+    def blk(name):
+        body = st.split("-- @" + name + "\n")[1].split("\n-- @")[0]
+        return "\n".join(line for line in body.split("\n") if not line.strip().startswith("--"))
+    q = (blk("suggest_ranked").replace("{usage_gender}", blk("usage_gender_filter"))
+         .replace("{dict}", blk("suggest_first_name")))
+    db = sqlite3.connect(":memory:")
+    db.executescript("""
+        CREATE TABLE name_form (name_id, form, form_norm, kind, gender);
+        CREATE TABLE name_alias (kind, form, form_norm, target, gender);
+        CREATE TABLE usage_stat (kind, scope, value, value_norm, count);
+        INSERT INTO name_form VALUES (1, 'Юлиания', 'юлиания', 'name', 'Ж'), (2, 'Иулий', 'иулий', 'name', 'М');
+        INSERT INTO name_alias VALUES ('name', 'Иульяния', 'иульяния', 'Юлиания', NULL);
+        INSERT INTO usage_stat VALUES ('first_name', 'global', 'Иульяния', 'иульяния', 9);
+    """)
+
+    def got(g):
+        return [r[0] for r in db.execute(q, {"kind": "first_name", "prefix": "иул%", "gender": g, "limit": 10})]
+    check("отцу «Иульяния» не подсказывается", got("М") == ["Иулий"], str(got("М")))
+    check("матери — подсказывается", "Иульяния" in got("Ж"), str(got("Ж")))
+    check("случаи — в test_suggest.py", "(п. 137)" in read("db/test_suggest.py"))
+
+
 def incident_20261214_mat_sidorov_vopros():
     """Роман 14.12.2026 (проверка сборки 5945b3c, пп. 5–6; Бэклог р. 3
     п. 134): отец «Иван Петров Сидоров?», мать «Анна Ивановна» — мать
@@ -3844,6 +3901,9 @@ def incident_20261211_arhiv_i_familiya_materi():
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
 ИНЦИДЕНТЫ = [
+    incident_20261215_vospriemnik1_svernut,
+    incident_20261215_poisk_bez_sinonimov,
+    incident_20261215_otcu_zhenskoe_imya,
     incident_20261214_spiski_posle_sborki,
     incident_20261214_mat_sidorov_vopros,
     incident_20261214_pol_pod_oknom_sverki,

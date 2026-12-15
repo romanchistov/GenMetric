@@ -696,6 +696,9 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // Роман 14.12.2026: «не надо разделять восприемников на разные блоки…
   // добавить второму восприемнику „свернуть“»): в некоторые годы он всегда один.
   const [god2Folded, foldGod2] = useFold("birth_godparent2", "Восприемник 2");
+  // И у первого (Роман 14.12.2026, Бэклог р. 3 п. 136: «свернуть каждого
+  // независимо друг от друга или обоих»).
+  const [god1Folded, foldGod1] = useFold("birth_godparent1", "Восприемник 1");
   // Изначально свёрнуты (Роман 12.11.2026: «как „Свидетели“ в „Смертях“»).
   const [kinFolded, foldKin] = useFold("birth_kin", "Родственники восприемников и родителей", true);
   /** «Чей родств.» → НП этого человека (п. 106). */
@@ -775,7 +778,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     const stale = (p: Person, folded: boolean) => (folded ? { ...p, parsed: null } : p);
     father = stale(father, fatherFolded);
     mother = stale(mother, motherFolded);
-    [god1, god2, god3, god4] = [god1, god2, god3, god4].map((g, i) => stale(g, godsFolded || (i === 1 && god2Folded)));
+    [god1, god2, god3, god4] = [god1, god2, god3, god4].map((g, i) => stale(g, godsFolded || (i === 0 && god1Folded) || (i === 1 && god2Folded)));
     let ks = [kin1, kin2].map((k) => (kinFolded ? { ...k, parsed: null } : k));
     try {
       ks = await Promise.all(ks.map(withParsed)) as Kin[];
@@ -1453,8 +1456,12 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
                   summary={foldSummary([god1, god2, god3, god4])} onOpen={() => foldGods(false)} />
       )}
       <div className="cols" hidden={godsFolded}>
-      <PersonBlock
+      {god1Folded && (
+        <FoldLine block="birth_godparent1" title="Восприемник 1" summary={foldSummary([god1])} onOpen={() => foldGod1(false)} />
+      )}
+      <PersonBlock hidden={god1Folded}
         title="Восприемник 1"
+        titleAfter={<FoldLink block="birth_godparent1" onFold={() => foldGod1(true)} />}
         person={god1}
         onChange={godChange(0, setGod1)}
         inputRef={god1Iof}

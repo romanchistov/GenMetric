@@ -108,6 +108,12 @@ impl Synonyms {
         })
     }
 
+    /// Представители групп, где имя есть, — у обоих полов (слово запроса
+    /// «Поиска» пола не знает; п. 135). Имени нет в таблице — пусто.
+    pub fn groups_of(&self, name: &str) -> Vec<String> {
+        [false, true].iter().filter_map(|&f| self.names.get(&(f, name.to_string())).cloned()).collect()
+    }
+
     /// Отчество (нормализованное) → метка группы имени отца.
     pub fn patronymic(&self, patr: &str) -> String {
         self.patronymics.get(patr).cloned().unwrap_or_else(|| patr.to_string())

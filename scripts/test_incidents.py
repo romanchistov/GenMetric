@@ -3673,6 +3673,20 @@ def incident_20261214_spiski_posle_sborki():
     check("правка строки не стирает прежний блок (п. 133)", "block = coalesce(:block, block)" in stmts)
 
 
+def incident_20261215_umershij_skleen_s_zhivym():
+    """Андрей, чат сообщества 14.12.2026 (Бэклог р. 3 п. 138): «Поиск»
+    склеил «умершего крестьянина» (муж восприемницы, август) с живым тёзкой —
+    восприемником в ноябре того же года. Звание «умерший …» первым словом
+    теперь граница: живые роли строго позже — отдельное досье с «возможно»
+    (`split_by_death_mark` в `search/family.rs`, копия — в шиме стенда).
+    «Умершего крестьянина сын» и родственники умершего не разводят."""
+    fam = strip_comments(read("src-tauri/core/src/search/family.rs"))
+    check("шаг «умерший …» стоит после деления по возрасту",
+          "split_by_age(&mut persons, &mut owner, rows, &spouse, first_adult, &mut maybe);\n    split_by_death_mark(" in fam)
+    check("«умерший» — только первым словом, именительный падеж", 'Some("умерший" | "умершая")' in fam)
+    check("тест крейта на месте", "fn dead_rank_splits_later_living" in read("src-tauri/core/src/search.rs"))
+
+
 def incident_20261215_napisanie_so_strochnoj():
     """Олег, проверка сборки b1ede46 15.12.2026 (Бэклог р. 3 п. 143): в
     «Запомненных написаниях» стояло «кондратей» со строчной — окно сверки
@@ -3933,6 +3947,7 @@ def incident_20261211_arhiv_i_familiya_materi():
 ИНЦИДЕНТЫ = [
     incident_20261215_rebyonok_u_pozdnej_zheny,
     incident_20261215_napisanie_so_strochnoj,
+    incident_20261215_umershij_skleen_s_zhivym,
     incident_20261215_vospriemnik1_svernut,
     incident_20261215_poisk_bez_sinonimov,
     incident_20261215_otcu_zhenskoe_imya,

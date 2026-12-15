@@ -417,6 +417,74 @@ fn split_by_age(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], sp
     }
 }
 
+/// Звание «умерший …» («умерший крестьянин», «умершая …»): к дате записи
+/// человек умер (п. 138). Только первым словом и в именительном падеже:
+/// «умершего крестьянина сын», «умершего чиновника жена» — умер отец или
+/// муж, а не сам человек (первый замер на копии базы Романа 15.12.2026:
+/// 22 из 23 разведённых были такими).
+fn dead_mark(r: &Row) -> bool {
+    r.rank.as_deref().is_some_and(|t| matches!(normalize(t).split_whitespace().next(), Some("умерший" | "умершая")))
+}
+
+/// Роль, в которой человек жив на дату записи: восприемник, поручитель,
+/// жених, невеста, родитель, свидетель. Родственник умершего, восприемника,
+/// поручителя назван по родству — он может быть и умершим (на копии базы
+/// Романа: умерший отец — родственник «отец» в записи о смерти сына).
+fn alive_role(role: &str) -> bool {
+    !matches!(role, "deceased" | "deceased_relative") && !role.starts_with("kin_") && !role.ends_with("_relative")
+}
+
+/// `b` строго позже `a`: год больше; в том же году — только по записанным у
+/// обоих месяцу (и дню при том же месяце). Неизвестно — не позже.
+fn surely_after(a: &Row, b: &Row) -> bool {
+    match (a.year, b.year) {
+        (Some(x), Some(y)) if y != x => y > x,
+        (Some(_), Some(_)) => match (a.month, b.month) {
+            (Some(m), Some(n)) if n != m => n > m,
+            (Some(_), Some(_)) => matches!((a.day, b.day), (Some(d), Some(e)) if e > d),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// «Умерший …» и живой тёзка позже — разные люди (Андрей, Бэклог р. 3
+/// п. 138, 15.12.2026): в августе родственник восприемницы «умерший
+/// крестьянин», в ноябре тот же ИОФ и НП — восприемник. Граница — самое
+/// раннее упоминание «умершим»; упоминания без этого звания строго позже неё
+/// — отдельное досье, между частями «возможно» (звание могли набрать по
+/// ошибке). Прежние записи остаются: отец, умерший до рождения ребёнка,
+/// склеен со своими прежними записями правильно.
+fn split_by_death_mark(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row],
+                       first_adult: usize, maybe: &mut Vec<(usize, usize)>) {
+    for p in first_adult..persons.len() {
+        let mine = &persons[p].rows;
+        if mine.is_empty() || kind_of(&rows[mine[0]].role) == Kind::Clergy {
+            continue;
+        }
+        // Граница — упоминание «умершим», раньше которого нет другого такого.
+        let marks: Vec<usize> = mine.iter().copied().filter(|&i| dead_mark(&rows[i]) && rows[i].year.is_some()).collect();
+        let Some(&edge) = marks.iter().find(|&&a| !marks.iter().any(|&b| surely_after(&rows[b], &rows[a]))) else { continue };
+        let later: Vec<usize> = mine.iter().copied()
+            .filter(|&i| !dead_mark(&rows[i]) && alive_role(&rows[i].role) && surely_after(&rows[edge], &rows[i]))
+            .collect();
+        if later.is_empty() {
+            continue;
+        }
+        persons[p].rows.retain(|i| !later.contains(i));
+        let key = persons[p].key.clone();
+        let place = persons[p].place.clone();
+        let tag = stable(&rows[later[0]]);
+        persons.push(Person { key: format!("{key}~{tag}"), place, rows: later.clone(), birth: None, died: None,
+                              possible: BTreeSet::new(), merged_into: None });
+        let n = persons.len() - 1;
+        for &i in &later {
+            owner[i] = n;
+        }
+        maybe.push((p, n));
+    }
+}
+
 /// Фамилии сходятся: 2 — одна и та же, 1 — её нет хотя бы у одной стороны,
 /// 0 — разные. «Обеих нет» — не довод: у крестьян фамилии редки (18 % отцов).
 fn surname_score(a: &str, b: &str) -> u8 {
@@ -955,6 +1023,7 @@ pub(super) fn build(rows: &mut [Row]) -> (Vec<Person>, Vec<Option<usize>>) {
     // женщина после замужества (2.3).
     let spouse = spouses(rows);
     split_by_age(&mut persons, &mut owner, rows, &spouse, first_adult, &mut maybe);
+    split_by_death_mark(&mut persons, &mut owner, rows, first_adult, &mut maybe);
     split_by_spouse(&mut persons, &mut owner, rows, &spouse, first_adult, &mut maybe);
     unite(&mut persons, &mut owner, rows, &spouse, first_adult, &mut maybe);
 

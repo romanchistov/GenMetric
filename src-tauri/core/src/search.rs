@@ -1760,6 +1760,56 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    /// «Умерший …» в звании (Андрей, Бэклог р. 3 п. 138, 15.12.2026): живой
+    /// тёзка позже — другое досье с «возможно»; отец, умерший до рождения
+    /// ребёнка, — со своими прежними записями; тот же год без месяца — одно.
+    #[test]
+    fn dead_rank_splits_later_living() {
+        let Some((path, conn)) = fresh("family138") else { return };
+        let man = |role: &str, order: i64, iof: (&str, &str, &str), patr: &str, rank: &str| {
+            person(role, order, iof, (iof.0, patr), "Тестово", rank, "М")
+        };
+        let kid = |name: &str| person("child", 10, (name, "", ""), (name, ""), "", "", "М");
+        let other = |n: &str| man("father", 20, (n, "Сидоров", "Лапин"), "Сидорович", "крестьянин");
+        let widow = person("godparent2", 40, ("Анна", "Ильина", "Кулаева"), ("Анна", "Ильинична"), "Тестово", "крестьянская вдова", "Ж");
+        // Август 1896 — «умерший крестьянин» муж восприемницы; ноябрь — тёзка восприемником.
+        let petr = ("Петр", "Иванов", "Кулаев");
+        save_entry(&conn, &entry(1, 1896, 3, 8, "10", vec![kid("Илья"), other("Федор"), widow,
+            PersonInput { kinship: Some("муж".into()), kin_of: Some("godparent2".into()), ..man("kin_godparent2", 50, petr, "Иванович", "умерший крестьянин") }])).unwrap();
+        save_entry(&conn, &entry(1, 1896, 5, 11, "12", vec![kid("Павел"), other("Семен"), man("godparent1", 30, petr, "Иванович", "крестьянин")])).unwrap();
+        // Отец умер до рождения сына: прежние записи — его; позже он — родственник
+        // «отец» в записи о смерти сына: тот же умерший.
+        let semen = ("Семен", "Ильин", "Козлов");
+        save_entry(&conn, &entry(1, 1890, 1, 3, "1", vec![kid("Иван"), man("father", 20, semen, "Ильич", "крестьянин")])).unwrap();
+        save_entry(&conn, &entry(1, 1892, 1, 3, "2", vec![kid("Петр"), other("Олег"), man("godparent1", 30, semen, "Ильич", "крестьянин")])).unwrap();
+        save_entry(&conn, &entry(1, 1894, 1, 3, "3", vec![kid("Никон"), man("father", 20, semen, "Ильич", "умерший крестьянин")])).unwrap();
+        save_entry(&conn, &entry(3, 1899, 26, 4, "8", vec![person("deceased", 10, ("Никон", "", ""), ("Никон", ""), "Тестово", "", "М"),
+            PersonInput { kinship: Some("отец".into()), ..man("deceased_relative", 20, semen, "Ильич", "крестьянин") }])).unwrap();
+        // Тот же год, у «умершего» месяца нет — порядок неизвестен, не разводим.
+        let foma = ("Фома", "Лукин", "Носов");
+        save_entry(&conn, &EntryInput { event_month: None, event_day: None,
+            ..entry(1, 1900, 1, 1, "4", vec![kid("Лука"), other("Иван"), man("godparent1", 30, foma, "Лукич", "умерший крестьянин")]) }).unwrap();
+        save_entry(&conn, &entry(1, 1900, 1, 6, "5", vec![kid("Фрол"), other("Павел"), man("godparent1", 30, foma, "Лукич", "крестьянин")])).unwrap();
+        // «Умершего крестьянина сын» — умер отец, сын жив: не разводим.
+        let ilya = ("Илья", "Федоров", "Гусев");
+        save_entry(&conn, &entry(2, 1896, 22, 1, "6", vec![man("groom", 10, ilya, "Федорович", "умершего крестьянина сын"),
+            person("bride", 20, ("Анна", "Петрова", "Лапина"), ("Анна", "Петровна"), "Тестово", "крестьянская девица", "Ж")])).unwrap();
+        save_entry(&conn, &entry(1, 1897, 17, 2, "7", vec![kid("Федор"), man("father", 20, ilya, "Федорович", "крестьянин")])).unwrap();
+
+        let index = Index::load(&conn).unwrap();
+        let find = |text: &str| find_in(&index, &Filter { query: text.into(), ..all() }).persons;
+        let open = |h: &PersonHit| dossier_in(&index, &h.key, &h.place, &all());
+        let counts = |text: &str| find(text).iter().map(|h| h.mentions).collect::<Vec<_>>();
+        let p = find("петр иванович кулаев");
+        assert_eq!(p.len(), 2, "умерший и живой позже — два досье: {:?}", p.iter().map(|h| (h.iof.clone(), h.mentions)).collect::<Vec<_>>());
+        assert!(p.iter().all(|h| open(h).possible.len() == 1), "между ними — «возможно»");
+        assert_eq!(counts("семен ильич козлов"), vec![4], "отец, умерший до рождения сына, и родственник «отец» позже — одно досье");
+        assert_eq!(counts("фома лукич носов"), vec![2], "тот же год без месяца — одно досье");
+        assert_eq!(counts("илья федорович гусев"), vec![2], "«умершего крестьянина сын» — сам жив");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
     /// Дети без записанной матери (Олег, Бэклог р. 3 п. 105; Роман 11.12.2026):
     /// жене — дети мужа от венчания до её смерти, «возможно»; тёзка отца
     /// подходящего возраста без своей семьи — «возможно» у обоих.

@@ -444,3 +444,23 @@ export function genderForm(value: string, sex: "М" | "Ж"): string {
     return word;
   });
 }
+
+/**
+ * Дописать пометку в примечание, не повторяя её. Пометка бывает составной
+ * («Имя в документе: Семион; Отчество в документе: …» — память персоны,
+ * п. 115): дописывается по частям, уже стоящая часть не повторяется
+ * (проверяющий 16.12.2026). Пометка сверки — только целой частью: «Имя в
+ * документе: Ив» не стоит внутри «Имя в документе: Иван».
+ */
+export function appendNote(note: string, add: string): string {
+  let out = note.trim();
+  let added = false;
+  for (const part of add.split(";").map((p) => p.trim()).filter(Boolean)) {
+    const parts = out.split(";").map((p) => p.trim());
+    const doc = /^(Имя|Отчество) в документе/.test(part);
+    if (parts.includes(part) || (!doc && out.includes(part))) continue;
+    out = out ? `${out}; ${part}` : part;
+    added = true;
+  }
+  return added ? out : note;
+}

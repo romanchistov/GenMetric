@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ScanLink, useEntryScan, useScan } from "./scan";
 import { invoke } from "@tauri-apps/api/core";
 import { type Parsed, type PersonHint } from "./IofField";
-import PersonBlock, { EMPTY_PERSON, usePlaceRenamed, type Person, nameSurnameNow, nameSurnameOf, appendNote } from "./PersonBlock";
+import PersonBlock, { docDropped, EMPTY_PERSON, usePlaceRenamed, type Person, nameSurnameNow, nameSurnameOf, appendNote } from "./PersonBlock";
 import NumberField from "./NumberField";
 import AgeYearsField from "./AgeYearsField";
 import { parseAge } from "./age";
@@ -337,7 +337,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
       first_name_modern: p.parsed?.first_name_modern ?? null,
       patronymic_modern: p.parsed?.patronymic_modern ?? null, maiden_surname: null,
       gender: gender ?? p.parsed?.gender ?? null, rank: p.rank || null,
-      confession: p.confession || null, place: p.place || null, note: p.note || null,
+      confession: p.confession || null, place: p.place || null, note: p.note || null, doc_dropped: docDropped(p),
       uncertain: null, ...extra,
     };
   }

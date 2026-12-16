@@ -1345,6 +1345,19 @@ SELECT id, page, no_male, no_female, event_day, event_month, event_year,
   FROM entry
  WHERE id = :id;
 
+-- @mention_note
+-- Примечание упоминания — пометки написания из книги для памяти персон
+-- («Фамилии жён по мужьям», п. 115).
+SELECT note FROM person_mention WHERE id = :id;
+
+-- @mention_notes_before_edit
+-- Примечания людей записи до правки — стёрта ли пометка написания из книги
+-- (п. 115). ИОФ — как `records::person_iof`.
+SELECT trim(coalesce(nullif(trim(first_name), ''), '') || coalesce(' ' || nullif(trim(patronymic), ''), '')
+            || coalesce(' ' || nullif(trim(surname), ''), '')) AS iof,
+       note
+  FROM person_mention WHERE entry_id = :entry_id;
+
 -- @mentions_of_entry
 -- Персоны записи для формы: НП — названием, как его набирают, а не id.
 SELECT m.role_code, m.sort_order, m.surname, m.first_name, m.patronymic,
@@ -1600,14 +1613,19 @@ SELECT value, 4, 0 FROM lookup
 -- Отметка «ИФ» (:name_surname) — последняя сохранённая: выбор из подсказки
 -- ставит её сам (Роман 15.10.2026).
 -- Вероисповедание — последнее набранное непустое (Бэклог р. 3 п. 69).
--- Пометки написания из книги (:doc_note, п. 115) — как сохранили последний
--- раз: стёрли их руками — память забывает.
+-- Пометки написания из книги (:doc_note, п. 115): есть в сохраняемом
+-- примечании — память их берёт; нет — память прежняя, кроме случая, когда
+-- пометку стёрли в этой же записи (:doc_clear = 1, Роман: «пока пользователь
+-- не удалит или не исправит примечание руками»). Пересохранения записей без
+-- пометки — замена, слияние, правка другого поля — память не стирают (ревьюер
+-- 16.12.2026).
 INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses, last_used_at, name_surname, confession, doc_note)
 VALUES (:iof, :iof_norm, coalesce(:place, ''), coalesce(:rank, ''), :gender, 1, datetime('now'), :name_surname, :confession, :doc_note)
 ON CONFLICT(iof, place, rank) DO UPDATE SET
     uses = uses + 1, last_used_at = datetime('now'),
     gender = coalesce(excluded.gender, gender), name_surname = excluded.name_surname,
-    confession = coalesce(excluded.confession, confession), doc_note = excluded.doc_note;
+    confession = coalesce(excluded.confession, confession),
+    doc_note = CASE WHEN :doc_clear = 1 THEN NULL ELSE coalesce(excluded.doc_note, doc_note) END;
 
 -- @person_suggest
 -- Подсказка персонами. Сначала те, кого вводили чаще: заказчик работает

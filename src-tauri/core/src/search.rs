@@ -1101,7 +1101,7 @@ mod tests {
 
     fn person(role: &str, order: i64, iof: (&str, &str, &str), modern: (&str, &str), place: &str, rank: &str, sex: &str) -> PersonInput {
         let opt = |v: &str| if v.is_empty() { None } else { Some(v.to_string()) };
-        PersonInput {
+        PersonInput { doc_dropped: false,
             role_code: role.into(), sort_order: order, surname: opt(iof.2), first_name: opt(iof.0), patronymic: opt(iof.1),
             surname_modern: None, first_name_modern: opt(modern.0), patronymic_modern: opt(modern.1),
             maiden_surname: None, gender: opt(sex), rank: opt(rank), confession: None, place: opt(place), note: None,

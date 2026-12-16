@@ -511,7 +511,7 @@ impl Importer<'_> {
                 "{}: «{word}» похоже на отчество, но в словаре его нет — записано в фамилию: «{iof}»", role_title(w.role))));
             *self.unknown_patr.entry(word.clone()).or_default() += 1;
         }
-        Ok(PersonInput {
+        Ok(PersonInput { doc_dropped: false,
             role_code: w.role.to_string(),
             sort_order: w.order,
             surname: parsed.surname,

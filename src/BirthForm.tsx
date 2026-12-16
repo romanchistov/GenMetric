@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ScanLink, useEntryScan, useScan } from "./scan";
 import { invoke } from "@tauri-apps/api/core";
 import IofField, { type Parsed, type PersonHint, type Wife } from "./IofField";
-import PersonBlock, { EMPTY_PERSON, usePlaceRenamed, appendNote, markDocNotes, staleDocNotes, type DocFor, type Person, nameSurnameNow, nameSurnameOf } from "./PersonBlock";
+import PersonBlock, { docDropped, EMPTY_PERSON, usePlaceRenamed, appendNote, markDocNotes, staleDocNotes, type DocFor, type Person, nameSurnameNow, nameSurnameOf } from "./PersonBlock";
 import { focusNextField } from "./focus";
 import NumberField from "./NumberField";
 import PageField from "./PageField";
@@ -106,6 +106,8 @@ type PersonPayload = {
   confession: string | null;
   place: string | null;
   note: string | null;
+  /** Пометку из памяти стёрли руками (п. 115). */
+  doc_dropped?: boolean;
   uncertain: string | null;
   /** Родственник восприемника или родителя (задача 7). */
   kinship?: string | null;
@@ -729,7 +731,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
       rank: p.rank || null,
       confession: p.confession || null,
       place: p.place || null,
-      note: p.note || null,
+      note: p.note || null, doc_dropped: docDropped(p),
       uncertain: null,
     };
   }

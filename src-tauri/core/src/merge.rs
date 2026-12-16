@@ -154,7 +154,7 @@ fn read_entries(conn: &Connection, id: Option<i64>) -> Result<Vec<(i64, i64, Ent
         let mut rows = stmt.query(rusqlite::named_params! { ":id": id }).map_err(s)?;
         while let Some(r) = rows.next().map_err(s)? {
             let entry: i64 = r.get(0).map_err(s)?;
-            persons.entry(entry).or_default().push(PersonInput {
+            persons.entry(entry).or_default().push(PersonInput { doc_dropped: false,
                 role_code: r.get(1).map_err(s)?, sort_order: r.get(2).map_err(s)?,
                 surname: r.get(3).map_err(s)?, first_name: r.get(4).map_err(s)?, patronymic: r.get(5).map_err(s)?,
                 surname_modern: r.get(6).map_err(s)?, first_name_modern: r.get(7).map_err(s)?,
@@ -314,7 +314,7 @@ fn our_index(conn: &Connection) -> Result<HashMap<Spot, Vec<Known>>, String> {
 }
 
 fn blank_person() -> PersonInput {
-    PersonInput {
+    PersonInput { doc_dropped: false,
         role_code: String::new(), sort_order: 0, surname: None, first_name: None, patronymic: None,
         surname_modern: None, first_name_modern: None, patronymic_modern: None, maiden_surname: None,
         gender: None, rank: None, confession: None, place: None, note: None, uncertain: None,

@@ -194,7 +194,9 @@ pub fn book_spellings(conn: &Connection, prefix: &str, surname_first: bool) -> R
         }
         out = next;
     }
-    Ok(out.into_iter().filter(|(_, notes)| !notes.is_empty())
+    // Не больше четырёх замен на нажатие: каждая — запрос памяти персон
+    // (около 17 мс на копии базы помощника, проверяющий 16.12.2026).
+    Ok(out.into_iter().filter(|(_, notes)| !notes.is_empty()).take(4)
         .map(|(ws, notes)| (ws.join(" ") + if typing_last { "" } else { " " }, notes.join("; ")))
         .collect())
 }
@@ -1177,6 +1179,11 @@ pub struct PersonInput {
     pub confession: Option<String>,
     pub place: Option<String>,
     pub note: Option<String>,
+    /// Пометку написания из книги, которую выбор персоны дописал из памяти,
+    /// стёрли руками (п. 115): сохранение забывает её и в памяти. Шлёт окно;
+    /// импорт, слияние и замена — нет.
+    #[serde(default)]
+    pub doc_dropped: bool,
     pub uncertain: Option<String>,
     // Браки (25.09.2026). У рождений не приходят — serde отдаёт None.
     #[serde(default)]
@@ -1654,6 +1661,23 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
         // Правка: вклад прежних людей записи в память подсказок снимается до
         // правки записи — она может перейти в дело другого года, а частота
         // снимается с прежнего (ревьюер 20.10.2026). Новые прибавляются ниже.
+        // Пометки написания из книги до правки — по ИОФ (п. 115): стёрли в
+        // этой записи — память забывает, иначе прежняя остаётся.
+        let old_docs: Vec<String> = match entry.id {
+            Some(id) => {
+                let mut stmt = conn.prepare(&statement("mention_notes_before_edit")?).map_err(|e| e.to_string())?;
+                let rows = stmt.query_map(rusqlite::named_params! { ":entry_id": id },
+                                          |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))
+                    .map_err(|e| e.to_string())?;
+                let mut out = Vec::new();
+                for row in rows {
+                    let (iof, note) = row.map_err(|e| e.to_string())?;
+                    if doc_notes(note.as_deref().unwrap_or("")).is_some() { out.push(iof); }
+                }
+                out
+            }
+            None => Vec::new(),
+        };
         let forgotten = match entry.id { Some(id) => forget_entry(conn, id, parish)?, None => Vec::new() };
         let entry_id = match entry.id {
             Some(id) => {
@@ -1813,6 +1837,7 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
                     ":name_surname": name_surname(person),
                     ":confession": person.confession.as_deref().map(str::trim).filter(|v| !v.is_empty()),
                     ":doc_note": doc_notes(person.note.as_deref().unwrap_or("")),
+                    ":doc_clear": doc_notes(person.note.as_deref().unwrap_or("")).is_none() && (old_docs.contains(&iof) || person.doc_dropped),
                 }).map_err(|e| e.to_string())?;
             }
         }
@@ -2288,7 +2313,7 @@ mod tests {
         std::fs::copy(&seed, &path).unwrap();
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch("INSERT OR IGNORE INTO mk_case (id, year) VALUES (1, 1897);").unwrap();
-        let p = |role: &str, first: &str, patr: &str, surname: &str, sex: &str, kin: Option<&str>| PersonInput {
+        let p = |role: &str, first: &str, patr: &str, surname: &str, sex: &str, kin: Option<&str>| PersonInput { doc_dropped: false,
             role_code: role.into(), sort_order: if role == "deceased" { 10 } else { 40 },
             surname: Some(surname.into()).filter(|s: &String| !s.is_empty()), first_name: Some(first.into()),
             patronymic: Some(patr.into()).filter(|s: &String| !s.is_empty()), surname_modern: None, first_name_modern: None,
@@ -2733,7 +2758,7 @@ mod tests {
         let case = Case { id: 0, archive: None, fond: None, opis: None, delo: None, church: Some("Ц".into()),
                           village: Some("Тестово".into()), uyezd: None, guberniya: None, year: Some(1897), indexer: None };
         save_case(&conn, &case, false).unwrap();
-        let dead = PersonInput {
+        let dead = PersonInput { doc_dropped: false,
             role_code: "deceased".into(), sort_order: 10, surname: Some("Пробов".into()), first_name: Some("Иван".into()),
             patronymic: None, surname_modern: None, first_name_modern: None, patronymic_modern: None,
             maiden_surname: None, gender: Some("М".into()), rank: Some("крестьянинъ".into()), confession: Some("правосл.".into()),
@@ -2786,7 +2811,7 @@ mod tests {
         let case = Case { id: 0, archive: None, fond: None, opis: None, delo: None, church: Some("Ц".into()),
                           village: Some("Тестово".into()), uyezd: None, guberniya: None, year: Some(1897), indexer: None };
         save_case(&conn, &case, false).unwrap();
-        let person = |role: &str, first: &str, patr: &str, surname: Option<&str>, place: Option<&str>, sex: &str| PersonInput {
+        let person = |role: &str, first: &str, patr: &str, surname: Option<&str>, place: Option<&str>, sex: &str| PersonInput { doc_dropped: false,
             role_code: role.into(), sort_order: 10, surname: surname.map(Into::into), first_name: Some(first.into()),
             patronymic: Some(patr.into()), surname_modern: None, first_name_modern: None,
             patronymic_modern: None, maiden_surname: None, gender: Some(sex.into()),
@@ -2972,10 +2997,11 @@ mod tests {
         assert_eq!(doc_notes("Имя в документе: Семион; грамотен; Отчество в документе: Галофтифонова").as_deref(),
                    Some("Имя в документе: Семион; Отчество в документе: Галофтифонова"));
         assert_eq!(doc_notes("грамотен"), None);
-        let remember = |note: Option<String>| {
+        let remember = |note: Option<String>, clear: bool| {
             conn.execute(&statement("person_remember").unwrap(), rusqlite::named_params! {
                 ":iof": "Агафья Галактионова Кулаева", ":iof_norm": "агафья галактионова кулаева", ":place": "Горелое",
                 ":rank": None::<String>, ":gender": "Ж", ":name_surname": false, ":confession": None::<String>, ":doc_note": note,
+                ":doc_clear": clear,
             }).unwrap();
         };
         let hint = || -> Option<String> {
@@ -2983,10 +3009,17 @@ mod tests {
                 ":prefix": "агафья галактионова%", ":limit": 5, ":gender": None::<String>, ":place": None::<String>,
             }, |r| r.get(7)).unwrap()
         };
-        remember(doc_notes("Отчество в документе: Галофтифонова"));
+        remember(doc_notes("Отчество в документе: Галофтифонова"), false);
         assert_eq!(hint().as_deref(), Some("Отчество в документе: Галофтифонова"));
-        remember(None);
-        assert_eq!(hint(), None, "стёрли пометку — память забыла");
+        remember(None, false);
+        assert_eq!(hint().as_deref(), Some("Отчество в документе: Галофтифонова"),
+                   "пересохранение записи без пометки память не стирает (ревьюер 16.12.2026)");
+        remember(None, true);
+        assert_eq!(hint(), None, "стёрли пометку в записи — память забыла");
+        // Сохранение записи целиком: правка без пометки — память та же,
+        // стёрли пометку в этой записи — забыла.
+        assert!(conn.query_row(&statement("mention_note").unwrap(), rusqlite::named_params! { ":id": -1 }, |r| r.get::<_, Option<String>>(0)).optional().unwrap().is_none());
+        assert_eq!(conn.prepare(&statement("mention_notes_before_edit").unwrap()).unwrap().column_count(), 2);
         let _ = std::fs::remove_file(&path);
     }
 
@@ -3131,7 +3164,7 @@ mod tests {
         let case = Case { id: 0, archive: None, fond: None, opis: None, delo: None, church: Some("Ц".into()),
                           village: Some("Тестово".into()), uyezd: None, guberniya: None, year: Some(1897), indexer: None };
         save_case(&conn, &case, false).unwrap();
-        let person = |role: &str, first: &str, surname: &str| PersonInput {
+        let person = |role: &str, first: &str, surname: &str| PersonInput { doc_dropped: false,
             role_code: role.into(), sort_order: 10, surname: Some(surname.into()), first_name: Some(first.into()),
             patronymic: Some("Иванова".into()), surname_modern: None, first_name_modern: None,
             patronymic_modern: Some("Ивановна".into()), maiden_surname: None, gender: Some("Ж".into()),

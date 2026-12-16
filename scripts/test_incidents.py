@@ -3793,8 +3793,13 @@ def incident_20261216_galoftifonova_ne_vidit():
           "genmetric_core::records::book_spellings(conn, &prefix, surname_first)?" in main
           and "book_note: Some(note.clone())" in main)
     check("память персон помнит пометки последнего сохранения",
-          "doc_note = excluded.doc_note;" in read("db/statements.sql")
+          "doc_note = CASE WHEN :doc_clear = 1 THEN NULL ELSE coalesce(excluded.doc_note, doc_note) END;" in read("db/statements.sql")
+          and "(old_docs.contains(&iof) || person.doc_dropped)" in read("src-tauri/core/src/records.rs")
           and '":doc_note": doc_notes(person.note.as_deref().unwrap_or("")),' in read("src-tauri/core/src/records.rs"))
+    check("пересохранение без пометки память не стирает, обновление заполняет её один раз (ревьюер 16.12.2026)",
+          "doc_dropped: docDropped(p)" in read("src/BirthForm.tsx") and "doc_dropped: docDropped(p)" in read("src/DeathForm.tsx")
+          and "doc_dropped: docDropped(p)" in read("src/MarriageForm.tsx")
+          and "INSERT OR IGNORE INTO setting (key, value) VALUES ('doc_note_filled', '1');" in read("db/migrate.sql"))
     pb = strip_comments(read("src/PersonBlock.tsx"))
     check("выбор персоны дописывает пометку в примечание (метрика и списки)",
           "const book = pickedNote(hint);" in pb and "appendNote(latest.current.note, book)" in pb

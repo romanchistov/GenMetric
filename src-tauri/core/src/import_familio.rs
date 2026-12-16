@@ -565,7 +565,7 @@ impl Familio<'_> {
         if place_doubt {
             doubt.push("place");
         }
-        Ok(Some(PersonInput {
+        Ok(Some(PersonInput { doc_dropped: false,
             role_code: role.to_string(),
             sort_order: order,
             surname: n.surname,
@@ -1054,7 +1054,7 @@ pub fn import_into(conn: &Connection, files: &[(String, Vec<u8>)]) -> Result<Imp
                             let mut p = match fam.person("deceased", 10, dead, dead_sex.clone(), g(21), g(19), None)? {
                                 Some(p) => p,
                                 // Без имени — «личность не установлена», как в форме.
-                                None => PersonInput {
+                                None => PersonInput { doc_dropped: false,
                                     role_code: "deceased".into(), sort_order: 10, surname: None, first_name: None,
                                     patronymic: None, surname_modern: None, first_name_modern: None,
                                     patronymic_modern: None, maiden_surname: None, gender: dead_sex.clone(), rank: g(21),

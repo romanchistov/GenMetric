@@ -6,7 +6,7 @@ import IofField, { pickedNote, type Parsed, type PersonHint } from "./IofField";
 import PlaceCard, { lastPlace, type LastPlace, type LastPlaceReply, type PlaceInfo, type Similar } from "./PlaceCard";
 import { focusNextField } from "./focus";
 import { report } from "./errors";
-import { placeCase } from "./names";
+import { appendNote, placeCase } from "./names";
 import { placeTypes } from "./placetypes";
 import { CONFESSION_LOCK, useParishFlag } from "./flags";
 
@@ -35,6 +35,19 @@ export type Person = {
   /** Отметка «ИФ» (Роман 14.10.2026): в поле имя и фамилия, второе слово —
    *  не отчество. Действует только при двух словах (`nameSurnameNow`). */
   nameSurname?: boolean;
+  /** Пометка написания из книги, дописанная выбором из подсказки (п. 115). */
+  docPicked?: string;
+};
+
+/**
+ * Пометку, дописанную выбором персоны, стёрли руками (п. 115, Роман: «пока
+ * пользователь не удалит или не исправит примечание руками») — сохранение
+ * забудет её и в памяти персоны (`doc_dropped`).
+ */
+export const docDropped = (p: Person): boolean => {
+  if (!p.docPicked) return false;
+  const parts = p.note.split(";").map((s) => s.trim());
+  return p.docPicked.split(";").map((s) => s.trim()).some((part) => part && !parts.includes(part));
 };
 
 /** Тот же человек в поле: поле не пустое и первое слово (имя) не сменилось.
@@ -201,11 +214,8 @@ export function usePlaceRenamed(apply: (oldName: string, newName: string) => voi
   }, []);
 }
 
-/** Дописать пометку в примечание, не повторяя её. */
-export function appendNote(note: string, add: string): string {
-  if (!add || note.includes(add)) return note;
-  return note.trim() ? `${note.trim()}; ${add}` : add;
-}
+// Правило — в names.ts (там его проверяет test_names.mjs).
+export { appendNote } from "./names";
 
 const DOC_PREFIX = { name: "Имя в документе:", patr: "Отчество в документе:" } as const;
 
@@ -497,7 +507,8 @@ export default function PersonBlock({
         label="ИОФ"
         value={person.iof}
         onChange={(iof, parsed) => { if (!iof.trim() || !sameHuman(latest.current.iof, iof)) pickedFromHint.current = false; set({ iof, parsed, note: staleDocNotes(person.note, iof, docFor.current),
-                                         nameSurname: sameHuman(latest.current.iof, iof) && latest.current.nameSurname }); }}
+                                         nameSurname: sameHuman(latest.current.iof, iof) && latest.current.nameSurname,
+                                         docPicked: sameHuman(latest.current.iof, iof) ? latest.current.docPicked : undefined }); }}
         onResolved={(iof, note) => {
           markDocNotes(iof, note, docFor.current);
           set({ iof, parsed: null, note: appendNote(person.note, note) });
@@ -520,10 +531,8 @@ export default function PersonBlock({
           if (withConfession && isNewEntry && conf && conf !== latest.current.confession) set({ confession: conf });
           // Написание из книги (п. 115): пометка — в примечание персоны.
           const book = pickedNote(hint);
-          if (book) {
-            markDocNotes(hint.iof, book, docFor.current);
-            set({ note: appendNote(latest.current.note, book) });
-          }
+          if (book) markDocNotes(hint.iof, book, docFor.current);
+          set({ note: book ? appendNote(latest.current.note, book) : latest.current.note, docPicked: book || undefined });
           pickedFromHint.current = true;
           onPickPerson?.(hint);
         }}

@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost } from "../src/names.ts";
+import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote } from "../src/names.ts";
 import { staleGuard } from "../src/staleguard.ts";
 
 let ok = 0, fail = 0;
@@ -242,6 +242,20 @@ same("жена «Ольга» одним словом — фамилия муж�
   same("выбор отца снимает защиту", g.drop("Анна Петрова Пробова"), false);
   g.arm("  ");
   same("пустое поле — защиты нет", g.drop(""), false);
+}
+
+{
+  // Пометки в примечании (п. 115, проверяющий 16.12.2026): составная
+  // пометка памяти дописывается по частям, без повторов.
+  same("составная пометка — без повтора стоящей части",
+       appendNote("Имя в документе: Семион", "Имя в документе: Семион; Отчество в документе: Галофтифонова"),
+       "Имя в документе: Семион; Отчество в документе: Галофтифонова");
+  same("пометка сверки — только целой частью", appendNote("Имя в документе: Иван", "Имя в документе: Ив"),
+       "Имя в документе: Иван; Имя в документе: Ив");
+  same("уже стоящая — примечание как было", appendNote("грамотен; Имя в документе: Семион ", "Имя в документе: Семион"),
+       "грамотен; Имя в документе: Семион ");
+  same("в пустое — сама пометка", appendNote("", "Отчество в документе: Галофтифонова"), "Отчество в документе: Галофтифонова");
+  same("прочие пометки — как раньше, по вхождению", appendNote("незаконнорожденный младенец", "незаконнорожденный"), "незаконнорожденный младенец");
 }
 
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);

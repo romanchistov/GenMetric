@@ -28,7 +28,7 @@
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 57, ошибок 0»
     python3 db/test_upgrade.py                                  # → «Итог: успешно 111, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
-    python3 db/test_entry.py                                    # → «Итог: успешно 145, ошибок 0»
+    python3 db/test_entry.py                                    # → «Итог: успешно 146, ошибок 0»
     python3 db/test_suggest.py                                  # → «Итого: 97 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
@@ -39,8 +39,8 @@
     node --experimental-strip-types scripts/test_month.mjs      # → «Итог: успешно 75, ошибок 0» (месяц сам: по дню обряда, первая цифра дня, смена года)
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 62, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
-    node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 252, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 784, ошибок 0»
+    node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 257, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка)
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 785, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -1010,11 +1010,17 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 сверки (не «как в книге»), — второй запрос с целью
 (`records::book_spellings`, блок `alias_book_spelling`); строка несёт
 `book_note`, выбор дописывает пометку в примечание (`pickedNote`).
-Память персон помнит пометки «Имя/Отчество в документе: …» последнего
-сохранения (`person_index.doc_note`, `records::doc_notes`; стёрли — забыла),
-выбор из подсказки их дописывает — и в списках. Прежняя память — по
-последнему упоминанию с примечанием только из пометок (`migrate.sql`).
-Новый путь в `person_remember` — передавать `:doc_note`. Стенд s158.
+Память персон помнит пометки «Имя/Отчество в документе: …»
+(`person_index.doc_note`, `records::doc_notes`): сохранение с пометкой её
+пишет, без пометки — не трогает; забывает, только если пометку стёрли в
+этой же записи (`mention_notes_before_edit`) или стёрли дописанную выбором
+(`doc_dropped` от окна, `docDropped` в `PersonBlock.tsx`) — замена,
+слияние, импорт и правка другого поля память не стирают (ревьюер
+16.12.2026). Выбор из подсказки дописывает её — и в списках; дописывание —
+по частям (`appendNote` в `names.ts`). Прежняя память — по последнему
+упоминанию с примечанием только из пометок, один раз (`doc_note_filled`,
+`migrate.sql`). Новый путь в `person_remember` — передавать `:doc_note` и
+`:doc_clear`. Стенд s158.
 
 **Имя без словаря — пол по памяти персон** (с 16.12.2026, Олег, п. 141):
 имя без словарной цели и без пола соответствия, которое носили только люди

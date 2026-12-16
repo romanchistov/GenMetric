@@ -97,9 +97,23 @@ pub fn fio_prefix_matches(iof: &str, prefix_norm: &str) -> bool {
 /// Люди из строк списков для подсказки поля ФИО (Роман 16.12.2026: «Всех
 /// людей прихода»): ИОФ (книжные написания), НП, пол, сколько строк, «ИФ».
 /// Только те, чьё ФИО начинается с набранного.
+/// Написания первой буквы фамилии для грубого отбора `list_people_suggest`
+/// (п. 165): заглавная и строчная; к «е» — «ё», к «й» — «и» (так её видит
+/// SQL, если «й» набрана двумя знаками). Пусто — `None`, отбора нет.
+pub fn list_firsts(prefix: &str) -> Option<String> {
+    let c = normalize(prefix).chars().next()?;
+    let mut out: String = c.to_uppercase().chain(c.to_lowercase()).collect();
+    match c {
+        'е' => out.push_str("ЁёЕе"),
+        'й' => out.push_str("Ии"),
+        _ => {}
+    }
+    Some(out)
+}
+
 pub fn list_people(conn: &Connection, prefix: &str) -> Result<Vec<(String, Option<String>, Option<String>, i64, bool)>, String> {
     let mut stmt = conn.prepare(&statement("list_people_suggest")?).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |r| Ok((
+    let rows = stmt.query_map(rusqlite::named_params! { ":firsts": list_firsts(prefix) }, |r| Ok((
         r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?,
         r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)?,
     ))).map_err(|e| e.to_string())?;

@@ -888,7 +888,7 @@ def incident_20261006_molcha_i_padenie():
           "export function noNameWord" in names and "records::is_no_name" in names
           and all(w in read("scripts/test_names.mjs") and w in rec for w in ('"Имярек"', '"ИМЯ"', '"—"')))
     check("заглушка заменяется на «***» в самом поле при уходе из него",
-          "showNoName(titleCase(" in read("src/IofField.tsx"))
+          "(surnameFirst ? showNoNameFio : showNoName)(titleCase(" in read("src/IofField.tsx"))
 
     body = rec.split("#[cfg(test)]", 1)[0]
     check("запросов к mk_case в records.rs нет — они в statements.sql",
@@ -1686,7 +1686,7 @@ def incident_20261016_oshibki_i_dovodka():
           # С 14.12.2026 (п. 118) год может прийти из списка «Дело:» — выбор человека.
           "onWorkYear" not in case and "?? startYear(row, section)" in read("src/App.tsx"))
     check("обрывок со звёздочками не открывает сверку имени и по Enter при открытом списке",
-          "if (maskFragment(text)) return;" in read("src/IofField.tsx"))
+          "if (maskFragment(text, surnameFirst)) return;" in read("src/IofField.tsx"))
     check("у нового пункта курсор — в «Тип», окно отдаёт data-autofocus первым",
           "autofocus={!existing && !twin && similar.length === 0}" in read("src/PlaceCard.tsx")
           and 'querySelector<HTMLElement>("[data-autofocus]")' in read("src/Modal.tsx"))
@@ -1701,7 +1701,7 @@ def incident_20261016_oshibki_i_dovodka():
           and "WHERE kind IN (SELECT kind FROM lookup_kind WHERE autoextend = 0)" in read("db/migrate.sql"))
     check("обрывок имени со звёздочками — «***» и пометка в примечании: при уходе из поля и при сохранении",
           "export function maskFragment(" in read("src/names.ts")
-          and "maskFragment(proper)" in read("src/IofField.tsx")
+          and "maskFragment(proper, surnameFirst)" in read("src/IofField.tsx")
           and all("const masked = maskFragment(p.iof);" in read(f"src/{f}.tsx") for f in ("BirthForm", "MarriageForm", "DeathForm")))
     check("замок вероисповедания изначально закрыт",
           'useParishFlag(CONFESSION_LOCK, "замок вероисповедания");' in read("src/PersonBlock.tsx"))
@@ -3740,6 +3740,31 @@ def incident_20261216_net_v_voprose_papki():
           and "else refused = " in ch)
 
 
+def incident_20261216_zvezdochki_v_spiske():
+    """Роман 16.12.2026 (Бэклог р. 3 п. 170): в поле ФИО списка «Аверина
+    Анна Фитис*» сохранялось как есть — звёздочки, заглушка «имени нет» и
+    подсказка по маске в поле «фамилия первой» были отключены («Весь
+    функционал со звёздочками и прочим, как из МК надо перенести в
+    списки»). Теперь правила те же, по месту слова в ФИО: при уходе из
+    поля, при сохранении строки (Ctrl+Enter ухода не даёт) и в подсказке."""
+    iof = strip_comments(read("src/IofField.tsx"))
+    check("ФИО: заглушка и обрывок — при уходе из поля",
+          "(surnameFirst ? showNoNameFio : showNoName)(titleCase(" in iof
+          and "moved && onResolved ? maskFragment(proper, surnameFirst)" in iof)
+    lists = strip_comments(read("src/lists.tsx"))
+    check("ФИО: заглушка и обрывок — при сохранении строки",
+          "showNoNameFio(titleCase(" in lists and "maskFragment(text, true)" in lists
+          and "note: rowNote, vals: rowVals" in lists)
+    names = read("src/names.ts")
+    check("правило обрывка знает порядок «фамилия первой»",
+          "export function maskFragment(text: string, surnameFirst = false)" in names
+          and "export function showNoNameFio(" in names)
+    main = strip_comments(read("src-tauri/src/main.rs"))
+    check("подсказка по маске — и в поле ФИО",
+          "lists::fio_to_iof(&prefix).and_then(|(iof, _)| genmetric_core::records::person_mask(&iof))" in main
+          and "if mask.is_some() { statement(\"person_suggest_mask\")? }" in main)
+
+
 def incident_20261216_knopki_prihodov_plyashut():
     """Нинель, ответы 16.12.2026 (Бэклог р. 3 п. 160): в окне «Приходы» у
     открытого прихода кнопки стояли иначе, чем у остальных («Открыть» нет —
@@ -4036,6 +4061,7 @@ def incident_20261211_arhiv_i_familiya_materi():
     incident_20261216_stroka_spiska_vtoroj_raz,
     incident_20261216_razvernut_za_kraem,
     incident_20261216_net_v_voprose_papki,
+    incident_20261216_zvezdochki_v_spiske,
     incident_20261216_knopki_prihodov_plyashut,
     incident_20261216_okna_shire_paneli,
     incident_20261216_rodstvennik_pustogo_vospriemnika,

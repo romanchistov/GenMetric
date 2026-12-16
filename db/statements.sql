@@ -2539,11 +2539,20 @@ SELECT e.id AS entry_id,
              ORDER BY CASE p.role_code WHEN 'groom' THEN 1 WHEN 'groom_relative' THEN 2 WHEN 'bride' THEN 3
                                        WHEN 'bride_relative' THEN 4 WHEN 'bride_parent' THEN 4
                                        ELSE 10 + p.sort_order END, p.id)) AS author,
-       (SELECT group_concat(lbl || ': ' || note_clean, '; ') FROM (
-            SELECT coalesce(nullif(p.fio_book, ''), r.title) AS lbl, p.note_clean
-              FROM x_person p LEFT JOIN role r ON r.code = p.role_code
-             WHERE p.entry_id = e.id AND p.note_clean IS NOT NULL
-             ORDER BY p.sort_order, p.id)) AS notes,
+       -- Пометка «исповедовал» у причта «Смертей» — метка колонки
+       -- «исповедовал» (x_clergy), в «Пометку» не идёт: она там дублировалась
+       -- (Бэклог р. 3 п. 164, Николай Воронков 16.12.2026). Остальной текст
+       -- примечания остаётся.
+       (SELECT group_concat(lbl || ': ' || note, '; ') FROM (
+            SELECT lbl, CASE WHEN confessor
+                             THEN nullif(trim(replace(replace(replace(note_clean, 'Исповедовал', ''), 'исповедовал', ''), 'исповедывал', ''), ' ;,.'), '')
+                             ELSE note_clean END AS note
+              FROM (SELECT coalesce(nullif(p.fio_book, ''), r.title) AS lbl, p.note_clean, p.sort_order, p.id,
+                           e.section = 3 AND p.role_code LIKE 'clergy%' AND p.note_clean LIKE '%сповед%' AS confessor
+                      FROM x_person p LEFT JOIN role r ON r.code = p.role_code
+                     WHERE p.entry_id = e.id AND p.note_clean IS NOT NULL)
+             ORDER BY sort_order, id)
+         WHERE note IS NOT NULL) AS notes,
        -- Свидетели смерти (с 06.11.2026): своих колонок у Familio и у
        -- индексатора нет — Роман: «должны автоматически переноситься в поле
        -- „Комментарий“». «Свидетели: Иван Петров Сидоров (крестьянин, Малово); …»
@@ -3244,8 +3253,12 @@ UPDATE list_row SET birth_year = CASE WHEN :year IS NULL OR age_years IS NULL TH
 -- Люди из строк списков — для подсказки поля ФИО списка (спека
 -- 2026-12-16-fio-v-spiske, Роман: «Всех людей прихода»). Написания — как в
 -- строке; отбор по началу ФИО — в Rust (`records::list_people`): кириллицу
--- SQL не сравнивает.
+-- SQL без учёта регистра не сравнивает. Здесь — грубый отбор по первой
+-- букве фамилии (п. 165, ревьюер 16.12.2026: перепись в тысячи строк не
+-- читать целиком на каждую букву): `:firsts` — её написания (заглавная,
+-- строчная, «ё» к «е», «и» к «й»); NULL — без отбора.
 SELECT surname, first_name, patronymic, nullif(trim(coalesce(place, '')), '') AS place, max(gender) AS gender, count(*) AS uses
   FROM list_row
  WHERE trim(coalesce(surname, '')) <> ''
+   AND (:firsts IS NULL OR instr(:firsts, substr(ltrim(surname), 1, 1)) > 0)
  GROUP BY surname, first_name, patronymic, place;

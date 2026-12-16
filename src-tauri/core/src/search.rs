@@ -477,7 +477,7 @@ fn load_lists(conn: &Connection) -> Result<Vec<Row>, String> {
         .query_map([], |r| {
             let years: Option<i64> = r.get(8)?;
             let months: Option<i64> = r.get(9)?;
-            let vals: BTreeMap<String, String> = serde_json::from_str(&text(r, 13)?).unwrap_or_default();
+            let vals = crate::lists::parse_vals(&text(r, 13)?);
             let columns = crate::lists::parse_columns(r.get::<_, Option<String>>(14)?.as_deref());
             let value = |kind: &str| columns.iter().find(|c| c.kind == kind).and_then(|c| vals.get(&c.id)).cloned().filter(|v| !v.trim().is_empty());
             // Строка досье: значения колонок по порядку, кроме ФИО и пола.

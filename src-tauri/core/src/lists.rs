@@ -97,7 +97,7 @@ pub fn rename_place(conn: &Connection, old: &str, new: &str) -> Result<(), Strin
         rows.collect::<Result<_, _>>().map_err(e)?
     };
     for (id, vals, cols) in all {
-        let mut v: BTreeMap<String, String> = serde_json::from_str(&vals).unwrap_or_default();
+        let mut v = parse_vals(&vals);
         let mut changed = false;
         for c in parse_columns(cols.as_deref()).iter().filter(|c| matches!(c.kind.as_str(), "residence" | "birthplace" | "registry")) {
             if let Some(x) = v.get_mut(&c.id).filter(|x| x.as_str() == old) {
@@ -215,7 +215,7 @@ pub fn rows(conn: &Connection, arch: i64) -> Result<Vec<Row>, String> {
         Ok(Row {
             id: r.get(0)?, place: r.get(1)?, block: r.get(2)?, no: r.get(3)?, page: r.get(4)?,
             note: r.get(5)?, scan_file: r.get(6)?,
-            vals: serde_json::from_str(&vals).unwrap_or_default(),
+            vals: parse_vals(&vals),
             surname: r.get(8)?, first_name: r.get(9)?, patronymic: r.get(10)?,
             first_name_modern: r.get(11)?, patronymic_modern: r.get(12)?, gender: r.get(13)?,
             age_years: r.get(14)?, age_months: r.get(15)?, birth_year: r.get(16)?,
@@ -263,6 +263,27 @@ pub fn fio_to_iof(text: &str) -> Option<(String, bool)> {
 
 /// Пол из колонки «Пол»: «м», «муж.», «1» — мужской; «ж», «жен.», «2» —
 /// женский; иное — не понят.
+/// Значения строки из `list_row.vals` (п. 163, ревьюер 16.12.2026): разбор
+/// как строк ронял строку целиком, если хоть одно значение — число или
+/// «да/нет». Программа пишет только строки; прочее — на будущее и для
+/// файлов, правленных руками: число и «да» — текстом («1» у «да»), «нет»
+/// и пустое — без значения, вложенное — его JSON.
+pub fn parse_vals(text: &str) -> BTreeMap<String, String> {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(text) else {
+        return BTreeMap::new();
+    };
+    map.into_iter().filter_map(|(k, v)| {
+        let v = match v {
+            serde_json::Value::String(s) => s,
+            serde_json::Value::Number(n) => n.to_string(),
+            serde_json::Value::Bool(true) => "1".to_string(),
+            serde_json::Value::Bool(false) | serde_json::Value::Null => return None,
+            other => other.to_string(),
+        };
+        Some((k, v))
+    }).collect()
+}
+
 pub fn sex_of(text: &str) -> Option<&'static str> {
     let t = text.trim().to_lowercase();
     let t = t.trim_end_matches('.');
@@ -498,6 +519,20 @@ mod tests {
         assert_eq!(found, vec![("Иван Лапин".to_string(), Some("Горелое".to_string()), Some("М".to_string()), 2, true)]);
         assert!(list_people(&conn, "иван").unwrap().is_empty(), "имя первым словом — не фамилия");
         assert_eq!(list_people(&conn, "лап").unwrap().len(), 2, "и строка из одной фамилии");
+        // Отбор по первой букве — в запросе (п. 165): чужие фамилии до Rust
+        // не доходят, «Ёлкин» находится и по «е», и по «Ё».
+        row_save(&conn, &RowInput { arch, vals: vals(&[("f", "Ёлкин Петр")]), ..Default::default() }).unwrap();
+        assert_eq!(crate::records::list_firsts(" лап"), Some("Лл".to_string()));
+        assert_eq!(crate::records::list_firsts(""), None);
+        let mut st = conn.prepare(&crate::statement("list_people_suggest").unwrap()).unwrap();
+        let mut picked = |firsts: Option<String>| -> Vec<String> {
+            st.query_map(rusqlite::named_params! { ":firsts": firsts }, |r| r.get::<_, String>(0)).unwrap().map(|r| r.unwrap()).collect()
+        };
+        assert_eq!(picked(crate::records::list_firsts("ел")), vec!["Ёлкин"]);
+        assert_eq!(picked(crate::records::list_firsts("л")).len(), 2, "только «Лапин» и «Лапина»");
+        assert_eq!(picked(None).len(), 3);
+        drop(st);
+        assert_eq!(list_people(&conn, "ёлкин п").unwrap().len(), 1);
 
         // Блок person_suggest_fio (ревьюер 16.12.2026): частые Иваны и
         // Ивановичи не вытесняют Иванова — фамилия отбирается до LIMIT.
@@ -519,6 +554,16 @@ mod tests {
         got.sort();
         assert_eq!(got, vec!["Ивана Иванов", "Петр Сергеев Иванов", "Петр Сергеевич Иванова"], "по фамилии, «ИФ» — с отметкой, без шума из имён и отчеств");
         assert_eq!(fio("иванов", Some("пе%")), vec!["Петр Сергеев Иванов"], "фамилия целиком и начало имени");
+    }
+
+    #[test]
+    fn vals_not_only_strings() {
+        let v = parse_vals(r#"{"f": "Лапин Иван", "a": 45, "c": true, "n": false, "z": null}"#);
+        assert_eq!(v.get("f").map(String::as_str), Some("Лапин Иван"));
+        assert_eq!(v.get("a").map(String::as_str), Some("45"), "число не роняет строку");
+        assert_eq!(v.get("c").map(String::as_str), Some("1"));
+        assert!(!v.contains_key("n") && !v.contains_key("z"));
+        assert!(parse_vals("чепуха").is_empty());
     }
 
     #[test]

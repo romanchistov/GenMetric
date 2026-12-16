@@ -355,7 +355,18 @@ def main() -> int:
         db.execute("DELETE FROM person_mention WHERE id = ?", (third,))
         db.execute("UPDATE person_mention SET note = NULL WHERE entry_id = ? AND role_code = 'clergy2'", (did,))
         db.executescript(sql["export_prepare"])
-        check("AZ пометки: примечание причта", v("AZ") == "Александр Рождественский: исповедовал", str(v("AZ")))
+        # Бэклог р. 3 п. 164 (16.12.2026): «исповедовал» — уже в AM/AN, в
+        # «Пометку» не дублируется; прочий текст примечания причта остаётся.
+        check("AZ пометки: без «исповедовал» исповедовавшего", v("AZ") is None, str(v("AZ")))
+        pid = db.execute("SELECT id FROM person_mention WHERE note = 'исповедовал' AND role_code LIKE 'clergy%'").fetchone()[0]
+        db.execute("UPDATE person_mention SET note = 'исповедовал; приходской' WHERE id = ?", (pid,))
+        db.executescript(sql["export_prepare"])
+        r = rows(db, sql, "familio_death")[0]
+        check("AZ пометки: прочий текст примечания причта остаётся", v("AZ") == "Александр Рождественский: приходской", str(v("AZ")))
+        check("AM/AN исповедовавший тот же при другом тексте", [v("AM"), v("AN")] == ["священник", "Александр Рождественский"], str([v("AM"), v("AN")]))
+        db.execute("UPDATE person_mention SET note = 'исповедовал' WHERE id = ?", (pid,))
+        db.executescript(sql["export_prepare"])
+        r = rows(db, sql, "familio_death")[0]
         # Свидетели смерти (Роман 06.11.2026): у Familio своих колонок нет —
         # «должны автоматически переноситься в поле „Комментарий“».
         aid = db.execute("SELECT entry_id FROM person_mention WHERE role_code = 'deceased' AND first_name = 'Анна'").fetchone()[0]
@@ -367,7 +378,7 @@ def main() -> int:
         db.executescript(sql["export_prepare"])
         w = rows(db, sql, "familio_death")[0][col("AZ")]
         check("AZ: свидетели смерти — в «Дополнение, Комментарий»",
-              w == "Александр Рождественский: исповедовал; Свидетели: Пётр Иванов Сидоров (крестьянин, Кнышево); Яков Ильин; Фома Лукин", str(w))
+              w == "Свидетели: Пётр Иванов Сидоров (крестьянин, Кнышево); Яков Ильин; Фома Лукин", str(w))
         xr = [c for r in db.execute("SELECT * FROM x_row WHERE entry_id = ?", (aid,)).fetchall() for c in r if isinstance(c, str)]
         check("Excel: свидетели смерти — в «Прим.» умершего", any(c.startswith("понос; Свидетели: Пётр Иванов Сидоров") for c in xr), str(xr))
         mkw = [r[3] for r in rows(db, sql, "excel_mk") if "свидетель смерти" in str(r[3])]

@@ -3694,14 +3694,28 @@ def incident_20261216_papka_otkaz_pod_oknom():
     """Нинель, ответы 16.12.2026 (Бэклог р. 3 п. 158): при смене папки дела
     жёлтое «Папка сканов дела не изменена» оказывалось под окном «Дело» —
     его не было видно, и было непонятно, почему папка не сменилась. Теперь
-    у дела с записями папка сверяется до сохранения, отказ — в самом окне
-    (`data-case-dir-refused`), окно остаётся открытым."""
+    у дела с записями отказ — в самом окне (`data-case-dir-refused`), окно
+    остаётся открытым. Папка меняется после реквизитов: двойник по шифру
+    ничего не меняет (проверяющий 16.12.2026)."""
     ch = strip_comments(read("src/CaseHeader.tsx"))
-    save = ch[ch.index("async function save(merge: boolean)"):][:1500]
-    check("у дела с записями папка — до сохранения реквизитов", "if (!created) {" in save
-          and save.index("applyDir(initial.id)") < save.index('invoke<{ id: number'))
-    check("отказ — в окне, не жёлтой полосой", "setDirRefused(" in save and "data-case-dir-refused" in ch
-          and 'warn("Папка сканов дела не изменена"' not in save[:save.index('invoke<{ id: number')])
+    save = ch[ch.index("async function save(merge: boolean)"):][:2500]
+    check("папка — после реквизитов и двойника", 0 < save.index("if (done.twin !== null)") < save.index("await applyDir(done.id)"))
+    check("отказ у дела с записями — в окне, не жёлтой полосой", "if (refused && !created && !merge) {" in save
+          and "setDirRefused(" in save and "data-case-dir-refused" in ch
+          and save.index("setDirRefused(") < save.index('warn("Папка сканов дела не изменена"'))
+
+
+def incident_20261216_stroka_spiska_vtoroj_raz():
+    """Проверяющий и ревьюер 16.12.2026 (этап 2а): строка списка, открытая из
+    «Поиска», открывалась на правку снова, когда человек уходил в другое дело
+    и возвращался (форма «Список» создаётся заново, запрос в `App` оставался).
+    Набор в «новую» строку переписал бы чужую. Запрос снимается после
+    открытия (`onRowOpened`)."""
+    app = strip_comments(read("src/App.tsx"))
+    check("запрос открытия строки снимается после открытия", "onRowOpened={() => setListOpen(null)}" in app
+          and "onRowOpened?.();" in read("src/lists.tsx"))
+    check("тёзка из списка не снимает «†» (люди списков не в by_book)",
+          'r.role != "list" && !matches!(kind_of(&r.role), Kind::Child | Kind::Clergy)' in read("src-tauri/core/src/search.rs"))
 
 
 def incident_20261216_knopki_prihodov_plyashut():
@@ -3997,6 +4011,7 @@ def incident_20261211_arhiv_i_familiya_materi():
     incident_20261215_napisanie_so_strochnoj,
     incident_20261215_umershij_skleen_s_zhivym,
     incident_20261216_papka_otkaz_pod_oknom,
+    incident_20261216_stroka_spiska_vtoroj_raz,
     incident_20261216_knopki_prihodov_plyashut,
     incident_20261216_okna_shire_paneli,
     incident_20261216_rodstvennik_pustogo_vospriemnika,

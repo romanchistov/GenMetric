@@ -224,7 +224,7 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
       </button>
       {okText && <p className="hint" data-case-ok>{okText}</p>}
       {editing && (
-        <CaseDialog initial={editing} onClose={() => setEditing(null)}
+        <CaseDialog initial={editing} onClose={() => setEditing(null)} onReload={load}
                     onDone={(id, created, list, shown) => {
                       setEditing(null);
                       dismissWarn();
@@ -272,8 +272,9 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
  * как прежде на экране «Дело» (Роман 03.11 и 06.10.2026): неизвестное село
  * при уходе из поля открывает карточку, известное даёт уезд и губернию.
  */
-function CaseDialog({ initial, onClose, onDone }: {
+function CaseDialog({ initial, onClose, onDone, onReload }: {
   initial: ArchCase; onClose: () => void; onDone: (id: number, created: boolean, list: boolean, shown: string) => void;
+  onReload: () => void;
 }) {
   const [c, setC] = useState<ArchCase>(initial);
   const [busy, setBusy] = useState(false);
@@ -286,7 +287,7 @@ function CaseDialog({ initial, onClose, onDone }: {
   const [suggest, setSuggest] = useState<string | null>(null);
   // Отказ мягкой проверки папки — в самом окне, а не полосой под ним
   // (Нинель 16.12.2026, п. 158: «скрыто окошком»).
-  const [dirRefused, setDirRefused] = useState<string | null>(null);
+  const [dirRefused, setDirRefused] = useState<{ text: string; scans: boolean } | null>(null);
   // Выбранная папка — сразу в блоке скана, реквизиты вписываются по ней
   // (Роман и Олег 03.12.2026, Бэклог р. 3 п. 71); окно закрылось — скан
   // возвращается к набору (после «Создать» блок перечитает папку дела).
@@ -414,18 +415,6 @@ function CaseDialog({ initial, onClose, onDone }: {
   async function save(merge: boolean) {
     setBusy(true);
     try {
-      // У дела с записями папка сверяется по их сканам — до сохранения
-      // реквизитов: отказ показывается здесь, окно остаётся открытым, и
-      // можно выбрать другую папку (п. 158). У нового дела записей нет.
-      if (!created) {
-        try {
-          if (!await applyDir(initial.id)) return;
-          setDirWas(dir);
-        } catch (e) {
-          setDirRefused(String(e).replace(/^Error: /, "").replace(/\.?\s*Папка не изменена\.?$/, ""));
-          return;
-        }
-      }
       const title = (c.title ?? "").trim();
       const done = await invoke<{ id: number; twin: number | null; twin_title: string | null; scan_note: string | null }>("arch_save", {
         // Название поправлено руками — только если оно не пустое и не то, что
@@ -437,13 +426,26 @@ function CaseDialog({ initial, onClose, onDone }: {
         setTwin(done.twin_title ?? "");
         return;
       }
+      // Папка — после реквизитов: двойник по шифру выше ничего не менял
+      // (проверяющий 16.12.2026: папка, сменённая до него, оставалась).
       let refused: string | null = null;
-      if (created) {
-        try {
-          await applyDir(done.id);
-        } catch (e) {
-          refused = String(e).replace(/^Error: /, "");
-        }
+      try {
+        await applyDir(done.id);
+        setDirWas(dir);
+      } catch (e) {
+        refused = String(e).replace(/^Error: /, "");
+      }
+      // У дела с записями отказ — в самом окне: окно остаётся открытым, и
+      // можно выбрать другую папку (Нинель 16.12.2026, п. 158). Реквизиты уже
+      // сохранены — список «Дел» перечитывается.
+      if (refused && !created && !merge) {
+        // Пояснение про сканы — только у отказа мягкой проверки («Папка не
+        // изменена»); у прочих отказов (папка над папкой другого дела) — нет
+        // (ревьюер 16.12.2026).
+        setDirRefused({ text: refused.replace(/\.?\s*Папка не изменена\.?$/, "").replace(/\.$/, ""),
+                        scans: /Папка не изменена/.test(refused) });
+        onReload();
+        return;
       }
       onDone(done.id, created, isList(c), title || [c.village, c.list_year].filter(Boolean).join(" ") || "список");
       // Дело сохранено, папка — нет (мягкая проверка отказала): отказ с
@@ -475,8 +477,9 @@ function CaseDialog({ initial, onClose, onDone }: {
       </div>
       {dirRefused && (
         <p className="reviewbusy" data-case-dir-refused>
-          Папка не сменилась. {dirRefused}. Программа ищет в новой папке файлы сканов записей этого дела по
-          именам — проверьте, та ли это папка, или выберите другую. Остальное в окне пока не сохранено.
+          Реквизиты сохранены, а папка не сменилась. {dirRefused.text}.{dirRefused.scans
+            ? " Программа ищет в новой папке файлы сканов записей этого дела по именам — проверьте, та ли это папка, или выберите другую."
+            : " Выберите другую папку."}
         </p>
       )}
       {suggest && (

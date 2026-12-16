@@ -205,7 +205,7 @@ export default function App() {
     // Из сверки CaseHeader отметит запись после этого вызова (п. 110).
     notFromReview();
     if (section === 4) {
-      if (arch != null && openCase(arch, true)) setListOpen((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
+      if (arch != null && openCase(arch, true)) setListOpen({ id, n: Date.now() });
       return;
     }
     chooseKind("mk");
@@ -622,7 +622,7 @@ export default function App() {
       {hasLists && tabArch[4] != null && listRows.some((r) => r.case.id === tabArch[4]) && (
         <div hidden={screen !== "list"}>
           <CaseLine section={4} rows={listRows} value={tabArch[4]} onChange={(id) => chooseArch(4, id)} />
-          <ListForm key={`l${tabArch[4]}`} arch={tabArch[4]} onSaved={() => setCaseReload((n) => n + 1)} openRow={listOpen} />
+          <ListForm key={`l${tabArch[4]}`} arch={tabArch[4]} onSaved={() => setCaseReload((n) => n + 1)} openRow={listOpen} onRowOpened={() => setListOpen(null)} />
         </div>
       )}
       {screen === "about" && info && (

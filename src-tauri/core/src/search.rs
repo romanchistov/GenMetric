@@ -308,7 +308,9 @@ impl Index {
             by_key.insert((p.key.clone(), p.place.clone()), n);
         }
         let mut by_book: HashMap<(String, String), Vec<usize>> = HashMap::new();
-        for row in rows.iter().filter(|r| !matches!(kind_of(&r.role), Kind::Child | Kind::Clergy)) {
+        // Люди списков — не в «†» подсказки: года смерти у них нет, и тёзка
+        // из списка снимал бы отметку с умершего (проверяющий 16.12.2026).
+        for row in rows.iter().filter(|r| r.role != "list" && !matches!(kind_of(&r.role), Kind::Child | Kind::Clergy)) {
             let list = by_book.entry((normalize_words(&row.iof()), row.place_norm.clone())).or_default();
             if !list.contains(&row.person) {
                 list.push(row.person);
@@ -1923,6 +1925,15 @@ mod tests {
         // Роль «в списке» выключается по отдельности, как другие.
         let off = Filter { query: "петр губарев".into(), skip: vec!["list".into()], ..all() };
         assert_eq!(find_in(&index, &off).persons.len(), 1);
+        // Тёзка из списка не снимает «†» с умершего по метрикам (проверяющий
+        // 16.12.2026: у человека списка года смерти нет, и `died_in` молчал).
+        let mut dead = person("deceased", 10, ("Иван", "Ильин", "Лапин"), ("Иван", "Ильич"), "Тестово", "крестьянин", "М");
+        dead.age_years = Some(60);
+        save_entry(&conn, &entry(3, 1900, 5, 5, "4", vec![dead])).unwrap();
+        row(census, "Лапин Иван Ильин", "40");
+        let index = Index::load(&conn).unwrap();
+        assert_eq!(index.died_of("Иван Ильин Лапин", Some("Тестово")), Some(1900), "умерший с тёзкой в списке — «†»");
+        assert_eq!(index.deaths().of("Иван Ильин Лапин", Some("Тестово")), Some(1900));
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

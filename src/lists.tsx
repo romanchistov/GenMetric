@@ -207,7 +207,9 @@ const FORM = "Список";
 /** Форма вкладки «Список»: НП, страница и номер над строкой, поля
  *  колонок, комментарий; «Набрано» снизу. «Блока» нет (Олег и Роман
  *  14.12.2026, п. 133): номер новой строки — от последней набранной. */
-export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: () => void; openRow?: { id: number; n: number } | null }) {
+export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
+  arch: number; onSaved: () => void; openRow?: { id: number; n: number } | null; onRowOpened?: () => void;
+}) {
   const [cols, setCols] = useState<Column[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [place, setPlace] = useState("");
@@ -360,6 +362,9 @@ export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: ()
     if (!r) return;
     opened.current = openRow.n;
     open(r);
+    // Запрос исполнен — снять: форма, созданная заново при возврате в это
+    // дело, не открывала бы строку второй раз (проверяющий 16.12.2026).
+    onRowOpened?.();
   });
 
   async function remove() {

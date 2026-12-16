@@ -3065,7 +3065,8 @@ def incident_20261202_veroispovedanie_ne_zapominaetsya():
     sql = read("db/statements.sql")
     check("колонка вероисповедания в памяти персон", "confession    TEXT," in read("db/schema.sql"))
     check("сохранение пишет вероисповедание, пустое не стирает",
-          "confession = coalesce(excluded.confession, confession);" in sql
+          # С 16.12.2026 (п. 115) после него — пометки написания из книги.
+          "confession = coalesce(excluded.confession, confession)," in sql
           and '":confession": person.confession.as_deref().map(str::trim).filter(|v| !v.is_empty()),'
           in read("src-tauri/core/src/records.rs"))
     # С 16.12.2026 блоков четыре: и person_suggest_fio (поле ФИО списка).
@@ -3781,6 +3782,26 @@ def incident_20261216_muzhskie_imena_materi():
     check("проверено исполнением в Rust", "assert!(!run(\"first_name\", Some(\"Ж\")).contains(&\"Томик\".to_string())" in read("src-tauri/core/src/lib.rs"))
 
 
+def incident_20261216_galoftifonova_ne_vidit():
+    """Евгения, Роман 14.12.2026 (Бэклог р. 3 п. 115): «Я ввожу Агафья
+    Галофтифонова, программа автоматом правит на Агафью Галактионову. И если
+    я в следующий раз пишу Агафью Галофтифонову, то программа ее не видит».
+    Подсказка персон ищет и по написанию книги, выбор пишет пометку; память
+    персоны помнит пометку последнего сохранения."""
+    main = strip_comments(read("src-tauri/src/main.rs"))
+    check("подсказка персон ищет и по написанию книги",
+          "genmetric_core::records::book_spellings(conn, &prefix, surname_first)?" in main
+          and "book_note: Some(note.clone())" in main)
+    check("память персон помнит пометки последнего сохранения",
+          "doc_note = excluded.doc_note;" in read("db/statements.sql")
+          and '":doc_note": doc_notes(person.note.as_deref().unwrap_or("")),' in read("src-tauri/core/src/records.rs"))
+    pb = strip_comments(read("src/PersonBlock.tsx"))
+    check("выбор персоны дописывает пометку в примечание (метрика и списки)",
+          "const book = pickedNote(hint);" in pb and "appendNote(latest.current.note, book)" in pb
+          and "const book = pickedNote(hint);" in strip_comments(read("src/lists.tsx")))
+    check("проверено тестом крейта", "fn book_spelling_finds_person()" in read("src-tauri/core/src/records.rs"))
+
+
 def incident_20261216_anna_ne_skleilas():
     """Олег 16.12.2026 (Бэклог р. 3 п. 145): «Анна 1827 года рождения,
     которая умерла в 1829 году, почему не объединил?» — смерть двухлетней
@@ -4094,6 +4115,7 @@ def incident_20261211_arhiv_i_familiya_materi():
     incident_20261216_zvezdochki_v_spiske,
     incident_20261216_muzhskie_imena_materi,
     incident_20261216_anna_ne_skleilas,
+    incident_20261216_galoftifonova_ne_vidit,
     incident_20261216_knopki_prihodov_plyashut,
     incident_20261216_okna_shire_paneli,
     incident_20261216_rodstvennik_pustogo_vospriemnika,

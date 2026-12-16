@@ -809,6 +809,13 @@ struct PersonHint {
     name_surname: bool,
     /// Вероисповедание — последнее набранное (Олег, Роман 02.12.2026, п. 69).
     confession: Option<String>,
+    /// Пометки написания из книги — как сохранили последний раз (п. 115):
+    /// выбор дописывает их в примечание.
+    doc_note: Option<String>,
+    /// Найдена по написанию книги («Агафья Галоф…»): пометки к словам,
+    /// заменённым документальной формой (п. 115).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    book_note: Option<String>,
     /// Год смерти: персона умерла, и событий после смерти нет (спека
     /// 2026-10-15-semya-celikom, п. 1.6). Такие — в конце списка с «†».
     died: Option<i64>,
@@ -1200,7 +1207,8 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
         let hint = |r: &rusqlite::Row| -> rusqlite::Result<PersonHint> {
             Ok(PersonHint {
                 iof: r.get(0)?, place: r.get(1)?, rank: r.get(2)?,
-                gender: r.get(3)?, uses: r.get(4)?, name_surname: r.get(5)?, confession: r.get(6)?, died: None, wife: None, lone_wife: false,
+                gender: r.get(3)?, uses: r.get(4)?, name_surname: r.get(5)?, confession: r.get(6)?, doc_note: r.get(7)?,
+                book_note: None, died: None, wife: None, lone_wife: false,
             })
         };
         let rows = match &mask {
@@ -1219,18 +1227,49 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
         for row in rows {
             out.push(row.map_err(|e| e.to_string())?);
         }
-        drop(stmt);
         if fio_plain {
             // Два слова без «ИФ» — имя и отчество, фамилии нет: первым словом
             // ФИО не станут.
             out.retain(|h| genmetric_core::records::fio_prefix_matches(&h.iof, &typed)
                 && (h.iof.split_whitespace().count() > 2 || h.name_surname));
+        }
+        // Написание из книги на месте имени или отчества — люди с
+        // документальной формой, с пометкой к выбору (п. 115, Евгения:
+        // «пишу Агафью Галофтифонову, то программа ее не видит»). Маска —
+        // своё: там имени нет.
+        if mask.is_none() {
+            for (alt, note) in genmetric_core::records::book_spellings(conn, &prefix, surname_first)? {
+                let alt_words: Vec<&str> = alt.split(' ').filter(|w| !w.is_empty()).collect();
+                let rows = if surname_first {
+                    let sur = match alt_words.len() { 0 => continue, 1 => format!("{}%", esc(alt_words[0])), _ => esc(alt_words[0]) };
+                    let name_pat = alt_words.get(1).map(|w| format!("{}%", esc(w)));
+                    stmt.query_map(rusqlite::named_params! {
+                        ":sur": sur, ":name": name_pat, ":limit": fetch, ":gender": gender, ":place": place,
+                    }, hint)
+                } else {
+                    stmt.query_map(rusqlite::named_params! {
+                        ":prefix": like_prefix(&alt), ":limit": fetch, ":gender": gender, ":place": place,
+                    }, hint)
+                }.map_err(|e| e.to_string())?;
+                let alt_norm = normalize(&alt);
+                for row in rows {
+                    let h = row.map_err(|e| e.to_string())?;
+                    if surname_first && !(genmetric_core::records::fio_prefix_matches(&h.iof, &alt_norm)
+                                          && (h.iof.split_whitespace().count() > 2 || h.name_surname)) {
+                        continue;
+                    }
+                    out.push(PersonHint { book_note: Some(note.clone()), ..h });
+                }
+            }
+        }
+        drop(stmt);
+        if fio_plain {
             for (iof, place, sex, uses, name_surname) in genmetric_core::records::list_people(conn, &prefix)? {
                 if gender.is_some() && sex.is_some() && sex != gender {
                     continue;
                 }
                 out.push(PersonHint { iof, place, rank: None, gender: sex, uses, name_surname, confession: None,
-                                      died: None, wife: None, lone_wife: false });
+                                      doc_note: None, book_note: None, died: None, wife: None, lone_wife: false });
             }
             // НП из поля — первым, потом частые (как `person_suggest`).
             out.sort_by_key(|h| (!(place.is_some() && h.place == place), -h.uses));

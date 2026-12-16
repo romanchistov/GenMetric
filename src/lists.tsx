@@ -15,7 +15,7 @@ import NumberField from "./NumberField";
 import PageField from "./PageField";
 import { comparePages, knownPages, turnPage } from "./page";
 import { useEscCancel } from "./editesc";
-import IofField from "./IofField";
+import IofField, { pickedNote } from "./IofField";
 import { useFillDown } from "./fill";
 import { staleGuard } from "./staleguard";
 import { appendNote } from "./PersonBlock";
@@ -499,6 +499,9 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
                     if (docNote) { setNote((n) => appendNote(n, docNote)); setNoteOpen(true); }
                   }}
                   onPickPerson={(hint) => {
+                    // Написание из книги (п. 115) — в комментарий строки.
+                    const book = pickedNote(hint);
+                    if (book) { setNote((n) => appendNote(n, book)); setNoteOpen(true); }
                     if (hint.place) setPlace((p) => (p.trim() ? p : hint.place ?? ""));
                     if (sexCol && hint.gender) {
                       const sex = hint.gender === "Ж" ? "ж" : "м";

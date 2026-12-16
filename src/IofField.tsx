@@ -29,6 +29,15 @@ export type Parsed = {
 };
 
 /** Пометка в примечание после сверки: как было написано в документе. */
+/**
+ * Пометка написания из книги, которую выбор персоны дописывает в примечание
+ * (Евгения, Роман 14.12.2026, п. 115): набранное книжное слово — его,
+ * иначе — запомненная у персоны.
+ */
+export function pickedNote(hint: PersonHint): string {
+  return (hint.book_note || hint.doc_note || "").trim();
+}
+
 export function docNote(kind: "name" | "patr", word: string): string {
   return `${kind === "patr" ? "Отчество" : "Имя"} в документе: ${word}`;
 }
@@ -44,6 +53,10 @@ export type PersonHint = {
   name_surname?: boolean;
   /** Вероисповедание — последнее набранное (Олег, Роман 02.12.2026, п. 69). */
   confession?: string | null;
+  /** Пометки написания из книги, сохранённые у персоны (п. 115). */
+  doc_note?: string | null;
+  /** Найдена по написанию книги — пометки к заменённым словам (п. 115). */
+  book_note?: string | null;
   /** Ребёнок из записи о рождении (подсказка умершего): его родитель, место
    *  родителя и дата рождения — чтобы различать тёзок (Роман 30.09.2026). */
   infant?: { kin: string | null; parent: string | null; place: string | null;

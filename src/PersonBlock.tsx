@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { FormNew, FormYear } from "./formyear";
 import { invoke } from "@tauri-apps/api/core";
 import Suggest from "./Suggest";
-import IofField, { type Parsed, type PersonHint } from "./IofField";
+import IofField, { pickedNote, type Parsed, type PersonHint } from "./IofField";
 import PlaceCard, { lastPlace, type LastPlace, type LastPlaceReply, type PlaceInfo, type Similar } from "./PlaceCard";
 import { focusNextField } from "./focus";
 import { report } from "./errors";
@@ -518,6 +518,12 @@ export default function PersonBlock({
           // Только в новой записи: запись на правке автоподстановками не
           // меняется (ревьюер 02.12.2026 — поле заперто, замену не заметить).
           if (withConfession && isNewEntry && conf && conf !== latest.current.confession) set({ confession: conf });
+          // Написание из книги (п. 115): пометка — в примечание персоны.
+          const book = pickedNote(hint);
+          if (book) {
+            markDocNotes(hint.iof, book, docFor.current);
+            set({ note: appendNote(latest.current.note, book) });
+          }
           pickedFromHint.current = true;
           onPickPerson?.(hint);
         }}

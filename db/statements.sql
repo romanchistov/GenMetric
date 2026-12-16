@@ -782,7 +782,12 @@ UPDATE person_index
        confession = coalesce(confession, (SELECT p2.confession FROM person_index p2
                                            WHERE p2.iof = person_index.iof AND p2.place = :old_name
                                              AND p2.rank IS person_index.rank AND p2.confession IS NOT NULL
-                                           ORDER BY coalesce(p2.last_used_at, '') DESC LIMIT 1))
+                                           ORDER BY coalesce(p2.last_used_at, '') DESC LIMIT 1)),
+       -- Пометки написания из книги (п. 115) — своя, а нет её — уходящей строки.
+       doc_note = coalesce(doc_note, (SELECT p2.doc_note FROM person_index p2
+                                       WHERE p2.iof = person_index.iof AND p2.place = :old_name
+                                         AND p2.rank IS person_index.rank AND p2.doc_note IS NOT NULL
+                                       ORDER BY coalesce(p2.last_used_at, '') DESC LIMIT 1))
  WHERE place = :name
    AND EXISTS (SELECT 1 FROM person_index p2
                 WHERE p2.iof = person_index.iof AND p2.place = :old_name
@@ -1001,6 +1006,18 @@ SELECT target, gender, book FROM name_alias WHERE kind = :kind AND form_norm = :
 -- «Запомнить» в одну секунду сверка иначе сочла бы удалённым (п. 34а).
 INSERT OR REPLACE INTO name_alias (kind, form, form_norm, target, gender, created_at, book)
 VALUES (:kind, :form, :form_norm, :target, :gender, strftime('%Y-%m-%d %H:%M:%f', 'now'), :book);
+
+-- @alias_book_spelling
+-- Написание из книги, связанное со словарём («Галофтифонова» →
+-- «Галактионова»), — для подсказки персон (Бэклог р. 3 п. 115, Евгения: «если
+-- я в следующий раз пишу Агафью Галофтифонову, то программа ее не видит»).
+-- Слово целиком — точно; недописанное (последнее) — по началу, до трёх.
+-- «Как в книге» (book = 1) и без цели — не замена: память хранит их как есть.
+SELECT form, target FROM name_alias
+ WHERE kind = :kind AND nullif(trim(target), '') IS NOT NULL AND coalesce(book, 0) = 0 AND target <> form
+   AND (form_norm = :word OR (:typing = 1 AND form_norm LIKE :like ESCAPE '\'))
+ ORDER BY form_norm = :word DESC, length(form), form
+ LIMIT 3;
 
 -- @alias_book_words
 -- Слова «как в книге» — серая пометка в подсказке полей ИОФ (п. 140).
@@ -1583,12 +1600,14 @@ SELECT value, 4, 0 FROM lookup
 -- Отметка «ИФ» (:name_surname) — последняя сохранённая: выбор из подсказки
 -- ставит её сам (Роман 15.10.2026).
 -- Вероисповедание — последнее набранное непустое (Бэклог р. 3 п. 69).
-INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses, last_used_at, name_surname, confession)
-VALUES (:iof, :iof_norm, coalesce(:place, ''), coalesce(:rank, ''), :gender, 1, datetime('now'), :name_surname, :confession)
+-- Пометки написания из книги (:doc_note, п. 115) — как сохранили последний
+-- раз: стёрли их руками — память забывает.
+INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses, last_used_at, name_surname, confession, doc_note)
+VALUES (:iof, :iof_norm, coalesce(:place, ''), coalesce(:rank, ''), :gender, 1, datetime('now'), :name_surname, :confession, :doc_note)
 ON CONFLICT(iof, place, rank) DO UPDATE SET
     uses = uses + 1, last_used_at = datetime('now'),
     gender = coalesce(excluded.gender, gender), name_surname = excluded.name_surname,
-    confession = coalesce(excluded.confession, confession);
+    confession = coalesce(excluded.confession, confession), doc_note = excluded.doc_note;
 
 -- @person_suggest
 -- Подсказка персонами. Сначала те, кого вводили чаще: заказчик работает
@@ -1606,7 +1625,7 @@ ON CONFLICT(iof, place, rank) DO UPDATE SET
 -- без. По логике они должны были слиться»). Без НП человек попадает в память
 -- причтом — у причта НП нет. Частота спрятанной строки прибавляется строкам
 -- с НП. Память и здесь не переписывается.
-SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession
+SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                -- «ИФ» — как сохранили последний раз, при любом звании; строка
@@ -1617,6 +1636,9 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
                -- 02.12.2026, Бэклог р. 3 п. 69: католичка снова становилась «православного»).
                first_value(nullif(p.confession, '')) OVER (PARTITION BY p.iof, p.place
                                                  ORDER BY (nullif(p.confession, '') IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS confession,
+               -- Пометки написания из книги — как сохранили последний раз (п. 115).
+               first_value(p.doc_note) OVER (PARTITION BY p.iof, p.place
+                                             ORDER BY coalesce(p.last_used_at, '') DESC, p.id DESC) AS doc_note,
                sum(p.uses) OVER (PARTITION BY p.iof, p.place)
                  + CASE WHEN p.place <> ''
                         THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
@@ -1643,7 +1665,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
 -- имя, не фамилия; два слова — только с отметкой «ИФ». Отчество и точное
 -- начало сверяет Rust (`records::fio_prefix_matches`). Свёртка — как в
 -- person_suggest.
-SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession
+SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                -- «ИФ» — как сохранили последний раз, при любом звании; строка
@@ -1654,6 +1676,9 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
                -- 02.12.2026, Бэклог р. 3 п. 69: католичка снова становилась «православного»).
                first_value(nullif(p.confession, '')) OVER (PARTITION BY p.iof, p.place
                                                  ORDER BY (nullif(p.confession, '') IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS confession,
+               -- Пометки написания из книги — как сохранили последний раз (п. 115).
+               first_value(p.doc_note) OVER (PARTITION BY p.iof, p.place
+                                             ORDER BY coalesce(p.last_used_at, '') DESC, p.id DESC) AS doc_note,
                sum(p.uses) OVER (PARTITION BY p.iof, p.place)
                  + CASE WHEN p.place <> ''
                         THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
@@ -1682,7 +1707,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
 -- перескочит. Индекс по началу строки здесь не помогает: память персон
 -- прихода — тысячи строк, полный проход — миллисекунды. Свёртка строк — как
 -- в person_suggest.
-SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession
+SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                first_value(p.name_surname) OVER (PARTITION BY p.iof, p.place
@@ -1691,6 +1716,9 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
                -- 02.12.2026, Бэклог р. 3 п. 69: католичка снова становилась «православного»).
                first_value(nullif(p.confession, '')) OVER (PARTITION BY p.iof, p.place
                                                  ORDER BY (nullif(p.confession, '') IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS confession,
+               -- Пометки написания из книги — как сохранили последний раз (п. 115).
+               first_value(p.doc_note) OVER (PARTITION BY p.iof, p.place
+                                             ORDER BY coalesce(p.last_used_at, '') DESC, p.id DESC) AS doc_note,
                sum(p.uses) OVER (PARTITION BY p.iof, p.place)
                  + CASE WHEN p.place <> ''
                         THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
@@ -1728,7 +1756,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
 -- без. По логике они должны были слиться»). Без НП человек попадает в память
 -- причтом — у причта НП нет. Частота спрятанной строки прибавляется строкам
 -- с НП. Память и здесь не переписывается.
-SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession
+SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                -- «ИФ» — как сохранили последний раз, при любом звании; строка
@@ -1739,6 +1767,9 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
                -- 02.12.2026, Бэклог р. 3 п. 69: католичка снова становилась «православного»).
                first_value(nullif(p.confession, '')) OVER (PARTITION BY p.iof, p.place
                                                  ORDER BY (nullif(p.confession, '') IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS confession,
+               -- Пометки написания из книги — как сохранили последний раз (п. 115).
+               first_value(p.doc_note) OVER (PARTITION BY p.iof, p.place
+                                             ORDER BY coalesce(p.last_used_at, '') DESC, p.id DESC) AS doc_note,
                sum(p.uses) OVER (PARTITION BY p.iof, p.place)
                  + CASE WHEN p.place <> ''
                         THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)

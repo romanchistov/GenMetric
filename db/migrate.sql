@@ -259,6 +259,31 @@ UPDATE person_index SET confession = (SELECT c.confession FROM temp.m_conf c WHE
  WHERE confession IS NULL;
 DROP TABLE temp.m_conf;
 
+-- Пометки написания из книги в памяти персон (Бэклог р. 3 п. 115): память,
+-- набранная раньше, получает пометки «Имя в документе: …» / «Отчество в
+-- документе: …» последнего упоминания человека (ИОФ и пункт, как выше) —
+-- если в его примечании только они. Пусто — NULL, как у нового сохранения.
+DROP TABLE IF EXISTS temp.m_doc;
+CREATE TEMP TABLE m_doc AS
+SELECT k, CASE WHEN (n LIKE 'Имя в документе: %' OR n LIKE 'Отчество в документе: %') AND instr(n, '; ') = 0 THEN n
+               WHEN n LIKE 'Имя в документе: %; Отчество в документе: %' AND instr(substr(n, instr(n, '; ') + 2), '; ') = 0 THEN n
+          END AS doc_note
+  FROM (SELECT trim(coalesce(nullif(trim(m.first_name), ''), '') || coalesce(' ' || nullif(trim(m.patronymic), ''), '')
+                    || coalesce(' ' || nullif(trim(m.surname), ''), ''))
+                 || '|' || coalesce((SELECT p.name FROM place p WHERE p.id = m.place_id), '') AS k,
+               trim(coalesce(m.note, '')) AS n,
+               row_number() OVER (PARTITION BY trim(coalesce(nullif(trim(m.first_name), ''), '') || coalesce(' ' || nullif(trim(m.patronymic), ''), '')
+                                                     || coalesce(' ' || nullif(trim(m.surname), ''), '')),
+                                                m.place_id
+                                  ORDER BY m.entry_id DESC, m.id DESC) AS rn
+          FROM person_mention m
+         WHERE m.role_code <> 'deceased')
+ WHERE rn = 1;
+CREATE INDEX temp.ix_m_doc ON m_doc (k);
+UPDATE person_index SET doc_note = (SELECT d.doc_note FROM temp.m_doc d WHERE d.k = person_index.iof || '|' || person_index.place)
+ WHERE doc_note IS NULL;
+DROP TABLE temp.m_doc;
+
 -- Память причта — то же самое: NULL в звании задваивал причт (UNIQUE (iof, rank)).
 UPDATE clergy_index SET
     uses = (SELECT sum(c.uses) FROM clergy_index c

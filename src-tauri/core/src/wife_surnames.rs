@@ -238,9 +238,14 @@ pub fn apply(conn: &Connection, wife_ids: &[i64]) -> Result<usize, String> {
                 ":iof": old, ":place": w.place, ":rank": w.rank,
             }).map_err(s)?;
             tx.execute(&statement("person_drop_empty")?, rusqlite::named_params! { ":iof": old }).map_err(s)?;
+            // Пометки написания из книги — из примечания упоминания, как при
+            // сохранении (п. 115).
+            let note: Option<String> = tx.query_row("SELECT note FROM person_mention WHERE id = ?1", [w.id], |r| r.get(0))
+                .optional().map_err(s)?.flatten();
             tx.execute(&statement("person_remember")?, rusqlite::named_params! {
                 ":iof": new, ":iof_norm": normalize(&new), ":place": w.place, ":rank": w.rank,
                 ":gender": w.gender, ":name_surname": part(&w.patr).is_none(),
+                ":doc_note": crate::records::doc_notes(note.as_deref().unwrap_or("")),
             }).map_err(s)?;
         }
         // Пара «муж — жена» — только отец и мать (так её пишет сохранение).

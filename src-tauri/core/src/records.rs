@@ -141,6 +141,64 @@ pub fn list_people(conn: &Connection, prefix: &str) -> Result<Vec<(String, Optio
     Ok(out)
 }
 
+/// Пометки написания из книги в примечании персоны — «Имя в документе: …»,
+/// «Отчество в документе: …» (`docNote` в окне), через «; »; других нет —
+/// `None`. Их помнит память персон (Бэклог р. 3 п. 115): «Это должно
+/// касаться только примечаний связанных с формой имени или отчества».
+pub fn doc_notes(note: &str) -> Option<String> {
+    let parts: Vec<&str> = note.split(';').map(str::trim)
+        .filter(|p| p.starts_with("Имя в документе: ") || p.starts_with("Отчество в документе: "))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// Набранное с написанием книги на месте имени или отчества — то же
+/// набранное с документальной формой и пометки к нему (п. 115): «агафья
+/// галоф» → («агафья галактионова», «Отчество в документе: Галофтифонова»).
+/// Порядок поля — ИОФ или ФИО списка (`surname_first`). Нет соответствий —
+/// пусто. Строка — нормализованная.
+pub fn book_spellings(conn: &Connection, prefix: &str, surname_first: bool) -> Result<Vec<(String, String)>, String> {
+    let typed = normalize(prefix);
+    let words: Vec<String> = typed.split(' ').filter(|w| !w.is_empty()).map(str::to_string).collect();
+    let typing_last = !prefix.ends_with(char::is_whitespace);
+    let name_at = usize::from(surname_first);
+    let sql = statement("alias_book_spelling")?;
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    // На каждое место — прежнее слово и до трёх замен с пометкой.
+    let mut options: Vec<Vec<(String, Option<String>)>> = words.iter().map(|w| vec![(w.clone(), None)]).collect();
+    for (at, kind, label) in [(name_at, "name", "Имя"), (name_at + 1, "patr", "Отчество")] {
+        let Some(word) = words.get(at) else { continue };
+        let key = crate::text::normalize_name(word);
+        let typing = typing_last && at + 1 == words.len();
+        let like = format!("{}%", key.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let rows = stmt.query_map(rusqlite::named_params! {
+            ":kind": kind, ":word": key, ":typing": typing as i64, ":like": like,
+        }, |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(|e| e.to_string())?;
+        for row in rows {
+            let (form, target) = row.map_err(|e| e.to_string())?;
+            options[at].push((normalize(&target), Some(format!("{label} в документе: {}", form.trim()))));
+        }
+    }
+    // Все сочетания, кроме набранного как есть.
+    let mut out: Vec<(Vec<String>, Vec<String>)> = vec![(Vec::new(), Vec::new())];
+    for opts in &options {
+        let mut next = Vec::new();
+        for (ws, notes) in &out {
+            for (w, note) in opts {
+                let mut ws = ws.clone();
+                ws.push(w.clone());
+                let mut notes = notes.clone();
+                notes.extend(note.clone());
+                next.push((ws, notes));
+            }
+        }
+        out = next;
+    }
+    Ok(out.into_iter().filter(|(_, notes)| !notes.is_empty())
+        .map(|(ws, notes)| (ws.join(" ") + if typing_last { "" } else { " " }, notes.join("; ")))
+        .collect())
+}
+
 pub fn person_mask(prefix: &str) -> Option<(String, String)> {
     let text = prefix.trim();
     let (first, rest) = text.split_once(char::is_whitespace)?;
@@ -1754,6 +1812,7 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
                     ":place": place_name, ":rank": person.rank, ":gender": person.gender,
                     ":name_surname": name_surname(person),
                     ":confession": person.confession.as_deref().map(str::trim).filter(|v| !v.is_empty()),
+                    ":doc_note": doc_notes(person.note.as_deref().unwrap_or("")),
                 }).map_err(|e| e.to_string())?;
             }
         }
@@ -2876,6 +2935,58 @@ mod tests {
                    "фамилия и после имени, и после отчества");
         assert!(masked("*** К").is_empty() && masked("***").is_empty());
         drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn book_spelling_finds_person() {
+        // Бэклог р. 3 п. 115 (Евгения): «пишу Агафью Галофтифонову, то
+        // программа ее не видит» — написание книги находит документальную.
+        let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
+        if !seed.exists() {
+            crate::seed_missing("тест пропущен");
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("genmetric-bookspell-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::copy(&seed, &path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let save = |kind: &str, form: &str, target: Option<&str>, book: Option<i64>| {
+            conn.execute(&statement("alias_save").unwrap(), rusqlite::named_params! {
+                ":kind": kind, ":form": form, ":form_norm": normalize_name(form), ":target": target, ":gender": None::<String>,
+                ":book": book }).unwrap();
+        };
+        save("patr", "Галофтифонова", Some("Галактионова"), None);
+        save("name", "Семион", Some("Симеон"), None);
+        save("name", "Семенъ", Some("Семенъ"), Some(1));
+        assert_eq!(book_spellings(&conn, "Агафья Галоф", false).unwrap(),
+                   vec![("агафья галактионова".to_string(), "Отчество в документе: Галофтифонова".to_string())]);
+        assert_eq!(book_spellings(&conn, "Семион ", false).unwrap(),
+                   vec![("симеон ".to_string(), "Имя в документе: Семион".to_string())], "слово целиком — точно, пробел остаётся");
+        assert!(book_spellings(&conn, "Семен", false).unwrap().is_empty(), "«как в книге» — не замена");
+        assert!(book_spellings(&conn, "Агафья Галактионова", false).unwrap().is_empty());
+        // ФИО списка: фамилия первой, имя вторым.
+        assert_eq!(book_spellings(&conn, "Кулаева Агафья Галофтифонова", true).unwrap(),
+                   vec![("кулаева агафья галактионова".to_string(), "Отчество в документе: Галофтифонова".to_string())]);
+        // Память помнит пометки последнего сохранения (и только их).
+        assert_eq!(doc_notes("Имя в документе: Семион; грамотен; Отчество в документе: Галофтифонова").as_deref(),
+                   Some("Имя в документе: Семион; Отчество в документе: Галофтифонова"));
+        assert_eq!(doc_notes("грамотен"), None);
+        let remember = |note: Option<String>| {
+            conn.execute(&statement("person_remember").unwrap(), rusqlite::named_params! {
+                ":iof": "Агафья Галактионова Кулаева", ":iof_norm": "агафья галактионова кулаева", ":place": "Горелое",
+                ":rank": None::<String>, ":gender": "Ж", ":name_surname": false, ":confession": None::<String>, ":doc_note": note,
+            }).unwrap();
+        };
+        let hint = || -> Option<String> {
+            conn.query_row(&statement("person_suggest").unwrap(), rusqlite::named_params! {
+                ":prefix": "агафья галактионова%", ":limit": 5, ":gender": None::<String>, ":place": None::<String>,
+            }, |r| r.get(7)).unwrap()
+        };
+        remember(doc_notes("Отчество в документе: Галофтифонова"));
+        assert_eq!(hint().as_deref(), Some("Отчество в документе: Галофтифонова"));
+        remember(None);
+        assert_eq!(hint(), None, "стёрли пометку — память забыла");
         let _ = std::fs::remove_file(&path);
     }
 

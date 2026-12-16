@@ -26,10 +26,10 @@
 
     python3 db/build_seed.py src-tauri/resources/seed.sqlite   # собрать базу поставки
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 57, ошибок 0»
-    python3 db/test_upgrade.py                                  # → «Итог: успешно 110, ошибок 0»
+    python3 db/test_upgrade.py                                  # → «Итог: успешно 111, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
-    python3 db/test_entry.py                                    # → «Итог: успешно 143, ошибок 0»
-    python3 db/test_suggest.py                                  # → «Итого: 95 ок, 0 ошибок»
+    python3 db/test_entry.py                                    # → «Итог: успешно 145, ошибок 0»
+    python3 db/test_suggest.py                                  # → «Итого: 97 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
     python3 db/test_export.py                                   # → «Итог: успешно 169, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 62, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 252, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 775, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 784, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 160 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 161 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -1003,6 +1003,24 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 мешает — он защищает от случайного набора. Прежняя память — из упоминаний в
 `migrate.sql`. Стенд s120. Тот же путь, что у `name_surname`: новый путь из
 памяти в поле ИОФ несёт и `confession`.
+
+**Написание из книги в подсказке персон** (с 16.12.2026, Евгения, Роман,
+Бэклог р. 3 п. 115, спека 2026-12-16-napisanie-iz-knigi-v-pamyati): слово
+на месте имени или отчества, которое начинает написание соответствия окна
+сверки (не «как в книге»), — второй запрос с целью
+(`records::book_spellings`, блок `alias_book_spelling`); строка несёт
+`book_note`, выбор дописывает пометку в примечание (`pickedNote`).
+Память персон помнит пометки «Имя/Отчество в документе: …» последнего
+сохранения (`person_index.doc_note`, `records::doc_notes`; стёрли — забыла),
+выбор из подсказки их дописывает — и в списках. Прежняя память — по
+последнему упоминанию с примечанием только из пометок (`migrate.sql`).
+Новый путь в `person_remember` — передавать `:doc_note`. Стенд s158.
+
+**Имя без словаря — пол по памяти персон** (с 16.12.2026, Олег, п. 141):
+имя без словарной цели и без пола соответствия, которое носили только люди
+другого пола, подсказке этого пола не идёт (`usage_gender_filter`,
+`suggest_first_name`). **Смерть ребёнка до пяти лет** с записанным
+отчеством — к своему рождению (п. 145, `family.rs`, копия в шиме).
 
 **Пол соответствия имени в подсказке** (с 15.12.2026, Роман, п. 137):
 у соответствий окна сверки пол почти никогда не записан; подсказка имени

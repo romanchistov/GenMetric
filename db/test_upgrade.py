@@ -249,6 +249,10 @@ def build_old_database(path: Path) -> None:
     db.execute("UPDATE person_mention SET confession = 'православного' WHERE entry_id = 1 AND sort_order = 170")
     db.execute("INSERT INTO person_mention (entry_id, role_code, sort_order, first_name, surname, confession, place_id) "
                "VALUES (1, 'clergy1', 210, 'Пётр', 'Сидоров', 'римско-католического', (SELECT id FROM place WHERE name = 'Кнышевка'))")
+    # Пометки написания из книги (п. 115): последнее упоминание «Пётр
+    # Сидоров» из Кнышевки — с пометкой, «Иван Петров» — с другим примечанием.
+    db.execute("UPDATE person_mention SET note = 'Имя в документе: Петрь' WHERE entry_id = 1 AND sort_order = 210")
+    db.execute("UPDATE person_mention SET note = 'грамотен' WHERE entry_id = 1 AND sort_order = 190")
     # Родственники жениха и невесты без НП (Роман 16.10.2026, ответ 8):
     # обновление даёт им НП жениха и невесты, безымянному с родством тоже
     # (долг п. 73); родственник с НП — как был.
@@ -427,6 +431,10 @@ def main() -> int:
               one("SELECT group_concat(iof || '=' || coalesce(confession, '-'), ', ') FROM "
                   "(SELECT iof, confession FROM person_index ORDER BY iof)")
               == "Иван Петров=-, Пётр Сидоров=римско-католического")
+        check("пометки написания из книги: память персон получила их из последнего упоминания (п. 115)",
+              one("SELECT group_concat(iof || '=' || coalesce(doc_note, '-'), ', ') FROM "
+                  "(SELECT iof, doc_note FROM person_index ORDER BY iof)")
+              == "Иван Петров=-, Пётр Сидоров=Имя в документе: Петрь")
         check("отметка «дело набрано» у архивного дела (схема 17)",
               "done" in [r[1] for r in db.execute("PRAGMA table_info(arch_case)")])
         check("документы-списки: колонки дела и таблица строк (схема 18)",

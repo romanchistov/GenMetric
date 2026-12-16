@@ -7,7 +7,7 @@ import { focusNextField } from "./focus";
 import { report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { SAVE_KEY } from "./keys";
-import { capFirst, placeCase } from "./names";
+import { capFirst, genderForm, maskFragment, placeCase, sexWord, showNoNameFio, titleCase } from "./names";
 import { placeTypes } from "./placetypes";
 import { useEntryScan, useScan } from "./scan";
 import { ask } from "./ask";
@@ -16,6 +16,7 @@ import PageField from "./PageField";
 import { comparePages, knownPages, turnPage } from "./page";
 import { useEscCancel } from "./editesc";
 import IofField from "./IofField";
+import { useFillDown } from "./fill";
 import { appendNote } from "./PersonBlock";
 
 /**
@@ -43,6 +44,9 @@ const SINGLE = ["fio", "age", "sex"];
 const PLACE_KINDS = ["residence", "birthplace", "registry"];
 const SHORT_KINDS = ["age", "sex", "number", "family_no", "bool", "confession"];
 const CHECK_KINDS = ["bool", "confession"];
+/** Колонки, где значение из прошлой строки идёт в форме пола новой (п. 169):
+ *  слова, у которых бывает мужская и женская форма. */
+const GENDER_KINDS = ["estate", "occupation", "nationality", "language", "citizenship", "education", "kinship", "text"];
 
 /** Шаблон колонок — общая настройка `list_templates` (для всех приходов). */
 type Template = { name: string; columns: Omit<Column, "id">[] };
@@ -228,6 +232,9 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   const [byBook, setByBook] = useEntryOrder();
   const root = useRef<HTMLDivElement>(null);
   const scan = useScan();
+  // «Набрано» — до низа окна, как в метрических книгах (Роман 16.12.2026,
+  // п. 168: «точно также как в МК»).
+  const savedList = useRef<HTMLTableElement>(null);
   // «Стр.» идёт за сканом при листании, как в метрических книгах (Роман,
   // Бэклог р. 3 п. 150): только новая строка; страница — по набранным
   // строкам с файлом скана (новые сначала), иначе шаг на шаг.
@@ -239,6 +246,14 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   const placed = useRef(false);
   /** Значения «повторять», с которыми началась новая строка. */
   const started = useRef<Record<string, string>>({});
+  /** Что поставлено формой пола (п. 169): такое значение — ещё не набрано
+   *  руками, его можно перевести обратно, если пол сменят снова. */
+  const autoForm = useRef<Record<string, string>>({});
+  /** ФИО строки, открытой на правку: пол по имени (п. 167) ставится, только
+   *  если ФИО поменяли, — открытие строку не меняет. */
+  const openedFio = useRef("");
+  /** Пол по имени из поля ФИО — когда колонки «Пол» нет (п. 169). */
+  const [nameSex, setNameSex] = useState<"М" | "Ж" | null>(null);
 
   function load() {
     // Колонки и строки — вместе: значения «повторять» последней строки
@@ -292,6 +307,25 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   const carried = useRef<Record<string, string>>({});
   const keepOf = (v: Record<string, string>) =>
     Object.fromEntries(cols.filter((c) => c.repeat && v[c.id]).map((c) => [c.id, v[c.id]]));
+  // Значение из прошлой строки — в форме пола новой (Роман 16.12.2026, п. 169:
+  // «Русский-Русская, грамотен-не грамотна должно само переключаться, когда
+  // вставляется из прошлой записи, но пол меняется»). Только новая строка и
+  // только перешедшее значение: набранное руками не трогается.
+  const sexColNow = cols.find((c) => c.kind === "sex");
+  const rowSex = sexColNow ? sexWord(vals[sexColNow.id] ?? "") : nameSex;
+  useEffect(() => {
+    if (editing !== null || !rowSex) return;
+    const next: Record<string, string> = {};
+    for (const c of cols) {
+      const base = started.current[c.id];
+      const cur = vals[c.id] ?? "";
+      if (!c.repeat || !GENDER_KINDS.includes(c.kind) || !base) continue;
+      if (cur !== base && cur !== autoForm.current[c.id]) continue;
+      const want = genderForm(base, rowSex);
+      if (want !== cur) { next[c.id] = want; autoForm.current[c.id] = want; }
+    }
+    if (Object.keys(next).length) setVals((p) => ({ ...p, ...next }));
+  }, [rowSex, editing, cols, vals]);
   useEffect(() => {
     setDirty(FORM, typed || editing !== null);
     setClearer(FORM, (next) => clear(!!next));
@@ -300,6 +334,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
 
   /** Новая строка: значения «повторять» остаются (`keep`), прочее — пусто. */
   function clear(keep: boolean) {
+    autoForm.current = {};
     if (editing !== null) {
       started.current = carried.current;
       setVals(carried.current);
@@ -333,7 +368,17 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
       const n = no.trim() === "" ? null : Number(no);
       if (n !== null && !Number.isInteger(n)) { warn("Номер — не число", "в поле «№» — только цифры"); return; }
       // Блок не пишется: прежний (пробные приходы) правка не стирает (п. 133).
-      const row: Record<string, unknown> = { id: editing, arch, place, block: null, no: n, page, note, vals };
+      // Ctrl+Enter прямо из поля ФИО ухода из поля не даёт — правила «имени
+      // нет» и обрывка с «*» здесь же, как в метрических формах (п. 170).
+      let rowVals = vals, rowNote = note;
+      for (const c of cols.filter((c) => c.kind === "fio")) {
+        if (!(vals[c.id] ?? "").trim()) continue;
+        const text = showNoNameFio(titleCase((vals[c.id] ?? "").trim()));
+        const masked = maskFragment(text, true);
+        rowVals = { ...rowVals, [c.id]: masked ? masked.text : text };
+        if (masked) rowNote = appendNote(rowNote, masked.note);
+      }
+      const row: Record<string, unknown> = { id: editing, arch, place, block: null, no: n, page, note: rowNote, vals: rowVals };
       // Новая строка — лист, открытый в скане; правка свой лист не меняет.
       if (editing === null) row.scan_file = scan.current(null);
       await invoke<number>("list_row_save", { row });
@@ -358,6 +403,8 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     setPlace(r.place ?? ""); setPage(r.page ?? "");
     setNo(r.no === null ? "" : String(r.no));
     setVals(r.vals); setNote(r.note ?? "");
+    const fioCol = cols.find((c) => c.kind === "fio");
+    openedFio.current = fioCol ? (r.vals[fioCol.id] ?? "").trim() : "";
     if (r.scan_file) scan.peek(r.scan_file, null, arch);
     firstField();
   }
@@ -423,7 +470,18 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     if (c.kind === "fio") {
       const sexCol = cols.find((x) => x.kind === "sex");
       return (
-        <IofField surnameFirst label={c.title} value={v} onChange={(text) => set(text)}
+        <IofField surnameFirst label={c.title} value={v}
+                  onChange={(text, parsed) => {
+                    set(text);
+                    // Пол — по имени, как в метрических книгах (Роман 16.12.2026,
+                    // п. 167: «ровно так как это реализовано в МК»): имя решает,
+                    // руками — когда имя пола не даёт.
+                    const g = parsed?.gender === "Ж" ? "Ж" : parsed?.gender === "М" ? "М" : null;
+                    setNameSex(g);
+                    if (!g || !sexCol || (editing !== null && text.trim() === openedFio.current)) return;
+                    const sex = g === "Ж" ? "ж" : "м";
+                    setVals((p) => (sexWord(p[sexCol.id] ?? "") === g ? p : { ...p, [sexCol.id]: sex }));
+                  }}
                   onResolved={(text, docNote) => {
                     set(text);
                     if (docNote) { setNote((n) => appendNote(n, docNote)); setNoteOpen(true); }
@@ -460,6 +518,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   // По вводу — последняя набранная сверху; по книге — по странице, первые
   // внизу (как «Набрано» метрик, Роман 16.12.2026).
   const sorted = byBook ? bookSorted(rows).reverse() : [...rows].sort((a, b) => b.id - a.id);
+  useFillDown(savedList, [rows.length]);
   const who = (r: Row) => {
     const fio = cols.find((c) => c.kind === "fio");
     const first = fio ? r.vals[fio.id] : cols.map((c) => r.vals[c.id]).find((x) => x);
@@ -513,7 +572,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
         <section>
           <h2 className="savedhead"><span>Набрано строк: {rows.length}</span>
             <EntryOrderToggle byBook={byBook} onChange={setByBook} /></h2>
-          <table className="facts saved">
+          <table className="facts saved" ref={savedList}>
             <tbody>
               {sorted.map((r) => (
                 <tr key={r.id} className={r.id === editing ? "editing" : ""} data-list-row={r.id}>

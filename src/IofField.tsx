@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { feminineSurname, masculineSurname, maskFragment, noNameWord, onlyFeminineOf, showNoName, titleCase, typedCase } from "./names";
+import { feminineSurname, masculineSurname, maskFragment, noNameWord, onlyFeminineOf, showNoName, showNoNameFio, titleCase, typedCase } from "./names";
 import { focusNextField, focusNextEmptyField, scrollInList, toScanNo } from "./focus";
 import type { Item } from "./Suggest";
 import { report } from "./errors";
@@ -463,8 +463,11 @@ export default function IofField({
         // нет — в память не идёт), в списке только другие люди. Заранее не
         // выбрана ни одна строка: привычный Enter иначе подставил бы самого
         // частого из них (ревьюер 15.10.2026). Выбор — стрелкой или мышью.
-        const first = value.trim().split(/\s+/)[0] ?? "";
-        const masked = !surnameFirst && /\s/.test(value.trim()) && (first.includes("*") || noNameWord(first));
+        // В поле ФИО списка имя — второе слово (п. 170).
+        const words = value.trim().split(/\s+/);
+        const first = (surnameFirst ? words[1] : words[0]) ?? "";
+        const masked = (surnameFirst ? words.length >= 3 || (words.length === 2 && /\s$/.test(value)) : /\s/.test(value.trim()))
+          && (first.includes("*") || noNameWord(first));
         // Умерший первой строкой (живых с таким ИОФ нет) — тоже не выбран
         // заранее: Enter не подставит его молча (спека 2026-10-15-semya-celikom).
         const deadFirst = !preferInfant && !!foundPersons[0] && !foundPersons[0].infant && !!foundPersons[0].died;
@@ -586,7 +589,7 @@ export default function IofField({
     // Обрывок имени со звёздочками со справочником не сверяется: он уходит в
     // «***» и примечание (Роман 16.10.2026). Enter при открытом списке
     // приходил сюда с прежним текстом и открывал окно (проверяющий 16.10.2026).
-    if (maskFragment(text)) return;
+    if (maskFragment(text, surnameFirst)) return;
     const toks = text.split(/\s+/);
     if (surnameFirst && toks.length < 2) return;
     if (!p.known_name) {
@@ -880,7 +883,7 @@ export default function IofField({
           data-field
           value={value}
           placeholder={placeholder ?? (surnameFirst ? "фамилия, имя, отчество" : "имя, отчество, фамилия")}
-          title={surnameFirst ? undefined : "Имени в книге нет — поставьте *** вместо него"}
+          title="Имени в книге нет — поставьте *** вместо него"
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => {
@@ -907,13 +910,14 @@ export default function IofField({
             // форму и потом возвращает курсор в это же поле — без пробела
             // следующее слово слиплось бы с набранным (ревьюер 10.10.2026).
             const moved = e.relatedTarget !== null && e.currentTarget.offsetParent !== null;
-            // Поле ФИО: первое слово — фамилия, правила «имени нет» и обрывка
-            // с «*» считают слова по порядку ИОФ — здесь их нет (проверяющий 16.12.2026).
-            const cased = surnameFirst ? titleCase(e.currentTarget.value) : showNoName(titleCase(e.currentTarget.value));
+            // Поле ФИО: первое слово — фамилия, имя — второе; правила «имени
+            // нет» и обрывка с «*» — те же, по месту слова в ФИО (Роман
+            // 16.12.2026, п. 170: «весь функционал со звёздочками… как из МК»).
+            const cased = (surnameFirst ? showNoNameFio : showNoName)(titleCase(e.currentTarget.value));
             const proper = moved ? cased.replace(/\s+$/, "") : cased;
             // Обрывок имени со звёздочками — «***», обрывок в примечание (Роман
             // 16.10.2026). Только при настоящем уходе: недописанное не трогаем.
-            const masked = moved && onResolved && !surnameFirst ? maskFragment(proper) : null;
+            const masked = moved && onResolved ? maskFragment(proper, surnameFirst) : null;
             if (masked) {
               valueRef.current = masked.text;
               onResolved!(masked.text, masked.note);

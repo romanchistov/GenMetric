@@ -161,6 +161,15 @@ export function showNoName(text: string): string {
   return m[1] + NO_NAME + text.slice(m[0].length);
 }
 
+/** То же для поля ФИО списка — фамилия первой, имя вторым словом:
+ *  «Аверина — Петрова» → «Аверина *** Петрова» (Роман 16.12.2026, п. 170:
+ *  «весь функционал со звёздочками и прочим, как из МК»). */
+export function showNoNameFio(text: string): string {
+  const m = /^(\s*\S+\s+)(\S+)/.exec(text);
+  if (!m || m[2] === NO_NAME || !noNameWord(m[2])) return text;
+  return m[1] + NO_NAME + text.slice(m[0].length);
+}
+
 /** Первая буква строки — заглавная (губерния, уезд, волость в карточке
  *  пункта; Роман 07.10.2026). Остальное не трогается. */
 export function capFirst(text: string): string {
@@ -318,7 +327,7 @@ export function splitPlaceLabel(label: string): { name: string; comment: string 
  * отчество, последнее — фамилия; второе из двух — «отчество или фамилия».
  * Обрывков нет (нет звёздочки или букв) — null.
  */
-export function maskFragment(text: string): { text: string; note: string } | null {
+export function maskFragment(text: string, surnameFirst = false): { text: string; note: string } | null {
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
   if (!m) return null;
   const words = m[2].split(/(\s+)/);
@@ -329,7 +338,10 @@ export function maskFragment(text: string): { text: string; note: string } | nul
     const w = words[i];
     if (!w.includes("*") || !/\p{L}/u.test(w)) continue;
     const frag = w.replace(/^\*+|\*+$/g, "");
-    const what = k === 0 ? "Имя в документе не читаемо"
+    // Поле ФИО списка (п. 170): первое — фамилия, второе — имя, дальше — отчество.
+    const what = surnameFirst
+      ? (k === 0 ? "Фамилия в документе не читаема" : k === 1 ? "Имя в документе не читаемо" : "Отчество в документе не читаемо")
+      : k === 0 ? "Имя в документе не читаемо"
       : tokens.length >= 3 && k === tokens.length - 1 ? "Фамилия в документе не читаема"
       : tokens.length >= 3 ? "Отчество в документе не читаемо"
       : "Отчество или фамилия в документе не читаемы";
@@ -360,4 +372,57 @@ export function nameLost(iof: string, parsed: {
   if (!parsed) return true;
   if (parsed.name_missing) return false;
   return ![parsed.first_name, parsed.patronymic, parsed.surname].some((v) => (v ?? "").trim() !== "");
+}
+
+/** Пол из колонки «Пол» списка — копия `lists::sex_of`: «м», «муж.», «1» —
+ *  «М»; «ж», «жен.», «2» — «Ж»; иное — null. */
+export function sexWord(text: string): "М" | "Ж" | null {
+  const t = text.trim().toLowerCase().replace(/\.+$/, "");
+  if (["м", "муж", "мужской", "1"].includes(t)) return "М";
+  if (["ж", "жен", "женский", "2"].includes(t)) return "Ж";
+  return null;
+}
+
+/** Пары «мужское — женское», которые окончанием не вывести (Роман 16.12.2026,
+ *  п. 169: «Татарин» → «Татарка»), и краткие формы («грамотен» — «грамотна»). */
+const GENDER_PAIRS: [string, string][] = [
+  ["татарин", "татарка"], ["еврей", "еврейка"], ["мордвин", "мордовка"], ["немец", "немка"],
+  ["поляк", "полька"], ["латыш", "латышка"], ["эстонец", "эстонка"], ["литовец", "литовка"],
+  ["финн", "финка"], ["грек", "гречанка"], ["армянин", "армянка"], ["грузин", "грузинка"],
+  ["цыган", "цыганка"], ["чуваш", "чувашка"], ["черемис", "черемиска"], ["вотяк", "вотячка"],
+  ["зырянин", "зырянка"], ["карел", "карелка"], ["белорус", "белоруска"], ["малоросс", "малороссиянка"],
+  ["великоросс", "великороссиянка"], ["русин", "русинка"], ["серб", "сербка"], ["чех", "чешка"],
+  ["швед", "шведка"], ["француз", "француженка"], ["англичанин", "англичанка"], ["турок", "турчанка"],
+  ["крестьянин", "крестьянка"], ["мещанин", "мещанка"], ["дворянин", "дворянка"], ["казак", "казачка"],
+  ["купец", "купчиха"], ["солдат", "солдатка"], ["однодворец", "однодворка"], ["разночинец", "разночинка"],
+  ["грамотен", "грамотна"], ["неграмотен", "неграмотна"], ["малограмотен", "малограмотна"],
+  ["болен", "больна"], ["здоров", "здорова"], ["слеп", "слепа"], ["глух", "глуха"],
+  ["сын", "дочь"], ["брат", "сестра"], ["муж", "жена"], ["внук", "внучка"], ["племянник", "племянница"],
+  ["пасынок", "падчерица"], ["свёкор", "свекровь"], ["тесть", "тёща"], ["дед", "бабка"],
+  ["работник", "работница"], ["вдовец", "вдова"],
+];
+
+/** Слово (или несколько) — в форме пола `sex` (п. 169): прилагательные —
+ *  окончанием («Русский» → «Русская», «грамотная» → «грамотный»), прочее —
+ *  по перечню; сокращения («гр», «н»), числа и незнакомое — как есть.
+ *  Заглавная буква сохраняется. */
+export function genderForm(value: string, sex: "М" | "Ж"): string {
+  return value.replace(/[\p{L}ё-]+/gu, (word) => {
+    const low = word.toLowerCase();
+    const cap = (w: string) => (word[0] !== low[0] ? w[0].toUpperCase() + w.slice(1) : w);
+    if (low.length < 3) return word;
+    for (const [m, f] of GENDER_PAIRS) {
+      if (low === m || low === f) return cap(sex === "Ж" ? f : m);
+    }
+    if (sex === "Ж") {
+      if (/[кгхжшчщ]ий$/.test(low)) return cap(low.slice(0, -2) + "ая");
+      if (/ний$/.test(low)) return cap(low.slice(0, -2) + "яя");
+      if (/(ый|ой)$/.test(low)) return cap(low.slice(0, -2) + "ая");
+      return word;
+    }
+    if (/[кгхжшчщ]ая$/.test(low)) return cap(low.slice(0, -2) + "ий");
+    if (/няя$/.test(low)) return cap(low.slice(0, -2) + "ий");
+    if (/ая$/.test(low)) return cap(low.slice(0, -2) + "ый");
+    return word;
+  });
 }

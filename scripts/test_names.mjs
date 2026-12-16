@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost } from "../src/names.ts";
+import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost } from "../src/names.ts";
 import { staleGuard } from "../src/staleguard.ts";
 
 let ok = 0, fail = 0;
@@ -142,6 +142,30 @@ for (const [text, want] of [
   ["Павел Яготи***", { text: "Павел ***", note: "Отчество или фамилия в документе не читаемы: Яготи" }],
   ["***кея Ва***на", { text: "*** ***", note: "Имя в документе не читаемо: кея; Отчество или фамилия в документе не читаемы: Ва***на" }],
 ]) same(`«${text}»`, JSON.stringify(maskFragment(text)), JSON.stringify(want));
+
+console.log("\nПоле ФИО списка — фамилия первой (Роман 16.12.2026, п. 170)");
+for (const [text, want] of [
+  ["Аверина Анна Фитис*", { text: "Аверина Анна ***", note: "Отчество в документе не читаемо: Фитис" }],
+  ["Аверина Ан***", { text: "Аверина ***", note: "Имя в документе не читаемо: Ан" }],
+  ["Авер*** Анна Петровна", { text: "*** Анна Петровна", note: "Фамилия в документе не читаема: Авер" }],
+  ["Аверина *** Петровна", null],
+  ["Аверина Анна", null],
+]) same(`ФИО «${text}»`, JSON.stringify(maskFragment(text, true)), JSON.stringify(want));
+same("ФИО «Аверина — Петровна» → «Аверина *** Петровна»", showNoNameFio("Аверина — Петровна"), "Аверина *** Петровна");
+same("ФИО «— Анна» — фамилия не заглушка имени", showNoNameFio("— Анна"), "— Анна");
+same("ФИО «Аверина ***» не меняется", showNoNameFio("Аверина ***"), "Аверина ***");
+
+console.log("\nСписок: значение из прошлой строки — в форме пола (Роман 16.12.2026, п. 169)");
+for (const [value, sex, want] of [
+  ["Русский", "Ж", "Русская"], ["Русская", "М", "Русский"], ["Русская", "Ж", "Русская"],
+  ["грамотен", "Ж", "грамотна"], ["не грамотен", "Ж", "не грамотна"], ["неграмотна", "М", "неграмотен"],
+  ["Татарин", "Ж", "Татарка"], ["Еврейка", "М", "Еврей"], ["Мордвин", "Ж", "Мордовка"],
+  ["крестьянин", "Ж", "крестьянка"], ["Польский", "Ж", "Польская"], ["грамотная", "М", "грамотный"],
+  ["Православный", "Ж", "Православная"], ["глухой", "Ж", "глухая"], ["Синяя", "М", "Синий"],
+  ["гр", "Ж", "гр"], ["н", "Ж", "н"], ["Плотник", "Ж", "Плотник"], ["45", "Ж", "45"], ["Горелое", "Ж", "Горелое"],
+]) same(`«${value}» → ${sex}: «${want}»`, genderForm(value, sex), want);
+for (const [text, want] of [["м", "М"], ["Ж.", "Ж"], ["жен", "Ж"], ["2", "Ж"], ["?", null], ["", null]])
+  same(`пол «${text}» → ${want}`, sexWord(text), want);
 
 
 // Тип пункта приставкой к названию нового пункта (Роман 02.11.2026).

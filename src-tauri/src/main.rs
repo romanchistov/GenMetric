@@ -1170,9 +1170,15 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
     // Имя блока — литералом в каждой ветке: так его видит проверка
     // параметров в test_incidents.py.
     // Маска «*** Иванов Кулаев» — свой запрос (Роман 15.10.2026).
-    let mask = if surname_first { None } else { genmetric_core::records::person_mask(&prefix) };
-    let sql = if surname_first { statement("person_suggest_fio")? }
-              else if mask.is_some() { statement("person_suggest_mask")? }
+    // Поле ФИО списка (п. 170): «Кулаев ***», «Кулаев Ф*** Иванов» — та же
+    // маска, ФИО переставлено в порядок ИОФ («*** Кулаев»); строки отдаются
+    // как есть, окно переставит их фамилией вперёд.
+    let mask = if surname_first {
+        genmetric_core::lists::fio_to_iof(&prefix).and_then(|(iof, _)| genmetric_core::records::person_mask(&iof))
+    } else { genmetric_core::records::person_mask(&prefix) };
+    let fio_plain = surname_first && mask.is_none();
+    let sql = if mask.is_some() { statement("person_suggest_mask")? }
+              else if surname_first { statement("person_suggest_fio")? }
               else if prefer_infant.unwrap_or(false) { statement("person_suggest_infant")? }
               else { statement("person_suggest")? };
     // Фамилия первой: фамилия (последнее слово памяти) и имя отбираются в
@@ -1214,7 +1220,7 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
             out.push(row.map_err(|e| e.to_string())?);
         }
         drop(stmt);
-        if surname_first {
+        if fio_plain {
             // Два слова без «ИФ» — имя и отчество, фамилии нет: первым словом
             // ФИО не станут.
             out.retain(|h| genmetric_core::records::fio_prefix_matches(&h.iof, &typed)

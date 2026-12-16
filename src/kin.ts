@@ -71,7 +71,10 @@ const numberOf = (v: string, who: string) => {
 /** Номеров — столько, сколько восприемников (поручителей) в форме (Нинель
  *  27.11.2026, Бэклог р. 3 п. 41: «в рождениях натыкала 4 воспреемника, а в
  *  списке родственников только 2»). */
-export const kinOfBirth = (gods: number) => (v: string) =>
-  !MARRIAGE_ONLY.has(kinKey(v)) && (numberOf(v, "восприемника") ?? 0) <= gods;
+export const kinOfBirth = (gods: number, empty: number[] = []) => (v: string) =>
+  !MARRIAGE_ONLY.has(kinKey(v)) && (numberOf(v, "восприемника") ?? 0) <= gods
+  // Пустого восприемника не предлагать (Нинель, Роман 16.12.2026, п. 154):
+  // родственник того, кого в записи нет, «выглядит странно».
+  && !empty.includes(numberOf(v, "восприемника") ?? 0);
 export const kinOfMarriage = (witnesses: number) => (v: string) =>
   !BIRTH_ONLY.has(kinKey(v)) && (numberOf(v, "поручителя") ?? 0) <= witnesses;

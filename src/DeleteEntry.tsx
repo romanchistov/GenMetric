@@ -46,7 +46,7 @@ export default function DeleteEntry({ id, what, onDeleted }: {
             <button type="button" className="danger" data-entry-delete-yes disabled={busy} onClick={() => void remove()}>
               {busy ? "Удаляю…" : "Да, удалить"}
             </button>
-            <button type="button" className="toggle" data-autofocus disabled={busy} onClick={() => setAsking(false)}>Отмена</button>
+            <button type="button" className="toggle" data-autofocus disabled={busy} onClick={() => setAsking(false)}>Отмена (Esc)</button>
           </div>
         </Modal>
       )}

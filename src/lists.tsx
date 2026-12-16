@@ -153,7 +153,9 @@ export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: s
             <span className="colname">
               <input value={c.title} data-list-col-title onChange={(e) => set(i, { title: e.target.value })}
                      placeholder={KIND_NAME[c.kind]} autoComplete="off" spellCheck={false} />
-              <span className="fieldhint">{KIND_NAME[c.kind]}</span>
+              {/* Название — в поле; вид подписью — только если название
+                  своё (Нинель 16.12.2026, п. 156: «дважды выводить»). */}
+              {c.title.trim() !== KIND_NAME[c.kind] && <span className="fieldhint">{KIND_NAME[c.kind]}</span>}
             </span>
             <label className="fieldhint colrepeat" title="После сохранения строки набранное значение остаётся в поле для следующей строки">
               <input type="checkbox" checked={c.repeat} onChange={(e) => set(i, { repeat: e.target.checked })} /> повторять значение
@@ -163,7 +165,7 @@ export function ColumnsDialog({ arch, title, onClose }: { arch: number; title: s
           </div>
         ))}
       </div>
-      <div className="row">
+      <div className="row listcolsbar">
         <select data-list-add value="" onChange={(e) => add(e.target.value)}>
           <option value="">Добавить колонку…</option>
           {KINDS.filter(([k]) => !taken(k)).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
@@ -469,7 +471,7 @@ export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: ()
             <span className="kbd">{SAVE_KEY}</span>
           </button>
           {editing !== null && <>
-            <button type="button" className="toggle" onClick={() => clear(true)}>Отменить</button>
+            <button type="button" className="toggle" onClick={() => clear(true)}>Отменить (Esc)</button>
             <button type="button" className="danger" data-list-delete onClick={() => void remove()}>Удалить строку</button>
           </>}
         </div>

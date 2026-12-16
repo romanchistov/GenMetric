@@ -1153,7 +1153,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
           изменения» перепишет её; «Отменить» оставит как была.
           {entryScan.bar}
           {editingId !== null && <EntryCase entryId={editingId} value={reqsEdit} onChange={setReqsEdit} />}
-          <button type="button" className="toggle" onClick={restoreAfterEdit}>Отменить</button>
+          <button type="button" className="toggle" onClick={restoreAfterEdit}>Отменить (Esc)</button>
         </div>
       )}
       <section>

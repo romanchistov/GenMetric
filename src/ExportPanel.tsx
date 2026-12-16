@@ -361,7 +361,7 @@ function FamilioDialog({ mkCase, years, busy, byBook, onOrder, onClose, onExport
         <button type="button" className="primary" disabled={busy || !about.consent.every(Boolean)} onClick={submit}>
           {busy ? "Выгружаю…" : "Выгрузить"}
         </button>
-        <button type="button" className="toggle" onClick={onClose}>Отмена</button>
+        <button type="button" className="toggle" onClick={onClose}>Отмена (Esc)</button>
       </div>
     </Modal>
   );

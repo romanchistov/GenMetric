@@ -58,7 +58,7 @@ export function AskHost() {
       {q.text.split("\n\n").map((p, i) => <p key={i}>{p}</p>)}
       <div className="modalbar">
         <button type="button" className={q.danger ? "danger" : "primary"} data-ask-yes onClick={() => answer(true)}>{q.yes}</button>
-        <button type="button" className="toggle" data-autofocus data-ask-no onClick={() => answer(false)}>Отмена</button>
+        <button type="button" className="toggle" data-autofocus data-ask-no onClick={() => answer(false)}>Отмена (Esc)</button>
       </div>
     </Modal>
   );

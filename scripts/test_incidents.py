@@ -1724,8 +1724,9 @@ def incident_20261020_otvet_na_sborku_19_10():
     8) Исправленная опечатка («Павлоа», «Владимир Ремов») оставалась в подсказках.
     """
     family = read("src-tauri/core/src/search/family.rs")
-    check("отец — до 75 лет; та же жена держит упоминания без записанного возраста в одном досье",
-          '"father" => ages(17, 75),' in family
+    # Отец — до 70 с 16.12.2026 (Роман, Олег: дети 1777–1832 у одного отца).
+    check("отец — до 70 лет; та же жена держит упоминания без записанного возраста в одном досье",
+          '"father" => ages(17, 70),' in family
           and "if !stated(&rows[i]) && main.1.iter().any(|&j| wed(i, j)) {" in family)
     check("своё рождение — по записанным возрастам (loose_range), рядом — «возможно»",
           "let range = loose_range(rows, mine);" in family and "within(by, NEAR_BIRTH)" in family)
@@ -2539,8 +2540,8 @@ def incident_20261019_oshibki_svyazej():
     """
     blocks = dict(re.findall(r"-- @(\w+)\n(.*?)(?=\n-- @|\Z)", read("db/statements.sql"), re.S))
     family = read("src-tauri/core/src/search/family.rs")
-    check("диапазоны возраста по ролям — как у индексатора А.К. (мать 17–55, восприемники 6–60, поручители 17–60; отец до 75 — с 20.10.2026)",
-          '"father" => ages(17, 75),' in family and '"mother" => ages(17, 55),' in family and '"godparent" => ages(6, 60),' in family
+    check("диапазоны возраста по ролям — как у индексатора А.К. (мать 17–55, восприемники 6–60, поручители 17–60; отец до 70 — с 16.12.2026)",
+          '"father" => ages(17, 70),' in family and '"mother" => ages(17, 55),' in family and '"godparent" => ages(6, 60),' in family
           and '"witness" | "death_witness" => ages(17, 60),' in family)  # свидетели смерти — с 06.11.2026
     check("несовместимые диапазоны делят персону и не дают слить", "split_by_age(&mut persons, &mut owner, rows, &spouse, first_adult, &mut maybe);" in family
           and "let Ok(both) = meet(ranges[a], ranges[b]) else { return false };" in family)
@@ -2952,7 +2953,9 @@ def incident_20261126_chej_rodstvennik_chuzhie_roli():
     (`kinOfBirth`, `kinOfMarriage` в `src/kin.ts`). Стенд — s101.
     """
     # С 27.11.2026 (п. 41) отбор знает и число восприемников/поручителей формы.
-    for form, only in (("BirthForm", "kinOfBirth(godCount)"), ("MarriageForm", "kinOfMarriage(witnessCount)")):
+    # С 16.12.2026 (п. 154) «Рождения» передают и пустых восприемников.
+    for form, only in (("BirthForm", "kinOfBirth(godCount, [god1, god2, god3, god4].flatMap((g, n) => (g.iof.trim() ? [] : [n + 1])))"),
+                       ("MarriageForm", "kinOfMarriage(witnessCount)")):
         src = strip_comments(read(f"src/{form}.tsx"))
         check(f"{form}: «Чей родств.» — только роли своего раздела",
               f'<Suggest label="Чей родств." kind="kin_of" value={{k.kinOf}} browse skipFilled only={{{only}}}' in src)
@@ -3687,6 +3690,51 @@ def incident_20261215_umershij_skleen_s_zhivym():
     check("тест крейта на месте", "fn dead_rank_splits_later_living" in read("src-tauri/core/src/search.rs"))
 
 
+def incident_20261216_papka_otkaz_pod_oknom():
+    """Нинель, ответы 16.12.2026 (Бэклог р. 3 п. 158): при смене папки дела
+    жёлтое «Папка сканов дела не изменена» оказывалось под окном «Дело» —
+    его не было видно, и было непонятно, почему папка не сменилась. Теперь
+    у дела с записями папка сверяется до сохранения, отказ — в самом окне
+    (`data-case-dir-refused`), окно остаётся открытым."""
+    ch = strip_comments(read("src/CaseHeader.tsx"))
+    save = ch[ch.index("async function save(merge: boolean)"):][:1500]
+    check("у дела с записями папка — до сохранения реквизитов", "if (!created) {" in save
+          and save.index("applyDir(initial.id)") < save.index('invoke<{ id: number'))
+    check("отказ — в окне, не жёлтой полосой", "setDirRefused(" in save and "data-case-dir-refused" in ch
+          and 'warn("Папка сканов дела не изменена"' not in save[:save.index('invoke<{ id: number')])
+
+
+def incident_20261216_knopki_prihodov_plyashut():
+    """Нинель, ответы 16.12.2026 (Бэклог р. 3 п. 160): в окне «Приходы» у
+    открытого прихода кнопки стояли иначе, чем у остальных («Открыть» нет —
+    остальные сдвигались). Теперь на месте «Открыть» — пустое место."""
+    pd = strip_comments(read("src/ParishDialog.tsx"))
+    check("у открытого прихода — пустое место вместо «Открыть»", "data-parish-open-slot" in pd)
+
+
+def incident_20261216_okna_shire_paneli():
+    """Нинель, ответы 16.12.2026 (Бэклог р. 3 пп. 155, 156): на узкой панели
+    список «Документ» в окне «Новое дело» был шире окна (прокрутка), а
+    «Сохранить как шаблон…» в окне «Колонки…» уходила за край; название
+    колонки стояло дважды (в поле и подписью)."""
+    css = read("src/styles.css")
+    check("«Документ» — не шире окна", "select[data-case-kind] { min-width: 0; width: 100%;" in css)
+    check("кнопки под колонками — переносом", ".listcolsbar { flex-wrap: wrap; }" in css
+          and 'className="row listcolsbar"' in read("src/lists.tsx"))
+    check("вид колонки подписью — только у своего названия",
+          "c.title.trim() !== KIND_NAME[c.kind] && <span className=\"fieldhint\">" in read("src/lists.tsx"))
+
+
+def incident_20261216_rodstvennik_pustogo_vospriemnika():
+    """Нинель, ответы 16.12.2026 (Бэклог р. 3 п. 154, Роман: «да»): можно
+    было выбрать «восприемника №2» в «Чей родств.», когда восприемника 2 в
+    записи нет. Пустой восприемник теперь не предлагается."""
+    kin = strip_comments(read("src/kin.ts"))
+    check("пустые восприемники не предлагаются", "export const kinOfBirth = (gods: number, empty: number[] = [])" in kin
+          and "!empty.includes(" in kin)
+    check("форма передаёт пустых", "kinOfBirth(godCount, [god1, god2, god3, god4]" in read("src/BirthForm.tsx"))
+
+
 def incident_20261215_napisanie_so_strochnoj():
     """Олег, проверка сборки b1ede46 15.12.2026 (Бэклог р. 3 п. 143): в
     «Запомненных написаниях» стояло «кондратей» со строчной — окно сверки
@@ -3948,6 +3996,10 @@ def incident_20261211_arhiv_i_familiya_materi():
     incident_20261215_rebyonok_u_pozdnej_zheny,
     incident_20261215_napisanie_so_strochnoj,
     incident_20261215_umershij_skleen_s_zhivym,
+    incident_20261216_papka_otkaz_pod_oknom,
+    incident_20261216_knopki_prihodov_plyashut,
+    incident_20261216_okna_shire_paneli,
+    incident_20261216_rodstvennik_pustogo_vospriemnika,
     incident_20261215_vospriemnik1_svernut,
     incident_20261215_poisk_bez_sinonimov,
     incident_20261215_otcu_zhenskoe_imya,

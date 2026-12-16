@@ -2356,7 +2356,7 @@ def parishes(driver, wait):
             modals[0].send_keys(Keys.ESCAPE)
             wait_until(lambda: not driver.find_elements(By.CSS_SELECTOR, ".modal"), 1)
         check("окно сверки имени закрыто", wait_until(lambda: not driver.find_elements(By.CSS_SELECTOR, ".modal"), 3))
-        click(driver, "//div[contains(@class,'birth')]//div[contains(@class,'editbar')]//button[normalize-space()='Отменить']")
+        click(driver, "//div[contains(@class,'birth')]//div[contains(@class,'editbar')]//button[starts-with(normalize-space(), 'Отменить')]")
         time.sleep(0.5)
     tab(driver, 'Дело')
     listed = driver.execute_script("return document.querySelector('[data-case-list]')?.textContent ?? ''")

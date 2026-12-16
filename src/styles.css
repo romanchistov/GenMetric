@@ -1452,6 +1452,14 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 .listcol .colname > .fieldhint { font-size: 0.75rem; margin-left: 0.2em; }
 .listcol .colrepeat { display: flex; align-items: center; gap: 0.35em; white-space: nowrap; }
 .listcol .colrepeat > input { width: auto; margin: 0; }
+/* «Добавить колонку» и «Сохранить как шаблон» — переносом, а не за край
+   узкого окна (Нинель 16.12.2026, п. 156). */
+.listcolsbar { flex-wrap: wrap; }
+.listcolsbar > * { min-width: 0; max-width: 100%; }
+.listcolsbar button { white-space: normal; }
+/* «Документ» в окне дела — не шире окна (Нинель 16.12.2026, п. 155): у
+   списка ширина по самому длинному пункту. */
+select[data-case-kind] { min-width: 0; width: 100%; max-width: 100%; text-overflow: ellipsis; }
 /* Форма «Списка»: НП, страница и номер — в столбик (Роман 14.12.2026);
    короткие колонки (числа, пол, да/нет) — по нескольку в строку. */
 .listhead { display: flex; flex-direction: column; gap: 0.12em; }

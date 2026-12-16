@@ -1295,7 +1295,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
           изменения» перепишет её; «Отменить» оставит как была.
           {entryScan.bar}
           {editingId !== null && <EntryCase entryId={editingId} value={reqsEdit} onChange={setReqsEdit} />}
-          <button type="button" className="toggle" onClick={cancelEdit}>Отменить</button>
+          <button type="button" className="toggle" onClick={cancelEdit}>Отменить (Esc)</button>
         </div>
       )}
       <section>
@@ -1553,7 +1553,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
                          }}
                          titleAfter={i === 0 ? <FoldLink block="birth_kin" onFold={() => foldKin(true)} /> : undefined}
                          before={<>
-                           <Suggest label="Чей родств." kind="kin_of" value={k.kinOf} browse skipFilled only={kinOfBirth(godCount)}
+                           <Suggest label="Чей родств." kind="kin_of" value={k.kinOf} browse skipFilled only={kinOfBirth(godCount, [god1, god2, god3, god4].flatMap((g, n) => (g.iof.trim() ? [] : [n + 1])))}
                                     onChange={(kinOf) => set((s) => (editingId === null ? withKinPlace({ ...s, kinOf }, kinPlaces) : { ...s, kinOf }))} />
                            <Suggest label="Родство" kind="kinship" value={k.kinship} browse skipFilled
                                     onChange={(kinship) => set((s) => ({ ...s, kinship }))} />

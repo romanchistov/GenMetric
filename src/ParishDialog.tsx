@@ -602,12 +602,15 @@ export default function ParishDialog({ onClose }: { onClose: () => void }) {
               ) : (
                 <>
                   <div className="parishactions parishbuttons">
-                    {!sel.current && (
+                    {/* У открытого прихода «Открыть» нет — на её месте пусто,
+                        остальные кнопки стоят там же, где у других (Нинель
+                        16.12.2026, п. 160: «кнопки пляшут»). */}
+                    {!sel.current ? (
                       <button type="button" className="toggle" disabled={sel.missing || busy !== null} data-parish-open-button
                               onClick={() => void open(sel.id)}>
                         Открыть
                       </button>
-                    )}
+                    ) : <span aria-hidden="true" data-parish-open-slot />}
                     <button type="button" className="toggle" disabled={sel.missing || busy !== null} data-parish-export-button
                             title="Сохранить копию прихода — например, на Рабочий стол, чтобы переслать помощнику"
                             onClick={() => void exportCopy(sel)}>

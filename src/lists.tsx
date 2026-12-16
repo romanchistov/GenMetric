@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { EntryOrderToggle, useEntryOrder } from "./entryorder";
 import { invoke } from "@tauri-apps/api/core";
 import Modal from "./Modal";
 import Suggest from "./Suggest";
@@ -214,7 +215,11 @@ export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: ()
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [exported, setExported] = useState<string | null>(null);
+  // «Комментарий» — ссылкой, как «+ примечание» у персон (Роман 16.12.2026,
+  // п. 151): поле видно, когда его открыли или в нём что-то есть.
+  const [noteOpen, setNoteOpen] = useState(false);
+  // «Набрано» — «по вводу | по книге», как в метрических книгах (п. 147).
+  const [byBook, setByBook] = useEntryOrder();
   const root = useRef<HTMLDivElement>(null);
   const scan = useScan();
   /** Место последней строки подставлено — один раз, при открытии формы:
@@ -294,6 +299,7 @@ export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: ()
       setVals(next);
     }
     setNote("");
+    setNoteOpen(false);
   }
 
   // Esc = «Отменить» у строки на правке, как у записей (п. 109; Роман 14.12.2026).
@@ -372,14 +378,6 @@ export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: ()
     }
   }
 
-  async function exportExcel() {
-    try {
-      setExported(await invoke<string>("list_export_excel", { arch }));
-    } catch (e) {
-      report("Не удалось выгрузить список в Excel", e);
-    }
-  }
-
   function keys(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) return;
     if (e.key === "Enter" || e.key === "ArrowDown") {
@@ -424,7 +422,9 @@ export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: ()
     );
   }
 
-  const sorted = bookSorted(rows);
+  // По вводу — последняя набранная сверху; по книге — по странице, первые
+  // внизу (как «Набрано» метрик, Роман 16.12.2026).
+  const sorted = byBook ? bookSorted(rows).reverse() : [...rows].sort((a, b) => b.id - a.id);
   const who = (r: Row) => {
     const fio = cols.find((c) => c.kind === "fio");
     const first = fio ? r.vals[fio.id] : cols.map((c) => r.vals[c.id]).find((x) => x);
@@ -455,7 +455,14 @@ export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: ()
             <div key={c.id} data-list-value={c.kind} className={SHORT_KINDS.includes(c.kind) ? "listshort" : undefined}>{field(c)}</div>
           ))}
         </div>
-        <div className="field"><label>Комментарий</label>{plain(note, setNote, { "data-list-note": "" })}</div>
+        {noteOpen || note.trim() !== "" ? (
+          <div className="field"><label>Комментарий</label>{plain(note, setNote, { "data-list-note": "" })}</div>
+        ) : (
+          <button type="button" className="linkish noteadd" data-list-note-add
+                  onClick={() => { setNoteOpen(true); setTimeout(() => root.current?.querySelector<HTMLInputElement>("[data-list-note]")?.focus(), 0); }}>
+            + комментарий
+          </button>
+        )}
         <div className={editing !== null ? "savebar editing" : "savebar"}>
           <button className="primary" data-save onClick={() => void save()} disabled={busy} title={SAVE_KEY}>
             {busy ? "Сохраняю…" : editing !== null ? "Сохранить изменения" : "Сохранить и следующая"}
@@ -470,14 +477,7 @@ export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: ()
       {rows.length > 0 && (
         <section>
           <h2 className="savedhead"><span>Набрано строк: {rows.length}</span>
-            <button type="button" className="toggle small" data-list-export onClick={() => void exportExcel()}>Выгрузить в Excel</button></h2>
-          {exported && (
-            <p className="hint" data-list-exported>
-              Выгружено: <span className="mono">{exported}</span>{" "}
-              <button type="button" className="linkish" onClick={() => invoke("reveal_path", { path: exported })
-                .catch((e) => report("Не удалось показать файл", e))}>Показать в папке</button>
-            </p>
-          )}
+            <EntryOrderToggle byBook={byBook} onChange={setByBook} /></h2>
           <table className="facts saved">
             <tbody>
               {sorted.map((r) => (

@@ -578,18 +578,18 @@ export default function App() {
       </div>
       <div hidden={screen !== "search"}>
         <SearchScreen active={screen === "search"} request={searchReq} onBack={closeSearch}
-                      onOpenEntry={(section, id) => {
+                      onOpenEntry={(section, id, arch) => {
                         // Форма раздела занята — отказ здесь же, не уходя с
                         // поиска: иначе человек оказывался на форме без курсора
                         // и без поиска (проверяющий 09.10.2026). Сама форма
                         // проверяет то же ещё раз.
-                        const form = ["", "Рождения", "Браки", "Смерти"][section];
+                        const form = ["", "Рождения", "Браки", "Смерти", "Список"][section];
                         if (dirtyForms().includes(form)) {
                           warn(`В форме «${form}» есть несохранённое`,
                                "сохраните или очистите набранное (или закончите правку открытой записи) — и откройте запись из поиска снова");
                           return;
                         }
-                        openEntry(section, id);
+                        openEntry(section, id, arch);
                       }}
                       backTitle={cameFrom.current.screen === "case" || cameFrom.current.screen === "about" ? "Закрыть (Esc)" : "К набору (Esc)"} />
       </div>

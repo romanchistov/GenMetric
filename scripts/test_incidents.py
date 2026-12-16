@@ -3067,8 +3067,9 @@ def incident_20261202_veroispovedanie_ne_zapominaetsya():
           "confession = coalesce(excluded.confession, confession);" in sql
           and '":confession": person.confession.as_deref().map(str::trim).filter(|v| !v.is_empty()),'
           in read("src-tauri/core/src/records.rs"))
-    check("три блока подсказки персон отдают вероисповедание",
-          sql.count("coalesce(name_surname, 0) AS name_surname, confession") == 3
+    # С 16.12.2026 блоков четыре: и person_suggest_fio (поле ФИО списка).
+    check("четыре блока подсказки персон отдают вероисповедание",
+          sql.count("coalesce(name_surname, 0) AS name_surname, confession") == 4
           and "confession: r.get(6)?" in read("src-tauri/src/main.rs"))
     check("жена по отцу — с вероисповеданием из памяти",
           sql.count("-- @person_confession") == 1
@@ -3266,8 +3267,8 @@ def incident_20261130_chelovek_iz_np_ne_v_podskazke():
     """
     sql = read("db/statements.sql")
     iof = strip_comments(read("src/IofField.tsx"))
-    check("люди из НП поля — первыми во всех трёх запросах подсказки персон",
-          sql.count("(:place IS NOT NULL AND place = :place) DESC") == 3)
+    check("люди из НП поля — первыми во всех четырёх запросах подсказки персон (с 16.12.2026 — и ФИО списка)",
+          sql.count("(:place IS NOT NULL AND place = :place) DESC") == 4)
     check("поле передаёт свой НП и просит больше строк",
           "prefix: query, limit: 10, place: infantPlace?.trim() || null," in iof
           and '":place": place,' in read("src-tauri/src/main.rs"))

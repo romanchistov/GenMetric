@@ -483,9 +483,9 @@ mod tests {
         assert_eq!(fio_order("Петр Сергеевич Губарев"), "Губарев Петр Сергеевич");
         assert_eq!(fio_order("Петр Губарев"), "Губарев Петр");
         assert_eq!(fio_order("Губарев"), "Губарев");
-        assert!(fio_prefix_matches("Петр Сергеевич Губарев", "губарев пе"));
-        assert!(fio_prefix_matches("Петр Сергеевич Губарёв", "Губарев  Петр"));
-        assert!(!fio_prefix_matches("Петр Сергеевич Губарев", "петр"));
+        assert!(fio_prefix_matches("Петр Сергеевич Губарев", &crate::text::normalize("губарев пе")));
+        assert!(fio_prefix_matches("Петр Сергеевич Губарёв", &crate::text::normalize("Губарев  Петр")));
+        assert!(!fio_prefix_matches("Петр Сергеевич Губарев", &crate::text::normalize("петр")));
         let conn = base();
         let arch = list_case(&conn, Some(1917));
         columns_set(&conn, arch, &[col("f", "fio", "ФИО"), col("s", "sex", "Пол")]).unwrap();
@@ -498,6 +498,27 @@ mod tests {
         assert_eq!(found, vec![("Иван Лапин".to_string(), Some("Горелое".to_string()), Some("М".to_string()), 2, true)]);
         assert!(list_people(&conn, "иван").unwrap().is_empty(), "имя первым словом — не фамилия");
         assert_eq!(list_people(&conn, "лап").unwrap().len(), 2, "и строка из одной фамилии");
+
+        // Блок person_suggest_fio (ревьюер 16.12.2026): частые Иваны и
+        // Ивановичи не вытесняют Иванова — фамилия отбирается до LIMIT.
+        for (i, iof) in ["Иван Петров Сидоров", "Петр Иванов Сидоров", "Иван Иванов", "Иван"].iter().enumerate() {
+            conn.execute("INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses) VALUES (?1, ?2, 'Горелое', '', 'М', ?3)",
+                         rusqlite::params![iof, crate::text::normalize(iof), 100 + i as i64]).unwrap();
+        }
+        for (iof, ns) in [("Петр Сергеев Иванов", 0), ("Ивана Иванов", 1), ("Петр Сергеевич Иванова", 0)] {
+            conn.execute("INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses, name_surname) VALUES (?1, ?2, 'Горелое', '', NULL, 1, ?3)",
+                         rusqlite::params![iof, crate::text::normalize(iof), ns]).unwrap();
+        }
+        let fio = |sur: &str, name: Option<&str>| -> Vec<String> {
+            let sql = crate::statement("person_suggest_fio").unwrap();
+            let mut st = conn.prepare(&sql).unwrap();
+            st.query_map(rusqlite::named_params! { ":sur": sur, ":name": name, ":limit": 10, ":gender": Option::<String>::None, ":place": Option::<String>::None },
+                         |r| r.get::<_, String>(0)).unwrap().map(|r| r.unwrap()).collect()
+        };
+        let mut got = fio("иван%", None);
+        got.sort();
+        assert_eq!(got, vec!["Ивана Иванов", "Петр Сергеев Иванов", "Петр Сергеевич Иванова"], "по фамилии, «ИФ» — с отметкой, без шума из имён и отчеств");
+        assert_eq!(fio("иванов", Some("пе%")), vec!["Петр Сергеев Иванов"], "фамилия целиком и начало имени");
     }
 
     #[test]

@@ -88,8 +88,10 @@ pub fn fio_order(iof: &str) -> String {
 
 /// Набранное в поле ФИО списка — начало ФИО этого человека? Сравнение — по
 /// нормализованному тексту, как у подсказки персон (`like_prefix`).
-pub fn fio_prefix_matches(iof: &str, prefix: &str) -> bool {
-    normalize(&fio_order(iof)).starts_with(&normalize(prefix))
+/// `prefix_norm` — уже `normalize(набранное)`: его считают один раз на
+/// запрос, а не на строку (грабли «normalize дорогой», ревьюер 16.12.2026).
+pub fn fio_prefix_matches(iof: &str, prefix_norm: &str) -> bool {
+    normalize(&fio_order(iof)).starts_with(prefix_norm)
 }
 
 /// Люди из строк списков для подсказки поля ФИО (Роман 16.12.2026: «Всех
@@ -101,13 +103,22 @@ pub fn list_people(conn: &Connection, prefix: &str) -> Result<Vec<(String, Optio
         r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?,
         r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)?,
     ))).map_err(|e| e.to_string())?;
+    let prefix = normalize(prefix);
+    // Фамилия — первое слово набранного: сначала сверяется она одна, полное
+    // ФИО собирается только у подходящих.
+    let sur = prefix.split(' ').next().unwrap_or("").to_string();
+    let typed_more = prefix.contains(' ');
     let mut out = Vec::new();
     for row in rows {
         let (surname, first, patr, place, gender, uses) = row.map_err(|e| e.to_string())?;
+        let sn = normalize(&surname);
+        if !(if typed_more { sn == sur } else { sn.starts_with(&sur) }) {
+            continue;
+        }
         let first = first.unwrap_or_default();
         let patr = patr.unwrap_or_default();
         let iof = [first.trim(), patr.trim(), surname.trim()].iter().filter(|w| !w.is_empty()).copied().collect::<Vec<_>>().join(" ");
-        if !fio_prefix_matches(&iof, prefix) {
+        if !fio_prefix_matches(&iof, &prefix) {
             continue;
         }
         let name_surname = patr.trim().is_empty() && !first.trim().is_empty();

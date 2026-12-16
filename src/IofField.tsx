@@ -791,11 +791,13 @@ export default function IofField({
   // поломкой). Строка под полем у разобранного имени есть и так — с полом.
   const shown = !!parsed && parsed.known_name && value.trim() !== "";
   // У «***» (имени в книге нет) звёздочки в современное написание не идут.
-  const modern = modernOverride && value.trim() ? modernOverride : shown
+  const modernIof = modernOverride && value.trim() ? modernOverride : shown
     ? [parsed.name_missing ? null : parsed.first_name_modern ?? parsed.first_name,
        parsed.patronymic_modern ?? parsed.patronymic,
        parsed.surname].filter(Boolean).join(" ")
     : "";
+  // Поле ФИО — и строка под ним фамилией вперёд (проверяющий 16.12.2026).
+  const modern = surnameFirst && modernIof ? iofToFio(modernIof) : modernIof;
 
   // Флажок «ИФ» (Роман 14.10.2026, вместе со вторым тестировщиком): «если мы
   // ставим в него галочку, программа жестко фиксирует, что введенные данные —
@@ -860,7 +862,7 @@ export default function IofField({
                 }}
               >
                 <span className="val">{w.value}</span>
-                {wordIndex < 2 && book.has(bookKey(wordIndex === 0 ? "name" : "patr", w.value))
+                {(wordIndex === NAME_AT || wordIndex === PATR_AT) && book.has(bookKey(wordIndex === NAME_AT ? "name" : "patr", w.value))
                   ? <span className="tier t4" data-book-word>как в книге</span>
                   : <span className={`tier t${w.tier}`}>{KIND_TITLE}</span>}
               </li>
@@ -877,8 +879,8 @@ export default function IofField({
           }}
           data-field
           value={value}
-          placeholder={placeholder ?? "имя, отчество, фамилия"}
-          title="Имени в книге нет — поставьте *** вместо него"
+          placeholder={placeholder ?? (surnameFirst ? "фамилия, имя, отчество" : "имя, отчество, фамилия")}
+          title={surnameFirst ? undefined : "Имени в книге нет — поставьте *** вместо него"}
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => {
@@ -905,11 +907,13 @@ export default function IofField({
             // форму и потом возвращает курсор в это же поле — без пробела
             // следующее слово слиплось бы с набранным (ревьюер 10.10.2026).
             const moved = e.relatedTarget !== null && e.currentTarget.offsetParent !== null;
-            const cased = showNoName(titleCase(e.currentTarget.value));
+            // Поле ФИО: первое слово — фамилия, правила «имени нет» и обрывка
+            // с «*» считают слова по порядку ИОФ — здесь их нет (проверяющий 16.12.2026).
+            const cased = surnameFirst ? titleCase(e.currentTarget.value) : showNoName(titleCase(e.currentTarget.value));
             const proper = moved ? cased.replace(/\s+$/, "") : cased;
             // Обрывок имени со звёздочками — «***», обрывок в примечание (Роман
             // 16.10.2026). Только при настоящем уходе: недописанное не трогаем.
-            const masked = moved && onResolved ? maskFragment(proper) : null;
+            const masked = moved && onResolved && !surnameFirst ? maskFragment(proper) : null;
             if (masked) {
               valueRef.current = masked.text;
               onResolved!(masked.text, masked.note);

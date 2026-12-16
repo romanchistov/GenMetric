@@ -1171,15 +1171,19 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
     // параметров в test_incidents.py.
     // Маска «*** Иванов Кулаев» — свой запрос (Роман 15.10.2026).
     let mask = if surname_first { None } else { genmetric_core::records::person_mask(&prefix) };
-    let sql = if mask.is_some() { statement("person_suggest_mask")? }
+    let sql = if surname_first { statement("person_suggest_fio")? }
+              else if mask.is_some() { statement("person_suggest_mask")? }
               else if prefer_infant.unwrap_or(false) { statement("person_suggest_infant")? }
               else { statement("person_suggest")? };
-    // Фамилия первой: память персон хранит «имя отчество фамилия» — по
-    // вхождению первого слова, начало ФИО сверяется ниже (`fio_prefix_matches`).
-    let pattern = if surname_first {
-        let first = normalize(&prefix).split(' ').next().unwrap_or("").replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-        format!("%{first}%")
-    } else { like_prefix(&prefix) };
+    // Фамилия первой: фамилия (последнее слово памяти) и имя отбираются в
+    // запросе, отчество и точное начало ФИО — ниже (`fio_prefix_matches`).
+    // Набранное нормализуется один раз.
+    let typed = normalize(&prefix);
+    let esc = |w: &str| w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    let words: Vec<&str> = typed.split(' ').filter(|w| !w.is_empty()).collect();
+    let sur = match words.len() { 0 => "%".to_string(), 1 => format!("{}%", esc(words[0])), _ => esc(words[0]) };
+    let name_pat = words.get(1).map(|w| format!("{}%", esc(w)));
+    let pattern = like_prefix(&prefix);
     let limit = limit.unwrap_or(8).clamp(1, 50);
     // НП, уже стоящий в поле, — его люди первыми (п. 60).
     let place = place.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
@@ -1197,6 +1201,9 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
             Some((name, rest)) => stmt.query_map(rusqlite::named_params! {
                 ":name": name, ":rest": rest, ":limit": fetch, ":gender": gender, ":place": place,
             }, hint),
+            None if surname_first => stmt.query_map(rusqlite::named_params! {
+                ":sur": sur, ":name": name_pat, ":limit": fetch, ":gender": gender, ":place": place,
+            }, hint),
             None => stmt.query_map(rusqlite::named_params! {
                 ":prefix": pattern, ":limit": fetch, ":gender": gender, ":place": place,
             }, hint),
@@ -1210,7 +1217,7 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
         if surname_first {
             // Два слова без «ИФ» — имя и отчество, фамилии нет: первым словом
             // ФИО не станут.
-            out.retain(|h| genmetric_core::records::fio_prefix_matches(&h.iof, &prefix)
+            out.retain(|h| genmetric_core::records::fio_prefix_matches(&h.iof, &typed)
                 && (h.iof.split_whitespace().count() > 2 || h.name_surname));
             for (iof, place, sex, uses, name_surname) in genmetric_core::records::list_people(conn, &prefix)? {
                 if gender.is_some() && sex.is_some() && sex != gender {

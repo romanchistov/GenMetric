@@ -1614,6 +1614,46 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, 
  ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, iof
  LIMIT :limit;
 
+-- @person_suggest_fio
+-- Подсказка поля ФИО списка — фамилией вперёд (Роман 16.12.2026: «Всех людей
+-- прихода», спека 2026-12-16-fio-v-spiske). Память хранит «имя отчество
+-- фамилия»: фамилия — последнее слово iof_norm (rtrim по всем буквам строки
+-- оставляет её начало до последнего пробела). Отбор по фамилии и имени — здесь,
+-- до LIMIT: отбор по вхождению первого слова терял людей с частой фамилией за
+-- сотнями Иванов и Ивановичей (ревьюер 16.12.2026, копии баз). Одно слово —
+-- имя, не фамилия; два слова — только с отметкой «ИФ». Отчество и точное
+-- начало сверяет Rust (`records::fio_prefix_matches`). Свёртка — как в
+-- person_suggest.
+SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender, uses, coalesce(name_surname, 0) AS name_surname, confession
+  FROM (SELECT p.iof, p.place, p.rank,
+               max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
+               -- «ИФ» — как сохранили последний раз, при любом звании; строка
+               -- из архива Excel (отметки нет, NULL) — после известных (e2e 15.10.2026).
+               first_value(p.name_surname) OVER (PARTITION BY p.iof, p.place
+                                                 ORDER BY (p.name_surname IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS name_surname,
+               -- Вероисповедание — последнее набранное непустое (Олег, Роман
+               -- 02.12.2026, Бэклог р. 3 п. 69: католичка снова становилась «православного»).
+               first_value(nullif(p.confession, '')) OVER (PARTITION BY p.iof, p.place
+                                                 ORDER BY (nullif(p.confession, '') IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS confession,
+               sum(p.uses) OVER (PARTITION BY p.iof, p.place)
+                 + CASE WHEN p.place <> ''
+                        THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
+                        ELSE 0 END AS uses,
+               max(p.place <> '') OVER (PARTITION BY p.iof) AS has_place,
+               row_number() OVER (PARTITION BY p.iof, p.place
+                                  ORDER BY (p.rank = ''), coalesce(p.last_used_at, '') DESC, p.id DESC) AS rn
+          FROM person_index p
+         WHERE substr(p.iof_norm, length(rtrim(p.iof_norm, replace(p.iof_norm, ' ', ''))) + 1) LIKE :sur ESCAPE '\'
+           AND (:name IS NULL OR p.iof_norm LIKE :name ESCAPE '\')
+           AND (length(p.iof_norm) - length(replace(p.iof_norm, ' ', '')) >= 2
+                OR (instr(p.iof_norm, ' ') > 0 AND p.name_surname = 1))
+           AND (:gender IS NULL OR p.gender IS NULL OR p.gender = :gender))
+ WHERE rn = 1 AND (place <> '' OR has_place = 0)
+ -- Пункт, уже стоящий в поле НП, — первым (Роман 30.11.2026, Бэклог р. 3
+ -- п. 60: человек из того же пункта не попадал в шестёрку самых частых).
+ ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, iof
+ LIMIT :limit;
+
 -- @person_suggest_mask
 -- Подсказка по маске (Роман 15.10.2026): «*** Иванов Кулаев» — все Ивановичи
 -- Кулаевы прихода; «Ф*** Иванов Кулаев» — только имена на «Ф». Образцы

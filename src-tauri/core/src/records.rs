@@ -76,6 +76,46 @@ pub const NO_NAME_WORDS: &[&str] = &["имя", "нрзб", "н/д", "неизв�
 /// Отдаёт образцы LIKE для имени и для остального (оба с экраном `\`), или
 /// `None` — не маска, или после маски меньше двух букв: «***» одна вывела бы
 /// всю память прихода.
+/// ФИО «фамилия первой» из ИОФ: последнее слово — вперёд (поле ФИО списка,
+/// спека 2026-12-16-fio-v-spiske). Одно слово — как есть.
+pub fn fio_order(iof: &str) -> String {
+    let words: Vec<&str> = iof.split_whitespace().collect();
+    match words.split_last() {
+        Some((last, rest)) if !rest.is_empty() => std::iter::once(*last).chain(rest.iter().copied()).collect::<Vec<_>>().join(" "),
+        _ => words.join(" "),
+    }
+}
+
+/// Набранное в поле ФИО списка — начало ФИО этого человека? Сравнение — по
+/// нормализованному тексту, как у подсказки персон (`like_prefix`).
+pub fn fio_prefix_matches(iof: &str, prefix: &str) -> bool {
+    normalize(&fio_order(iof)).starts_with(&normalize(prefix))
+}
+
+/// Люди из строк списков для подсказки поля ФИО (Роман 16.12.2026: «Всех
+/// людей прихода»): ИОФ (книжные написания), НП, пол, сколько строк, «ИФ».
+/// Только те, чьё ФИО начинается с набранного.
+pub fn list_people(conn: &Connection, prefix: &str) -> Result<Vec<(String, Option<String>, Option<String>, i64, bool)>, String> {
+    let mut stmt = conn.prepare(&statement("list_people_suggest")?).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok((
+        r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?,
+        r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)?,
+    ))).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (surname, first, patr, place, gender, uses) = row.map_err(|e| e.to_string())?;
+        let first = first.unwrap_or_default();
+        let patr = patr.unwrap_or_default();
+        let iof = [first.trim(), patr.trim(), surname.trim()].iter().filter(|w| !w.is_empty()).copied().collect::<Vec<_>>().join(" ");
+        if !fio_prefix_matches(&iof, prefix) {
+            continue;
+        }
+        let name_surname = patr.trim().is_empty() && !first.trim().is_empty();
+        out.push((iof, place.filter(|p| !p.trim().is_empty()), gender, uses, name_surname));
+    }
+    Ok(out)
+}
+
 pub fn person_mask(prefix: &str) -> Option<(String, String)> {
     let text = prefix.trim();
     let (first, rest) = text.split_once(char::is_whitespace)?;

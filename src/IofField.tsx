@@ -143,7 +143,23 @@ type Props = {
    *  показывается, когда в поле два слова; без обработчика — не показывается. */
   nameSurname?: boolean;
   onNameSurname?: (on: boolean) => void;
+  /** Поле ФИО списка (спека 2026-12-16-fio-v-spiske): фамилия первым словом.
+   *  Пословная подсказка — фамилия, имя, отчество; люди — «фамилия первой»,
+   *  и из строк списков; разбор и сверка — по ИОФ, собранному из ФИО (два
+   *  слова — фамилия и имя, одно — только фамилия, без сверки). */
+  surnameFirst?: boolean;
 };
+
+/** ФИО «фамилия первой» → ИОФ: первое слово — в конец (как `fio_to_iof`). */
+export function fioToIof(text: string): string {
+  const w = text.trim().split(/\s+/).filter(Boolean);
+  return w.length < 2 ? w.join(" ") : [...w.slice(1), w[0]].join(" ");
+}
+/** ИОФ → ФИО «фамилия первой» (как `records::fio_order`). */
+export function iofToFio(text: string): string {
+  const w = text.trim().split(/\s+/).filter(Boolean);
+  return w.length < 2 ? w.join(" ") : [w[w.length - 1], ...w.slice(0, -1)].join(" ");
+}
 
 /** п. 134: имена и отчества, которые на «Ал»…«Алекс» показываются вместе. */
 const ALEX: Record<string, string[]> = {
@@ -158,9 +174,18 @@ export default function IofField({
   infantYear,
   infantPlace,
   singleWord, enterToEmpty, onLeave, noSurnameMark, keepWifeRank, withWives, nameSurname, onNameSurname,
+  surnameFirst,
 }: Props) {
   const nameSurnameRef = useRef(!!nameSurname);
   nameSurnameRef.current = !!nameSurname;
+  // ФИО списка: разбор — по ИОФ из ФИО; два слова — фамилия и имя («ИФ»).
+  // Одно слово — фамилия: разбирать и сверять нечего.
+  const fioWords = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
+  const parseArgs = (t: string) => surnameFirst
+    ? { text: fioToIof(t), nameSurname: fioWords(t) === 2 }
+    : { text: t, nameSurname: nameSurnameRef.current };
+  const NAME_AT = surnameFirst ? 1 : 0;
+  const PATR_AT = surnameFirst ? 2 : 1;
   const onLeaveRef = useRef(onLeave);
   onLeaveRef.current = onLeave;
   // Ушли из поля — можно показать отметку о новой фамилии; пока набирают,
@@ -197,8 +222,9 @@ export default function IofField({
   const tokens = value.split(/\s+/);
   const wordIndex = tokens.length - 1;
   const currentWord = tokens[wordIndex] ?? "";
-  const kind = wordIndex === 0 ? "first_name" : wordIndex === 1 ? "patronymic" : "surname";
-  const KIND_TITLE = ["имя", "отчество", "фамилия"][Math.min(wordIndex, 2)];
+  const KINDS = surnameFirst ? ["surname", "first_name", "patronymic"] as const : ["first_name", "patronymic", "surname"] as const;
+  const kind = KINDS[Math.min(wordIndex, 2)];
+  const KIND_TITLE = (surnameFirst ? ["фамилия", "имя", "отчество"] : ["имя", "отчество", "фамилия"])[Math.min(wordIndex, 2)];
 
   // Разбор на имя, отчество и фамилию — на каждое изменение.
   //
@@ -212,7 +238,13 @@ export default function IofField({
     const mine = ++parseSeq.current;
     // Флаг набора читается здесь, до эффекта подсказок, который его снимает.
     const byKeyboard = typed.current;
-    invoke<Parsed>("parse_iof", { text: value, nameSurname: !!nameSurname })
+    if (surnameFirst && fioWords(value) < 2) {
+      parsedRef.current = null;
+      setParsed(null);
+      onChangeRef.current?.(value, null);
+      return;
+    }
+    invoke<Parsed>("parse_iof", parseArgs(value))
       .then((result) => {
         if (mine !== parseSeq.current) return; // поле уже изменилось
         parsedRef.current = result;
@@ -293,7 +325,7 @@ export default function IofField({
     // счёт: «Мари» разобралось мужским, и в подсказке остались Мариав,
     // Мариан, Марий, Марин без «Марии» (Роман 20.10.2026). Пол роли (мать,
     // отец) — в счёт всегда.
-    const typingFirst = value.trimStart().split(/\s+/).length <= 1;
+    const typingFirst = value.trimStart().split(/\s+/).length <= (surnameFirst ? 2 : 1);
     const askedGender = typingFirst
       ? (genderGuessed ? null : gender ?? null)
       : gender ?? parsedRef.current?.gender ?? null;
@@ -312,6 +344,7 @@ export default function IofField({
             wives: withWives ?? false,
             // Умерших — в конец списка, кроме поля «Умерший».
             living: !(preferInfant ?? false),
+            surnameFirst: surnameFirst ?? false,
           })
         : Promise.resolve([] as PersonHint[]),
       wantPersons && infantRows
@@ -343,7 +376,9 @@ export default function IofField({
         // «Персона» из одного имени без места и звания — ребёнок из записей о
         // рождении в памяти персон: рядом со словарным «Николай» это лишняя
         // строка-двойник (после импорта их тысячи). Не показываем.
-        const whole = knownPersons.filter((p) => /\s/.test(p.iof.trim()) || p.place || p.rank);
+        // ФИО списка: строки — «фамилия первой», так и ставятся в поле.
+        const whole = knownPersons.filter((p) => /\s/.test(p.iof.trim()) || p.place || p.rank)
+          .map((p) => surnameFirst ? { ...p, iof: iofToFio(p.iof) } : p);
         const foundPersons = [...kids, ...whole.filter((p) => !kids.some((k) => k.iof === p.iof))];
         setPersons(foundPersons);
         // Тёзки: первая строка — ребёнок, у которого в деле есть полный тёзка.
@@ -429,7 +464,7 @@ export default function IofField({
         // выбрана ни одна строка: привычный Enter иначе подставил бы самого
         // частого из них (ревьюер 15.10.2026). Выбор — стрелкой или мышью.
         const first = value.trim().split(/\s+/)[0] ?? "";
-        const masked = /\s/.test(value.trim()) && (first.includes("*") || noNameWord(first));
+        const masked = !surnameFirst && /\s/.test(value.trim()) && (first.includes("*") || noNameWord(first));
         // Умерший первой строкой (живых с таким ИОФ нет) — тоже не выбран
         // заранее: Enter не подставит его молча (спека 2026-10-15-semya-celikom).
         const deadFirst = !preferInfant && !!foundPersons[0] && !foundPersons[0].infant && !!foundPersons[0].died;
@@ -531,10 +566,10 @@ export default function IofField({
     if (related === null && !document.hasFocus()) return;
     if (skipCheck.current || modalOpen()) return;
     const text = valueRef.current.trim();
-    if (!text) return;
+    if (!text || (surnameFirst && fioWords(text) < 2)) return;
     let p: Parsed;
     try {
-      p = await invoke<Parsed>("parse_iof", { text, nameSurname: nameSurnameRef.current });
+      p = await invoke<Parsed>("parse_iof", parseArgs(text));
     } catch {
       return; // ошибка разбора уже показана эффектом выше
     }
@@ -553,13 +588,14 @@ export default function IofField({
     // приходил сюда с прежним текстом и открывал окно (проверяющий 16.10.2026).
     if (maskFragment(text)) return;
     const toks = text.split(/\s+/);
+    if (surnameFirst && toks.length < 2) return;
     if (!p.known_name) {
-      setResolve({ word: toks[0], kind: "name" });
+      setResolve({ word: toks[NAME_AT], kind: "name" });
       return;
     }
     const changes: { index: number; word: string; kind: "name" | "patr" }[] = [];
-    if (p.name_alias) changes.push({ index: 0, word: p.name_alias, kind: "name" });
-    if (p.patr_alias) changes.push({ index: 1, word: p.patr_alias, kind: "patr" });
+    if (p.name_alias) changes.push({ index: NAME_AT, word: p.name_alias, kind: "name" });
+    if (p.patr_alias) changes.push({ index: PATR_AT, word: p.patr_alias, kind: "patr" });
     if (changes.length) applyWords(changes);
     // У причта — та же сверка, что у всех (Роман 27.09.2026: «у
     // церковнослужителей надо сделать такую же проверку ИОФ»); исключение
@@ -570,7 +606,7 @@ export default function IofField({
       // «Такой же принцип и с отчеством» (Роман 23.09.2026).
       // Имя пола не дало («***», имя «как в книге» без пола) — пол
       // спрашивает окно отчества (ревьюер 14.12.2026, п. 120).
-      setResolve({ word: toks[1], kind: "patr", sexless: !p.gender });
+      setResolve({ word: toks[PATR_AT], kind: "patr", sexless: !p.gender });
     }
   }
 
@@ -599,7 +635,7 @@ export default function IofField({
       report(`Не удалось запомнить соответствие «${resolve.word}» → «${target}»`, e);
       return;
     }
-    applyWords([{ index: resolve.kind === "patr" ? 1 : 0, word: target, kind: resolve.kind }]);
+    applyWords([{ index: resolve.kind === "patr" ? PATR_AT : NAME_AT, word: target, kind: resolve.kind }]);
     afterResolve();
   }
 
@@ -607,7 +643,8 @@ export default function IofField({
    *  менялся, и эффект разбора сам не сработает. */
   function reparseAfterAlias() {
     const mine = ++parseSeq.current;
-    invoke<Parsed>("parse_iof", { text: valueRef.current, nameSurname: nameSurnameRef.current })
+    if (surnameFirst && fioWords(valueRef.current) < 2) return;
+    invoke<Parsed>("parse_iof", parseArgs(valueRef.current))
       .then((result) => {
         if (mine !== parseSeq.current) return;
         parsedRef.current = result;

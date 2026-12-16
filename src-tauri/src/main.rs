@@ -1160,23 +1160,31 @@ fn case_reqs_save(app: State<App>, reqs: Case) -> Result<(), String> {
 #[tauri::command]
 fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, limit: Option<i64>, gender: Option<String>,
                   prefer_infant: Option<bool>, keep_wife_rank: Option<bool>, living: Option<bool>,
-                  wives: Option<bool>, place: Option<String>)
+                  wives: Option<bool>, place: Option<String>, surname_first: Option<bool>)
     -> Result<Vec<PersonHint>, String>
 {
+    // Поле ФИО списка (спека 2026-12-16-fio-v-spiske): фамилия первой, люди
+    // — и из строк списков. Маски там нет.
+    let surname_first = surname_first.unwrap_or(false);
     // Умерший: младенцы из записей о рождении — первыми (Роман 28.09.2026).
     // Имя блока — литералом в каждой ветке: так его видит проверка
     // параметров в test_incidents.py.
     // Маска «*** Иванов Кулаев» — свой запрос (Роман 15.10.2026).
-    let mask = genmetric_core::records::person_mask(&prefix);
+    let mask = if surname_first { None } else { genmetric_core::records::person_mask(&prefix) };
     let sql = if mask.is_some() { statement("person_suggest_mask")? }
               else if prefer_infant.unwrap_or(false) { statement("person_suggest_infant")? }
               else { statement("person_suggest")? };
-    let pattern = like_prefix(&prefix);
+    // Фамилия первой: память персон хранит «имя отчество фамилия» — по
+    // вхождению первого слова, начало ФИО сверяется ниже (`fio_prefix_matches`).
+    let pattern = if surname_first {
+        let first = normalize(&prefix).split(' ').next().unwrap_or("").replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        format!("%{first}%")
+    } else { like_prefix(&prefix) };
     let limit = limit.unwrap_or(8).clamp(1, 50);
     // НП, уже стоящий в поле, — его люди первыми (п. 60).
     let place = place.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
     // С запасом: одинаковые на вид строки ниже сворачиваются.
-    let fetch = (limit * 2).min(100);
+    let fetch = if surname_first { 400 } else { (limit * 2).min(100) };
     let found = with_conn(&app, &format!("Поиск персоны «{prefix}»"), |conn| {
         let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
         let hint = |r: &rusqlite::Row| -> rusqlite::Result<PersonHint> {
@@ -1199,6 +1207,21 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
             out.push(row.map_err(|e| e.to_string())?);
         }
         drop(stmt);
+        if surname_first {
+            // Два слова без «ИФ» — имя и отчество, фамилии нет: первым словом
+            // ФИО не станут.
+            out.retain(|h| genmetric_core::records::fio_prefix_matches(&h.iof, &prefix)
+                && (h.iof.split_whitespace().count() > 2 || h.name_surname));
+            for (iof, place, sex, uses, name_surname) in genmetric_core::records::list_people(conn, &prefix)? {
+                if gender.is_some() && sex.is_some() && sex != gender {
+                    continue;
+                }
+                out.push(PersonHint { iof, place, rank: None, gender: sex, uses, name_surname, confession: None,
+                                      died: None, wife: None, lone_wife: false });
+            }
+            // НП из поля — первым, потом частые (как `person_suggest`).
+            out.sort_by_key(|h| (!(place.is_some() && h.place == place), -h.uses));
+        }
         // «Законная жена его» — звание матери в записи о рождении; в других
         // ролях та же женщина — «крестьянская жена»: по званию мужа (Роман
         // 06.10.2026). В поле матери звание остаётся как есть.

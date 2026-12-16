@@ -3199,3 +3199,13 @@ SELECT coalesce((SELECT no FROM list_row WHERE arch_id = :arch AND no IS NOT NUL
 -- Год списка сменили — расчётный год рождения строк пересчитывается.
 UPDATE list_row SET birth_year = CASE WHEN :year IS NULL OR age_years IS NULL THEN NULL ELSE :year - age_years END
  WHERE arch_id = :arch;
+
+-- @list_people_suggest
+-- Люди из строк списков — для подсказки поля ФИО списка (спека
+-- 2026-12-16-fio-v-spiske, Роман: «Всех людей прихода»). Написания — как в
+-- строке; отбор по началу ФИО — в Rust (`records::list_people`): кириллицу
+-- SQL не сравнивает.
+SELECT surname, first_name, patronymic, nullif(trim(coalesce(place, '')), '') AS place, max(gender) AS gender, count(*) AS uses
+  FROM list_row
+ WHERE trim(coalesce(surname, '')) <> ''
+ GROUP BY surname, first_name, patronymic, place;

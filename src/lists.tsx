@@ -7,7 +7,7 @@ import { focusNextField } from "./focus";
 import { report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { SAVE_KEY } from "./keys";
-import { capFirst, placeCase, titleCase } from "./names";
+import { capFirst, placeCase } from "./names";
 import { placeTypes } from "./placetypes";
 import { useScan } from "./scan";
 import { ask } from "./ask";
@@ -15,6 +15,8 @@ import NumberField from "./NumberField";
 import PageField from "./PageField";
 import { comparePages } from "./page";
 import { useEscCancel } from "./editesc";
+import IofField from "./IofField";
+import { appendNote } from "./PersonBlock";
 
 /**
  * Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski; Роман
@@ -409,6 +411,26 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     if (PLACE_KINDS.includes(c.kind)) {
       return <Suggest label={c.title} kind="place" value={v} onChange={set} fix={(t, final) => placeCase(t, placeTypes(), final)} />;
     }
+    // ФИО — поле ИОФ «фамилия первой»: подсказка людей прихода (и из
+    // списков) и сверка имени и отчества (этап 2б, Роман 16.12.2026: «Всех
+    // людей прихода»). Выбор человека дописывает пустые НП и пол.
+    if (c.kind === "fio") {
+      const sexCol = cols.find((x) => x.kind === "sex");
+      return (
+        <IofField surnameFirst label={c.title} value={v} onChange={(text) => set(text)}
+                  onResolved={(text, docNote) => {
+                    set(text);
+                    if (docNote) { setNote((n) => appendNote(n, docNote)); setNoteOpen(true); }
+                  }}
+                  onPickPerson={(hint) => {
+                    if (hint.place) setPlace((p) => (p.trim() ? p : hint.place ?? ""));
+                    if (sexCol && hint.gender) {
+                      const sex = hint.gender === "Ж" ? "ж" : "м";
+                      setVals((p) => ((p[sexCol.id] ?? "").trim() ? p : { ...p, [sexCol.id]: sex }));
+                    }
+                  }} />
+      );
+    }
     if (c.kind === "estate") return <Suggest label={c.title} kind="rank_m" value={v} onChange={set} />;
     if (c.kind === "kinship") return <Suggest label={c.title} kind="kinship" browse value={v} onChange={set} />;
     if (CHECK_KINDS.includes(c.kind)) {
@@ -423,7 +445,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     return (
       <div className="field">
         <label>{c.title}</label>
-        {plain(v, c.kind === "fio" ? (x) => set(titleCase(x)) : c.kind === "occupation" ? (x) => set(capFirst(x)) : set,
+        {plain(v, c.kind === "occupation" ? (x) => set(capFirst(x)) : set,
                c.kind === "sex" ? { placeholder: "м/ж" } : {})}
       </div>
     );

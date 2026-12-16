@@ -475,6 +475,31 @@ mod tests {
         assert_eq!(fio_to_iof("  "), None);
     }
 
+    /// Поле ФИО списка (этап 2б): подсказка — «фамилия первой», люди списков
+    /// тоже; по имени первым словом не находится.
+    #[test]
+    fn people_for_fio_field() {
+        use crate::records::{fio_order, fio_prefix_matches, list_people};
+        assert_eq!(fio_order("Петр Сергеевич Губарев"), "Губарев Петр Сергеевич");
+        assert_eq!(fio_order("Петр Губарев"), "Губарев Петр");
+        assert_eq!(fio_order("Губарев"), "Губарев");
+        assert!(fio_prefix_matches("Петр Сергеевич Губарев", "губарев пе"));
+        assert!(fio_prefix_matches("Петр Сергеевич Губарёв", "Губарев  Петр"));
+        assert!(!fio_prefix_matches("Петр Сергеевич Губарев", "петр"));
+        let conn = base();
+        let arch = list_case(&conn, Some(1917));
+        columns_set(&conn, arch, &[col("f", "fio", "ФИО"), col("s", "sex", "Пол")]).unwrap();
+        for _ in 0..2 {
+            row_save(&conn, &RowInput { arch, place: Some("Горелое".into()),
+                                        vals: vals(&[("f", "Лапин Иван"), ("s", "м")]), ..Default::default() }).unwrap();
+        }
+        row_save(&conn, &RowInput { arch, place: Some("Горелое".into()), vals: vals(&[("f", "Лапина")]), ..Default::default() }).unwrap();
+        let found = list_people(&conn, "лапин ив").unwrap();
+        assert_eq!(found, vec![("Иван Лапин".to_string(), Some("Горелое".to_string()), Some("М".to_string()), 2, true)]);
+        assert!(list_people(&conn, "иван").unwrap().is_empty(), "имя первым словом — не фамилия");
+        assert_eq!(list_people(&conn, "лап").unwrap().len(), 2, "и строка из одной фамилии");
+    }
+
     #[test]
     fn sex_words() {
         assert_eq!(sex_of("м."), Some("М"));

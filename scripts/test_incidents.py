@@ -3765,6 +3765,21 @@ def incident_20261216_zvezdochki_v_spiske():
           and "if mask.is_some() { statement(\"person_suggest_mask\")? }" in main)
 
 
+def incident_20261216_muzhskie_imena_materi():
+    """Олег 16.12.2026 (Бэклог р. 3 п. 141): матери на «К» подсказывались
+    «Кирей», «Калинник» — имена без словаря и без пола в соответствии шли
+    обоим полам. Теперь пол таких имён — по памяти персон: имя, которое
+    носили только люди другого пола, не показывается (частоты и «новые
+    имена» окна сверки)."""
+    sql = read("db/statements.sql")
+    usage = sql.split("-- @usage_gender_filter\n", 1)[1].split("\n-- @", 1)[0]
+    names = sql.split("-- @suggest_first_name\n", 1)[1].split("\n-- @", 1)[0]
+    rule = "HAVING sum(p.gender = :gender) = 0 AND sum(p.gender IS NOT NULL) > 0"
+    check("частоты имён: пол по памяти персон", "FROM person_index p" in usage and rule in usage)
+    check("«новые имена» окна сверки: пол по памяти персон", "FROM person_index p" in names and rule in names)
+    check("проверено исполнением в Rust", "assert!(!run(\"first_name\", Some(\"Ж\")).contains(&\"Томик\".to_string())" in read("src-tauri/core/src/lib.rs"))
+
+
 def incident_20261216_knopki_prihodov_plyashut():
     """Нинель, ответы 16.12.2026 (Бэклог р. 3 п. 160): в окне «Приходы» у
     открытого прихода кнопки стояли иначе, чем у остальных («Открыть» нет —
@@ -3871,6 +3886,7 @@ def incident_20261215_otcu_zhenskoe_imya():
         CREATE TABLE name_form (name_id, form, form_norm, kind, gender);
         CREATE TABLE name_alias (kind, form, form_norm, target, gender);
         CREATE TABLE usage_stat (kind, scope, value, value_norm, count);
+        CREATE TABLE person_index (iof, iof_norm, gender);
         INSERT INTO name_form VALUES (1, 'Юлиания', 'юлиания', 'name', 'Ж'), (2, 'Иулий', 'иулий', 'name', 'М');
         INSERT INTO name_alias VALUES ('name', 'Иульяния', 'иульяния', 'Юлиания', NULL);
         INSERT INTO usage_stat VALUES ('first_name', 'global', 'Иульяния', 'иульяния', 9);
@@ -4062,6 +4078,7 @@ def incident_20261211_arhiv_i_familiya_materi():
     incident_20261216_razvernut_za_kraem,
     incident_20261216_net_v_voprose_papki,
     incident_20261216_zvezdochki_v_spiske,
+    incident_20261216_muzhskie_imena_materi,
     incident_20261216_knopki_prihodov_plyashut,
     incident_20261216_okna_shire_paneli,
     incident_20261216_rodstvennik_pustogo_vospriemnika,

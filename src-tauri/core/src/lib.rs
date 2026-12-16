@@ -402,6 +402,14 @@ mod tests {
         assert_eq!(run("surname", Some("Ж")), vec!["Томилина", "Томенко", "Томская"]);
         assert_eq!(run("surname", Some("М")), vec!["Томилин", "Томенко", "Томский", "Томилинъ"]);
         assert_eq!(run("surname", None).len(), 6, "пол неизвестен — все");
+        // П. 141 (Олег 16.12.2026): имя без словаря, которое в памяти персон
+        // носили только мужчины, матери не идёт — запрос исполняется в Rust.
+        add("first_name", "Томик", 5);
+        add("first_name", "Томуша", 2);
+        conn.execute("INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses) VALUES ('Томик Петров', 'томик петров', 'Горелое', '', 'М', 1)", []).unwrap();
+        assert!(!run("first_name", Some("Ж")).contains(&"Томик".to_string()), "матери «Томик» нет");
+        assert!(run("first_name", Some("Ж")).contains(&"Томуша".to_string()), "не встречавшееся — обоим");
+        assert!(run("first_name", Some("М")).contains(&"Томик".to_string()));
         let other = |prefix: &str, gender: &str| -> Vec<String> {
             let (sql, _) = suggest_sql("surname").unwrap();
             let (kind, prefix, limit, gender) = ("surname", format!("{prefix}%"), 20i64, Some(gender));

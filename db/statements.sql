@@ -1420,7 +1420,17 @@ AND (:gender IS NULL
                  JOIN name_form h ON h.form = a.target AND (h.kind = 'name') = (a.kind = 'name')
                 WHERE a.kind = CASE :kind WHEN 'patronymic' THEN 'patr' ELSE 'name' END
                   AND a.gender IS NULL AND h.gender IS NOT NULL
-                GROUP BY a.form_norm HAVING sum(h.gender = :gender) = 0)))
+                GROUP BY a.form_norm HAVING sum(h.gender = :gender) = 0)
+         -- Пола нет ни в словаре, ни у соответствия: по памяти персон —
+         -- имя, которое носили только люди другого пола, не показывается
+         -- (Олег 16.12.2026, Бэклог р. 3 п. 141: матери «Кирей» — 6 мужчин,
+         -- ни одной женщины). Ни разу не встречалось — обоим, как раньше.
+         -- Один проход по памяти на запрос, только имена с набранного начала.
+         AND (:kind <> 'first_name' OR usage_stat.value_norm NOT IN (
+               SELECT substr(p.iof_norm, 1, instr(p.iof_norm || ' ', ' ') - 1) FROM person_index p
+                WHERE substr(p.iof_norm, 1, instr(p.iof_norm || ' ', ' ') - 1) IN (
+                        SELECT u.value_norm FROM usage_stat u WHERE u.kind = :kind AND u.value_norm LIKE :prefix ESCAPE '\')
+                GROUP BY 1 HAVING sum(p.gender = :gender) = 0 AND sum(p.gender IS NOT NULL) > 0))))
 
 -- @surname_gender_filter
 -- Фамилии по полу персоны (06.10.2026): женщине не предлагать «Томилин»,
@@ -1495,7 +1505,16 @@ SELECT a.form, 3, 0 FROM name_alias a
                -- соответствие, 40 мс), а временный индекс по написанию — 5 мс.
                JOIN name_form h ON h.form = x.target AND +h.kind = 'name'
               WHERE x.kind = 'name' AND x.gender IS NULL AND h.gender IS NOT NULL
-              GROUP BY x.form_norm HAVING sum(h.gender = :gender) = 0))
+              GROUP BY x.form_norm HAVING sum(h.gender = :gender) = 0
+             -- «Новое имя» без пола и без цели — по памяти персон, как
+             -- частоты (п. 141, `usage_gender_filter`).
+             UNION ALL
+             SELECT substr(p.iof_norm, 1, instr(p.iof_norm || ' ', ' ') - 1) FROM person_index p
+              WHERE substr(p.iof_norm, 1, instr(p.iof_norm || ' ', ' ') - 1) IN (
+                      SELECT y.form_norm FROM name_alias y
+                       WHERE y.kind = 'name' AND y.gender IS NULL AND coalesce(y.target, '') = ''
+                         AND y.form_norm LIKE :prefix ESCAPE '\')
+              GROUP BY 1 HAVING sum(p.gender = :gender) = 0 AND sum(p.gender IS NOT NULL) > 0))
 
 -- @name_known
 -- Есть ли в словаре имя (или его вариант), начинающееся с набранного:

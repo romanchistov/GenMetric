@@ -432,6 +432,23 @@ def main() -> int:
         check("«как в книге» без пола — обоим, как раньше",
               "Зюзя" in suggest(db, sql, "first_name", "зюз", gender="М")
               and "Зюзя" in suggest(db, sql, "first_name", "зюз", gender="Ж"))
+        # П. 141 (Олег 16.12.2026): «Кирей» — ни словаря, ни пола в
+        # соответствии; в памяти персон только мужчины — матери не идёт.
+        # «Кантакист» в памяти нет — обоим. Новое имя «Калинник» (соответствие
+        # без цели и пола), бывшее только у мужчин, — тоже не матери.
+        for form, cnt in (("Кирей", 7), ("Кантакист", 3), ("Калинник", 2)):
+            db.execute("INSERT INTO usage_stat (kind, scope, scope_key, value, value_norm, count, last_used_at)"
+                       " VALUES ('first_name','global','',?,?,?,datetime('now'))", (form, form.lower(), cnt))
+        db.execute(sql["alias_save"], dict(kind="name", form="Калинник", form_norm="калинник", target=None, gender=None, book=None))
+        for iof, g in (("Кирей Петров Лапин", "М"), ("Кирей Иванов", "М"), ("Калинник Сидоров", "М"), ("Анна Кирей", "Ж")):
+            db.execute("INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses) VALUES (?, ?, 'Горелое', '', ?, 1)", (iof, iof.lower(), g))
+        mother = suggest(db, sql, "first_name", "к", gender="Ж", limit=200)
+        father = suggest(db, sql, "first_name", "к", gender="М", limit=200)
+        check("имя только мужчин из памяти персон — матери не идёт (п. 141)",
+              "Кирей" not in mother and "Калинник" not in mother, str([x for x in mother if x[0] == "К"][:12]))
+        check("…отцу идёт, и не встречавшееся — обоим",
+              "Кирей" in father and "Калинник" in father and "Кантакист" in father and "Кантакист" in mother,
+              str(father[:12]))
 
         db.close()
 

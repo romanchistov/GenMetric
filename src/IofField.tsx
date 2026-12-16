@@ -466,7 +466,10 @@ export default function IofField({
         // В поле ФИО списка имя — второе слово (п. 170).
         const words = value.trim().split(/\s+/);
         const first = (surnameFirst ? words[1] : words[0]) ?? "";
-        const masked = (surnameFirst ? words.length >= 3 || (words.length === 2 && /\s$/.test(value)) : /\s/.test(value.trim()))
+        // ФИО «Кулаев ***» — уже маска (Rust строит её на двух словах):
+        // строка заранее не выбрана, Enter не подставит самого частого
+        // Кулаева (ревьюер 16.12.2026).
+        const masked = (surnameFirst ? words.length >= 2 : /\s/.test(value.trim()))
           && (first.includes("*") || noNameWord(first));
         // Умерший первой строкой (живых с таким ИОФ нет) — тоже не выбран
         // заранее: Enter не подставит его молча (спека 2026-10-15-semya-celikom).

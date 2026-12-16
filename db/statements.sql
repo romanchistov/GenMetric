@@ -2545,10 +2545,19 @@ SELECT e.id AS entry_id,
        -- примечания остаётся.
        (SELECT group_concat(lbl || ': ' || note, '; ') FROM (
             SELECT lbl, CASE WHEN confessor
-                             THEN nullif(trim(replace(replace(replace(note_clean, 'Исповедовал', ''), 'исповедовал', ''), 'исповедывал', ''), ' ;,.'), '')
+                             THEN nullif(trim(replace(replace(replace(replace(replace(replace(note_clean,
+                                      'Исповедовала', ''), 'исповедовала', ''), 'Исповедовал', ''), 'исповедовал', ''),
+                                      'Исповедывал', ''), 'исповедывал', ''), ' ;,.'), '')
                              ELSE note_clean END AS note
               FROM (SELECT coalesce(nullif(p.fio_book, ''), r.title) AS lbl, p.note_clean, p.sort_order, p.id,
-                           e.section = 3 AND p.role_code LIKE 'clergy%' AND p.note_clean LIKE '%сповед%' AS confessor
+                           -- Только тот, кто стоит в колонке «исповедовал» (x_clergy: с
+                           -- ИОФ, первый по порядку): пометка второго иначе пропала бы
+                           -- из выгрузки (ревьюер 16.12.2026).
+                           e.section = 3 AND p.role_code LIKE 'clergy%' AND p.note_clean LIKE '%сповед%' AND p.iof_b <> ''
+                           AND NOT EXISTS (SELECT 1 FROM x_person q
+                                            WHERE q.entry_id = p.entry_id AND q.role_code LIKE 'clergy%' AND q.iof_b <> ''
+                                              AND q.note_clean LIKE '%сповед%'
+                                              AND (q.sort_order < p.sort_order OR (q.sort_order = p.sort_order AND q.id < p.id))) AS confessor
                       FROM x_person p LEFT JOIN role r ON r.code = p.role_code
                      WHERE p.entry_id = e.id AND p.note_clean IS NOT NULL)
              ORDER BY sort_order, id)

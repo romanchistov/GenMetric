@@ -352,6 +352,11 @@ def main() -> int:
         db.executescript(sql["export_prepare"])
         n_deaths = len(rows(db, sql, "familio_death"))
         check("трое священников, двое исповедовали — строк смерти столько же", n_deaths == len(deaths), f"{n_deaths} ≠ {len(deaths)}")
+        # Ревьюер 16.12.2026: пометка второго исповедовавшего (в колонке
+        # «исповедовал» его нет) в «Пометке» остаётся — иначе пропала бы.
+        az = [x[col("AZ")] for x in rows(db, sql, "familio_death") if x[col("AN")] == "Александр Рождественский"]
+        check("двое исповедовали — пометка второго в «Пометке»", az and "Иоанн Смирнов: исповедовал" in (az[0] or "")
+              and "Александр Рождественский: исповедовал" not in (az[0] or ""), str(az))
         db.execute("DELETE FROM person_mention WHERE id = ?", (third,))
         db.execute("UPDATE person_mention SET note = NULL WHERE entry_id = ? AND role_code = 'clergy2'", (did,))
         db.executescript(sql["export_prepare"])

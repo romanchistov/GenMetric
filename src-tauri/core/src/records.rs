@@ -196,7 +196,11 @@ pub fn book_spellings(conn: &Connection, prefix: &str, surname_first: bool) -> R
     }
     // Не больше четырёх замен на нажатие: каждая — запрос памяти персон
     // (около 17 мс на копии базы помощника, проверяющий 16.12.2026).
-    Ok(out.into_iter().filter(|(_, notes)| !notes.is_empty()).take(4)
+    // Первыми — где заменено больше слов: память хранит человека с обоими
+    // словами в документальной форме (ревьюер 16.12.2026).
+    let mut out: Vec<_> = out.into_iter().filter(|(_, notes)| !notes.is_empty()).collect();
+    out.sort_by_key(|(_, notes)| std::cmp::Reverse(notes.len()));
+    Ok(out.into_iter().take(4)
         .map(|(ws, notes)| (ws.join(" ") + if typing_last { "" } else { " " }, notes.join("; ")))
         .collect())
 }

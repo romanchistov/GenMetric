@@ -545,6 +545,9 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
           // защищает от случайного набора, а не от памяти.
           // В записи на правке — только если строку «жена …» выбрали сами.
           confession: (editingId === null ? chosen || !m.iof : chosen) && wife.confession?.trim() ? wife.confession.trim() : m.confession,
+          // Пометка из памяти прежней матери новой не принадлежит (п. 115,
+          // ревьюер 16.12.2026): стереть её — не значит забыть у новой.
+          docPicked: chosen || !m.iof ? undefined : m.docPicked,
         }));
         // Мать подставилась — курсор сразу к первому восприемнику (Роман
         // 25.09.2026). После выбора отца он уходит к первому пустому полю —

@@ -17,6 +17,7 @@ import { comparePages, knownPages, turnPage } from "./page";
 import { useEscCancel } from "./editesc";
 import IofField from "./IofField";
 import { useFillDown } from "./fill";
+import { staleGuard } from "./staleguard";
 import { appendNote } from "./PersonBlock";
 
 /**
@@ -252,6 +253,10 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   /** ФИО строки, открытой на правку: пол по имени (п. 167) ставится, только
    *  если ФИО поменяли, — открытие строку не меняет. */
   const openedFio = useRef("");
+  /** Ответ разбора ФИО, пришедший после «Сохранить и следующая», возвращал
+   *  сохранённого человека в новую строку (стенд s157, Ctrl+Enter из поля):
+   *  та же защита, что у метрических форм (п. 45, `staleguard.ts`). */
+  const fioGone = useRef(staleGuard()).current;
   /** Пол по имени из поля ФИО — когда колонки «Пол» нет (п. 169). */
   const [nameSex, setNameSex] = useState<"М" | "Ж" | null>(null);
 
@@ -383,6 +388,8 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
       if (editing === null) row.scan_file = scan.current(null);
       await invoke<number>("list_row_save", { row });
       clear(true);
+      const fioCol = cols.find((c) => c.kind === "fio");
+      if (fioCol) fioGone.arm(rowVals[fioCol.id] ?? "");
       load();
       onSaved();
       firstField();
@@ -400,6 +407,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     }
     if (editing === null) carried.current = keepOf(vals);
     setEditing(r.id);
+    fioGone.disarm();
     setPlace(r.place ?? ""); setPage(r.page ?? "");
     setNo(r.no === null ? "" : String(r.no));
     setVals(r.vals); setNote(r.note ?? "");
@@ -472,6 +480,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
       return (
         <IofField surnameFirst label={c.title} value={v}
                   onChange={(text, parsed) => {
+                    if (text.trim() && fioGone.drop(text)) return;
                     set(text);
                     // Пол — по имени, как в метрических книгах (Роман 16.12.2026,
                     // п. 167: «ровно так как это реализовано в МК»): имя решает,
@@ -483,6 +492,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
                     setVals((p) => (sexWord(p[sexCol.id] ?? "") === g ? p : { ...p, [sexCol.id]: sex }));
                   }}
                   onResolved={(text, docNote) => {
+                    if (fioGone.drop(text)) return;
                     set(text);
                     if (docNote) { setNote((n) => appendNote(n, docNote)); setNoteOpen(true); }
                   }}

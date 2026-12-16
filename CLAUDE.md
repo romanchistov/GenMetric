@@ -32,15 +32,15 @@
     python3 db/test_suggest.py                                  # → «Итого: 95 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
-    python3 db/test_export.py                                   # → «Итог: успешно 166, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
+    python3 db/test_export.py                                   # → «Итог: успешно 168, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
     python3 db/test_parish.py                                   # → «Итог: успешно 51, ошибок 0» (приходы, общие справочники, объединение пунктов)
     node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 56, ошибок 0» (счёт по полу, сквозной счёт, номер при смене пола, цвет строк «Набрано», группы «Дел прихода»)
     node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 83, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
     node --experimental-strip-types scripts/test_month.mjs      # → «Итог: успешно 75, ошибок 0» (месяц сам: по дню обряда, первая цифра дня, смена года)
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 62, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
-    node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 203, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 771, ошибок 0»
+    node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 237, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка)
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 775, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 159 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 160 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -1059,7 +1059,14 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 **Поле ФИО списка — как ИОФ, фамилией вперёд** (с 16.12.2026, Роман:
 «Всех людей прихода», спека 2026-12-16-fio-v-spiske, этап 2б): `IofField`
 с `surnameFirst` (`fioToIof`/`iofToFio`; два слова — «ИФ», одно — без
-разбора и сверки; маски нет). `suggest_person` с `surname_first` — люди
+разбора и сверки). Звёздочки, заглушка и маска — как в метрике, по месту
+слова в ФИО (п. 170: `showNoNameFio`, `maskFragment(…, true)` — при уходе
+из поля и в `save()` строки; маска — `fio_to_iof` → `person_mask`); после
+сохранения запоздавший разбор ФИО отбрасывает `staleGuard` (`fioGone`).
+Пол строки — по имени (п. 167), значение «повторять» из прошлой строки —
+в форме пола новой (`genderForm`, п. 169; набранное руками не трогается).
+«Набрано» — до низа окна (`useFillDown`, п. 168). Значения строки читает
+`lists::parse_vals` (число и «да» — текстом, п. 163). Стенд s157. `suggest_person` с `surname_first` — люди
 метрики (`person_suggest` по первому слову, отбор
 `records::fio_prefix_matches`) и строки списков (`records::list_people`,
 блок `list_people_suggest`); выбор ставит пустые НП и пол строки. Копия —

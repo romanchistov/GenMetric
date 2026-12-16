@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 62, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 203, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 769, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 771, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 157 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 159 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -1055,6 +1055,20 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 «+ комментарий». У «Отмены» — «(Esc)». Отказ смены папки дела — в окне
 дела (`data-case-dir-refused`, папка у дела с записями сверяется до
 сохранения реквизитов). Стенды s130, s155.
+
+**Поле ФИО списка — как ИОФ, фамилией вперёд** (с 16.12.2026, Роман:
+«Всех людей прихода», спека 2026-12-16-fio-v-spiske, этап 2б): `IofField`
+с `surnameFirst` (`fioToIof`/`iofToFio`; два слова — «ИФ», одно — без
+разбора и сверки; маски нет). `suggest_person` с `surname_first` — люди
+метрики (`person_suggest` по первому слову, отбор
+`records::fio_prefix_matches`) и строки списков (`records::list_people`,
+блок `list_people_suggest`); выбор ставит пустые НП и пол строки. Копия —
+в шиме. Enter/Ctrl+Enter при открытом списке выбирают слово — стенды жмут
+Esc. «Стр.» списка идёт за сканом (`useEntryScan` в `lists.tsx`, п. 150).
+Заголовок досье женщины — фамилия последнего события, прежние — в
+скобках по порядку (`woman_last`, `dossier_title`, п. 146; копия — в
+шиме). Тест `people_for_fio_field`, `woman_title_by_last_event`; стенд
+s156.
 
 **Ctrl+N (⌘N) — новая запись** (с 15.12.2026, Данила, п. 112):
 `src/newentry.ts` — видимая форма (`data-form-name` у `.formroot`),

@@ -1575,7 +1575,10 @@ def incident_20261014_stranica_i_dovodka():
           and "if (opened++ > 0 && !keepRef.current) toTop(v, OpenSeadragon);" in scan and "data-scan-keep" in scan)
     iof, records = read("src/IofField.tsx"), read("src-tauri/core/src/records.rs")
     check("отметка «ИФ»: доходит до разбора, второе слово не ищется среди отчеств",
-          'invoke<Parsed>("parse_iof", { text: value, nameSurname: !!nameSurname })' in iof
+          # С 16.12.2026 (поле ФИО списка) аргументы разбора — parseArgs: в
+          # поле ИОФ отметка та же, в поле ФИО — «ИФ» при двух словах.
+          'invoke<Parsed>("parse_iof", parseArgs(value))' in iof
+          and ": { text: t, nameSurname: nameSurnameRef.current };" in iof
           and "}, [value, nameSurname]);" in iof
           and "if let Some(first_rest) = rest.first().filter(|_| !name_surname) {" in records
           and "name_surname: Option<bool>" in read("src-tauri/src/main.rs")

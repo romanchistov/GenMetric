@@ -36,6 +36,8 @@ export type Mention = {
   /** Чей родственник: «восприемника №2» (задача 7, search.rs). */
   kin_of?: string | null;
   note: string | null;
+  /** Строка документа-списка: «Список избирателей» 1917 (этап 2а). */
+  list?: string | null;
   /** Год смерти этого человека, если он умер (search.rs, Mention). */
   died?: number | null;
 };
@@ -150,6 +152,10 @@ export function describe(e: DossierEvent): { what: string; who: Part[] } {
   const child = one(e, "child");
   const childWord = !child ? "ребёнка" : child.gender === "Ж" ? "дочери" : child.gender === "М" ? "сына" : "ребёнка";
 
+  // Строка документа-списка (этап 2а): список и значения колонок строки.
+  if (role === "list") {
+    return { what: `в списке ${me.list ?? ""}`.trim(), who: me.note ? [me.note] : [] };
+  }
   if (role === "child") {
     // Своё рождение (спека 2026-10-15-semya-celikom, п. 1.4).
     return {

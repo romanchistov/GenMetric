@@ -204,7 +204,7 @@ const FORM = "Список";
 /** Форма вкладки «Список»: НП, страница и номер над строкой, поля
  *  колонок, комментарий; «Набрано» снизу. «Блока» нет (Олег и Роман
  *  14.12.2026, п. 133): номер новой строки — от последней набранной. */
-export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void }) {
+export function ListForm({ arch, onSaved, openRow }: { arch: number; onSaved: () => void; openRow?: { id: number; n: number } | null }) {
   const [cols, setCols] = useState<Column[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [place, setPlace] = useState("");
@@ -343,6 +343,16 @@ export function ListForm({ arch, onSaved }: { arch: number; onSaved: () => void 
     if (r.scan_file) scan.peek(r.scan_file, null, arch);
     firstField();
   }
+  // «Открыть» у строки в «Поиске» (этап 2а): строка — когда строки дела
+  // прочитаны; один запрос — одно открытие.
+  const opened = useRef(0);
+  useEffect(() => {
+    if (!openRow || opened.current === openRow.n) return;
+    const r = rows.find((x) => x.id === openRow.id);
+    if (!r) return;
+    opened.current = openRow.n;
+    open(r);
+  });
 
   async function remove() {
     if (editing === null || !await ask("Удалить эту строку списка? Отменить удаление нельзя.", { yes: "Да, удалить", danger: true })) return;

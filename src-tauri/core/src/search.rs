@@ -110,6 +110,8 @@ pub struct Mention {
     pub kin_of: Option<String>,
     /// У поручителя — сторона («по жениху»), у прочих — примечание.
     pub note: Option<String>,
+    /// Строка документа-списка: «Список избирателей» 1917 (этап 2а).
+    pub list: Option<String>,
     /// Год смерти этого человека (его досье), если он умер: «†» у детей в
     /// «Семье» (Роман 16.10.2026: смерти детей-младенцев «абсолютно
     /// необходимо сохранить»).
@@ -196,6 +198,9 @@ struct Row {
     scan_file: Option<String>,
     book_year: Option<i64>,
     book_arch: Option<i64>,
+    /// Строка списка (роль «list», `entry_id` — номер строки со знаком
+    /// минус: номера строк и записей пересекаются): «Список избирателей» 1917.
+    list: Option<String>,
     /// Ключ персоны и слова, по которым её находят, — считаются один раз при
     /// чтении: поиск идёт на каждую набранную букву.
     key: String,
@@ -293,7 +298,11 @@ impl Index {
             row.first_c = roots.get(&raw).cloned().unwrap_or(raw);
         }
         family::derive(&mut rows, &dict);
-        let (persons, spouse) = family::build(&mut rows);
+        let (mut persons, mut spouse) = family::build(&mut rows);
+        // Люди из списков — после склейки записей: сами с метриками не
+        // склеиваются, только «возможно» (этап 2а).
+        family::add_lists(&mut rows, &mut persons, load_lists(conn)?);
+        spouse.resize(rows.len(), None);
         let mut by_key = HashMap::new();
         for (n, p) in persons.iter().enumerate() {
             by_key.insert((p.key.clone(), p.place.clone()), n);
@@ -426,6 +435,7 @@ fn load(conn: &Connection) -> Result<Vec<Row>, String> {
                 entry_note: blank(r.get(26)?),
                 scan_file: blank(r.get(27)?),
                 book_year: r.get(28)?,
+                list: None,
                 key: String::new(),
                 words: Vec::new(),
                 place_norm: String::new(),
@@ -440,29 +450,88 @@ fn load(conn: &Connection) -> Result<Vec<Row>, String> {
                 mother_io: String::new(),
                 person: usize::MAX,
             };
-            row.words = [&row.first, &row.patr, &row.surname, &row.first_modern, &row.patr_modern]
-                .iter().filter(|s| !s.is_empty()).map(|s| normalize_name(s)).collect();
             // Причт — с селом церкви из «Дела», только при чтении: в запись и
             // выгрузки его НП не идёт (Роман 16.10.2026, ответ 8).
             if row.place.is_empty() && row.role.starts_with("clergy") {
                 row.place = text(r, 30)?;
             }
-            row.place_norm = normalize(&row.place);
-            // Девичья фамилия — ещё одно слово, по которому женщину находят.
-            let maiden = text(r, 29)?;
-            if !maiden.is_empty() {
-                row.words.push(normalize_name(&maiden));
-            }
-            row.maiden = maiden;
-            // Синонимы имён (задача 13): имя и отчество — к представителю
-            // группы, только для сравнения; ключ персоны — из них.
-            let syn = synonyms::synonyms();
-            let female = row.female();
-            let [first, patr, surname] = row.modern().map(normalize_name);
-            (row.first_n, row.patr_n) = (syn.first(&first, female), syn.patronymic(&patr));
-            row.key = [row.first_n.clone(), row.patr_n.clone(), surname]
+            row.maiden = text(r, 29)?;
+            row.keyed();
+            Ok(row)
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+/// Люди из документов-списков (этап 2а, спека 2026-12-16-spiski-v-poiske-i-pravki):
+/// строка с разобранным именем — упоминание с ролью «list». Год — год
+/// списка, примечание — значения колонок строки, кроме ФИО.
+fn load_lists(conn: &Connection) -> Result<Vec<Row>, String> {
+    let mut stmt = conn.prepare(&statement("search_list_rows")?).map_err(|e| e.to_string())?;
+    let text = |r: &rusqlite::Row, i: usize| -> rusqlite::Result<String> {
+        Ok(r.get::<_, Option<String>>(i)?.unwrap_or_default().trim().to_string())
+    };
+    let rows = stmt
+        .query_map([], |r| {
+            let years: Option<i64> = r.get(8)?;
+            let months: Option<i64> = r.get(9)?;
+            let vals: BTreeMap<String, String> = serde_json::from_str(&text(r, 13)?).unwrap_or_default();
+            let columns = crate::lists::parse_columns(r.get::<_, Option<String>>(14)?.as_deref());
+            let value = |kind: &str| columns.iter().find(|c| c.kind == kind).and_then(|c| vals.get(&c.id)).cloned().filter(|v| !v.trim().is_empty());
+            // Строка досье: значения колонок по порядку, кроме ФИО и пола.
+            let shown: Vec<String> = columns.iter()
+                .filter(|c| !matches!(c.kind.as_str(), "fio" | "sex"))
+                .filter_map(|c| vals.get(&c.id).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()))
+                .collect();
+            let title = text(r, 15)?;
+            let year: Option<i64> = r.get(16)?;
+            let label = [if title.is_empty() { "Список".to_string() } else { format!("«{title}»") },
+                         year.map(|y| y.to_string()).unwrap_or_default()]
                 .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
-            row.sur_base = if row.surname.is_empty() { String::new() } else { crate::records::surname_pair(&row.surname).0 };
+            let mut row = Row {
+                entry_id: -r.get::<_, i64>(0)?,
+                sort_order: 0,
+                maiden: String::new(),
+                role: "list".into(),
+                first: text(r, 1)?,
+                patr: text(r, 2)?,
+                surname: text(r, 3)?,
+                first_modern: text(r, 4)?,
+                patr_modern: text(r, 5)?,
+                gender: blank(r.get(6)?),
+                rank: value("estate"),
+                place: text(r, 7)?,
+                age: value("age"),
+                death_cause: None,
+                marriage_order: None,
+                kinship: None,
+                kin_of: None,
+                book_arch: r.get(17)?,
+                note: (!shown.is_empty()).then(|| shown.join(", ")),
+                section: 4,
+                year,
+                day: None,
+                month: None,
+                page: blank(r.get(10)?),
+                entry_note: blank(r.get(11)?),
+                scan_file: blank(r.get(12)?),
+                book_year: year,
+                list: Some(label),
+                key: String::new(),
+                words: Vec::new(),
+                place_norm: String::new(),
+                age_years: years,
+                age_small: years.unwrap_or(0) == 0 && months.is_some(),
+                first_n: String::new(),
+                first_c: String::new(),
+                patr_n: String::new(),
+                sur_base: String::new(),
+                full: None,
+                father_io: String::new(),
+                mother_io: String::new(),
+                person: usize::MAX,
+            };
+            row.keyed();
             Ok(row)
         })
         .map_err(|e| e.to_string())?;
@@ -470,6 +539,26 @@ fn load(conn: &Connection) -> Result<Vec<Row>, String> {
 }
 
 impl Row {
+    /// Слова поиска, нормализованный НП и ключ персоны — один раз при
+    /// чтении (поиск идёт на каждую букву).
+    fn keyed(&mut self) {
+        self.words = [&self.first, &self.patr, &self.surname, &self.first_modern, &self.patr_modern]
+            .iter().filter(|s| !s.is_empty()).map(|s| normalize_name(s)).collect();
+        self.place_norm = normalize(&self.place);
+        // Девичья фамилия — ещё одно слово, по которому женщину находят.
+        if !self.maiden.is_empty() {
+            self.words.push(normalize_name(&self.maiden));
+        }
+        // Синонимы имён (задача 13): имя и отчество — к представителю
+        // группы, только для сравнения; ключ персоны — из них.
+        let syn = synonyms::synonyms();
+        let female = self.female();
+        let [first, patr, surname] = self.modern().map(normalize_name);
+        (self.first_n, self.patr_n) = (syn.first(&first, female), syn.patronymic(&patr));
+        self.key = [self.first_n.clone(), self.patr_n.clone(), surname]
+            .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+        self.sur_base = if self.surname.is_empty() { String::new() } else { crate::records::surname_pair(&self.surname).0 };
+    }
     /// Пол для синонимов имени: записанный, иначе по роли.
     fn female(&self) -> Option<bool> {
         match self.gender.as_deref() {
@@ -511,6 +600,7 @@ impl Row {
             rank: self.rank.clone(), gender: self.gender.clone(), age: self.age.clone(),
             death_cause: self.death_cause.clone(), marriage_order: self.marriage_order.clone(),
             kinship: self.kinship.clone(), kin_of: self.kin_of.clone(), note: self.note.clone(),
+            list: self.list.clone(),
             died: person.and_then(|p| p.died),
         }
     }
@@ -836,7 +926,7 @@ impl Index {
     }
 
     /// Тёзки отца (тот же ИОФ и НП), которые могли быть отцом ребёнка года
-    /// `year`: мужчина, жив, возраст 17–75, без своей семьи (ни одного
+    /// `year`: мужчина, жив, возраст 17–70 (Роман 16.12.2026), без своей семьи (ни одного
     /// упоминания с супругом). Без сведений о годах рождения — не тёзка:
     /// ложная связь хуже пустого места.
     fn namesakes(&self, father: usize, year: i64) -> Vec<usize> {
@@ -847,7 +937,7 @@ impl Index {
                 && !p.rows.iter().any(|&i| self.spouse[i].is_some() || self.rows[i].gender.as_deref() == Some("Ж"))
                 && p.died.is_none_or(|d| d + 1 >= year)
                 && match p.birth.and_then(|b| self.rows[b].year).map(|y| (y, y)).or_else(|| self.born_about(m)) {
-                    Some((b0, b1)) => year - b1 <= 75 && year - b0 >= 17,
+                    Some((b0, b1)) => year - b1 <= 70 && year - b0 >= 17,
                     None => false,
                 }
         }).collect()
@@ -933,7 +1023,8 @@ pub fn dossier_in(index: &Index, key: &str, place: &str, f: &Filter) -> Dossier 
                 .collect()
         }).unwrap_or_default();
         events.push(Event {
-            entry_id: me.entry_id, section: me.section,
+            // Строка списка — своим номером (в памяти он со знаком минус).
+            entry_id: me.entry_id.abs(), section: me.section,
             year: me.year, day: me.day, month: me.month,
             page: me.page.clone(), note: me.entry_note.clone(), scan_file: me.scan_file.clone(), book_year: me.book_year, book_arch: me.book_arch,
             me: me.mention(&index.persons), others,
@@ -1574,7 +1665,7 @@ mod tests {
         wedding(1883, second, woman("bride", "Анна", ("Иванова", "Ивановна"), "", "Ушаково"));
         birth(1884, vec![kid("Нил", "М"), tim("father"), woman("mother", "Анна", ("Иванова", "Ивановна"), "", "Ушаково")]);
         // Жених с опиской в возрасте («70» вместо «20») не отрезает у отца
-        // полжизни. («50» с 20.10.2026 уже не описка: отцу можно до 75 лет.)
+        // полжизни. («50» с 20.10.2026 уже не описка: отцу можно до 70 лет.)
         let mut old = man("groom", "Ефим", ilin, "", "Ушаково");
         old.age_years = Some(70);
         wedding(1880, old, woman("bride", "Ирина", ("Петрова", "Петровна"), "", "Ушаково"));
@@ -1759,6 +1850,83 @@ mod tests {
         drop(conn);
         let _ = std::fs::remove_file(path);
     }
+    /// Отец — до 70 лет (Роман 16.12.2026, Олег: дети 1777–1832 у одного
+    /// отца): отец 1860 и 1915 года — 55 лет между детьми — два досье.
+    #[test]
+    fn father_up_to_seventy() {
+        let Some((path, conn)) = fresh("father70") else { return };
+        let ivan = ("Иван", "Петров", "Ермолин");
+        let dad = || person("father", 20, ivan, ("Иван", "Петрович"), "Тестово", "крестьянин", "М");
+        let kid = |name: &str| person("child", 10, (name, "", ""), (name, ""), "", "", "М");
+        save_entry(&conn, &entry(1, 1860, 1, 3, "1", vec![kid("Агап"), dad()])).unwrap();
+        save_entry(&conn, &entry(1, 1915, 1, 3, "2", vec![kid("Сила"), dad()])).unwrap();
+        let index = Index::load(&conn).unwrap();
+        let mut counts: Vec<usize> = find_in(&index, &Filter { query: "иван петрович ермолин".into(), ..all() })
+            .persons.iter().map(|h| h.mentions).collect();
+        counts.sort();
+        assert_eq!(counts, vec![1, 1], "55 лет между детьми — разные отцы");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Этап 2а (спека 2026-12-16-spiski-v-poiske-i-pravki): люди из списков —
+    /// в «Поиске» своими досье; с тёзкой из метрик — «возможно», если год
+    /// рождения сходится; два тёзки одного списка — два досье; строки двух
+    /// списков с тем же годом рождения — одно досье.
+    #[test]
+    fn list_people_in_search() {
+        use crate::lists::{columns_set, row_save, Column, RowInput};
+        let Some((path, conn)) = fresh("lists2a") else { return };
+        let petr = ("Петр", "Сергеев", "Губарев");
+        let mut groom = person("groom", 10, petr, ("Петр", "Сергеевич"), "Тестово", "крестьянин", "М");
+        groom.age_years = Some(25);
+        save_entry(&conn, &entry(2, 1890, 20, 1, "3", vec![groom,
+            person("bride", 20, ("Анна", "Ильина", "Лапина"), ("Анна", "Ильинична"), "Тестово", "девица", "Ж")])).unwrap();
+        let col = |id: &str, kind: &str, title: &str| Column { id: id.into(), kind: kind.into(), title: title.into(), repeat: false };
+        let list = |title: &str, year: i64| {
+            let c = crate::cases::ArchCase { village: Some("Тестово".into()), doc_kind: Some("list".into()),
+                list_title: Some(title.into()), list_year: Some(year), ..Default::default() };
+            let id = crate::cases::save(&conn, &c, false).unwrap().id;
+            columns_set(&conn, id, &[col("f", "fio", "ФИО"), col("a", "age", "Возраст"), col("o", "occupation", "Род занятий")]).unwrap();
+            id
+        };
+        let row = |arch: i64, fio: &str, age: &str| row_save(&conn, &RowInput {
+            arch, place: Some("Тестово".into()), page: Some("2".into()),
+            vals: [("f", fio), ("a", age), ("o", "хлебопашество")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            ..Default::default()
+        }).unwrap();
+        let voters = list("Список избирателей", 1917);
+        let old = row(voters, "Губарев Петр Сергеевич", "52");
+        row(voters, "Губарев Петр Сергеевич", "20");
+        let census = list("Перепись", 1920);
+        row(census, "Губарев Петр Сергеевич", "55");
+
+        let index = Index::load(&conn).unwrap();
+        let hits = find_in(&index, &Filter { query: "петр губарев".into(), ..all() }).persons;
+        let mut roles: Vec<(String, usize)> = hits.iter().map(|h| (h.role.clone(), h.mentions)).collect();
+        roles.sort();
+        assert_eq!(roles, vec![("groom".to_string(), 1), ("list".to_string(), 1), ("list".to_string(), 2)],
+                   "жених — своё досье, старший из списков — одно на два списка, младший — своё");
+        let elder = hits.iter().find(|h| h.role == "list" && h.mentions == 2).unwrap();
+        let young = hits.iter().find(|h| h.role == "list" && h.mentions == 1).unwrap();
+        let groom = hits.iter().find(|h| h.role == "groom").unwrap();
+        let d = dossier_in(&index, &elder.key, &elder.place, &all());
+        assert_eq!(d.possible.iter().map(|h| h.key.clone()).collect::<Vec<_>>(), vec![groom.key.clone()], "1865 ± — тот же жених, возможно");
+        assert_eq!(d.born_about.map(|(a, b)| a <= 1865 && 1865 <= b), Some(true));
+        let e = &d.events[0];
+        assert_eq!((e.section, e.entry_id, e.me.list.as_deref(), e.me.note.as_deref(), e.page.as_deref()),
+                   (4, old, Some("«Список избирателей» 1917"), Some("52, хлебопашество"), Some("2")));
+        assert_eq!(e.book_arch, Some(voters));
+        assert!(dossier_in(&index, &young.key, &young.place, &all()).possible.is_empty(), "р. ок. 1897 — не жених 1890 года");
+        let g = dossier_in(&index, &groom.key, &groom.place, &all());
+        assert_eq!(g.possible.iter().map(|h| h.key.clone()).collect::<Vec<_>>(), vec![elder.key.clone()]);
+        // Роль «в списке» выключается по отдельности, как другие.
+        let off = Filter { query: "петр губарев".into(), skip: vec!["list".into()], ..all() };
+        assert_eq!(find_in(&index, &off).persons.len(), 1);
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
 
     /// «Умерший …» в звании (Андрей, Бэклог р. 3 п. 138, 15.12.2026): живой
     /// тёзка позже — другое досье с «возможно»; отец, умерший до рождения

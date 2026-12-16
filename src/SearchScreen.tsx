@@ -41,7 +41,8 @@ type Props = {
   /** Экран на виду: скрытый не ищет и не перехватывает клавиши. */
   active: boolean;
   request: SearchRequest | null;
-  onOpenEntry: (section: number, id: number) => void;
+  /** Строка списка (раздел 4) — с делом строки (`arch`). */
+  onOpenEntry: (section: number, id: number, arch?: number | null) => void;
   /** Вернуться туда, откуда пришли (Esc, «К набору»). */
   onBack: () => void;
   backTitle: string;
@@ -49,7 +50,7 @@ type Props = {
 
 type Snapshot = { query: string; place: string; picked: { key: string; place: string } | null };
 
-const SECTION = ["", "рождение", "брак", "смерть"];
+const SECTION = ["", "рождение", "брак", "смерть", "список"];
 /** Роли по группам переключателей — имена как у `role_class` в search.rs. */
 type RoleGroup = "own" | "part" | "clergy";
 const ROLES: Record<RoleGroup, [string, string][]> = {
@@ -57,7 +58,7 @@ const ROLES: Record<RoleGroup, [string, string][]> = {
   part: [["godparent", "восприемник"], ["witness", "поручитель"], ["groom_relative", "родственник жениха"],
          ["bride_relative", "родственник невесты"], ["deceased_relative", "родственник умершего"],
          ["death_witness", "свидетель смерти"], ["kin_godparent", "родственник восприемника"],
-         ["kin_witness", "родственник поручителя"]],
+         ["kin_witness", "родственник поручителя"], ["list", "в списке"]],
   clergy: [["clergy", "причт"]],
 };
 const years = (a: number | null, b: number | null) => (a === null ? "" : a === b || b === null ? String(a) : `${a}–${b}`);
@@ -567,7 +568,7 @@ export default function SearchScreen({ active, request, onOpenEntry, onBack, bac
                       <td className="page">{e.page ? `стр. ${e.page}` : ""}</td>
                       <td>
                         <button type="button" className="linkish" data-open={e.entry_id}
-                                onClick={() => onOpenEntry(e.section, e.entry_id)}>Открыть</button>
+                                onClick={() => onOpenEntry(e.section, e.entry_id, e.book_arch)}>Открыть</button>
                         {/* Разворот записи — не открывая её саму. */}
                         <ScanLink file={e.scan_file} year={e.book_year ?? null} arch={e.book_arch ?? null} />
                       </td>

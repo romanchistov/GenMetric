@@ -204,7 +204,9 @@ pub(super) fn born_range(r: &Row) -> Option<(i64, i64)> {
     let ages = |lo: i64, hi: i64| Some((y - hi, y - lo));
     match r.role.trim_end_matches(|c: char| c.is_ascii_digit()) {
         "child" => Some((y, y)),
-        "father" => ages(17, 75),
+        // Отец — до 70 (Роман 16.12.2026, Олег: дети 1777–1832 у одного
+        // отца; было 75 с 20.10.2026), как в примерном годе (`born_about`).
+        "father" => ages(17, 70),
         "mother" => ages(17, 55),
         "godparent" => ages(6, 60),
         "witness" | "death_witness" => ages(17, 60),
@@ -246,7 +248,7 @@ fn range_of(rows: &[Row], mine: &[usize]) -> Result<Option<(i64, i64)>, ()> {
 /// Роман 20.10.2026: «высчитывать примерный год рождения … простым
 /// вычитанием: [Год события] − [Возраст]».
 fn stated(r: &Row) -> bool {
-    matches!(r.role.as_str(), "groom" | "bride" | "deceased") && (r.age_years.is_some_and(|a| a > 0) || r.age_small)
+    matches!(r.role.as_str(), "groom" | "bride" | "deceased" | "list") && (r.age_years.is_some_and(|a| a > 0) || r.age_small)
 }
 
 /// Диапазон досье, который терпит несовпадения: сначала записанные
@@ -1129,4 +1131,68 @@ pub(super) fn build(rows: &mut [Row]) -> (Vec<Person>, Vec<Option<usize>>) {
         row.person = owner[i];
     }
     (persons, spouse)
+}
+
+/// Люди из списков (этап 2а, спека 2026-12-16-spiski-v-poiske-i-pravki): с
+/// записями метрик сами не склеиваются. Строки с одним ключом и НП из разных
+/// списков — одно досье, если год рождения по возрасту сходится (± 5 лет);
+/// два тёзки одного списка — разные. Досье метрик с тем же ИОФ и НП, чей год
+/// рождения не противоречит, — «возможно» у обоих.
+pub(super) fn add_lists(rows: &mut Vec<Row>, persons: &mut Vec<Person>, lists: Vec<Row>) {
+    let first_list = persons.len();
+    let start = rows.len();
+    rows.extend(lists);
+    // Года рождения строки списка — по возрасту и году списка.
+    let born = |r: &Row| r.year.zip(r.age_years.filter(|&a| a > 0)).map(|(y, a)| y - a);
+    let mut order: Vec<usize> = (start..rows.len()).collect();
+    order.sort_by_key(|&i| (rows[i].year.unwrap_or(i64::MAX), i));
+    let mut groups: HashMap<(String, String), Vec<usize>> = HashMap::new();
+    for i in order {
+        let r = &rows[i];
+        let fits = |p: &Person| {
+            p.rows.iter().all(|&j| rows[j].book_arch != r.book_arch
+                && match (born(&rows[j]), born(r)) {
+                    (Some(a), Some(b)) => (a - b).abs() <= AGE_SLACK,
+                    _ => true,
+                })
+        };
+        let slot = groups.entry((r.key.clone(), r.place_norm.clone())).or_default();
+        let p = match slot.iter().copied().find(|&p| fits(&persons[p])) {
+            Some(p) => p,
+            None => {
+                persons.push(Person { key: format!("{}~с{}", r.key, -r.entry_id), place: r.place.clone(), rows: Vec::new(),
+                                      birth: None, died: None, possible: BTreeSet::new(), merged_into: None });
+                slot.push(persons.len() - 1);
+                persons.len() - 1
+            }
+        };
+        persons[p].rows.push(i);
+        rows[i].person = p;
+    }
+    // «Возможно» с досье метрик: тот же ключ (без номера части) и НП, годы
+    // рождения не противоречат.
+    let span = |persons: &[Person], rows: &[Row], n: usize| -> Option<(i64, i64)> {
+        let p = &persons[n];
+        p.birth.and_then(|b| rows[b].year).map(|y| (y, y)).or_else(|| born_about(rows, &p.rows))
+    };
+    let mut by_base: HashMap<(String, String), Vec<usize>> = HashMap::new();
+    for (n, p) in persons.iter().enumerate().take(first_list) {
+        if p.merged_into.is_none() && !p.rows.is_empty() {
+            by_base.entry((super::Index::base_key(&p.key).to_string(), normalize(&p.place))).or_default().push(n);
+        }
+    }
+    for l in first_list..persons.len() {
+        let r = &rows[persons[l].rows[0]];
+        let Some(cands) = by_base.get(&(r.key.clone(), r.place_norm.clone())) else { continue };
+        let mine = span(persons, rows, l);
+        for &m in cands {
+            if let (Some((a0, a1)), Some((b0, b1))) = (mine, span(persons, rows, m)) {
+                if a0.max(b0) > a1.min(b1) {
+                    continue;
+                }
+            }
+            persons[l].possible.insert(m);
+            persons[m].possible.insert(l);
+        }
+    }
 }

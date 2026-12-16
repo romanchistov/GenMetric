@@ -3093,6 +3093,18 @@ SELECT m.id, m.entry_id, m.role_code, m.sort_order,
   LEFT JOIN place p ON p.id = m.place_id
  ORDER BY m.entry_id, m.sort_order, m.id;
 
+-- @search_list_rows
+-- Люди из документов-списков (этап 2а, спека 2026-12-16-spiski-v-poiske-i-pravki):
+-- строка с разобранным именем — упоминание с ролью «в списке». Год — год
+-- списка; значения колонок (vals) и колонки дела — строке досье. Только чтение.
+SELECT l.id, l.first_name, l.patronymic, l.surname, l.first_name_modern, l.patronymic_modern,
+       l.gender, coalesce(l.place, '') AS place, l.age_years, l.age_months,
+       l.page, l.note, l.scan_file, l.vals, a.list_columns, a.list_title, a.list_year, a.id AS arch
+  FROM list_row l
+  JOIN arch_case a ON a.id = l.arch_id
+ WHERE trim(coalesce(l.first_name, '')) <> ''
+ ORDER BY a.id, l.id;
+
 -- @search_patronymics
 -- Отчество ребёнка по имени отца — для полного ИОФ ребёнка в памяти поиска
 -- (спека 2026-10-15-semya-celikom, п. 1.1). Тот же выбор, что у выгрузки

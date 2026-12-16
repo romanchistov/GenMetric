@@ -171,16 +171,17 @@ export default function App() {
     return [...hit];
   }
   /** «Открыть» у дела на «Делах»: вкладки его вида, форма — на нём. */
-  function openCase(id: number, list: boolean) {
+  function openCase(id: number, list: boolean): boolean {
     const s = targetSection(list);
     const busy = busyFor(s, id);
     if (busy.length) {
       warn(`Несохранённое: ${busy.map((f) => `«${f}»`).join(", ")}`,
            "сохраните или очистите набранное (или закончите правку открытой записи) — и откройте дело снова");
-      return;
+      return false;
     }
     chooseArch(s, id); chooseKind(list ? "list" : "mk");
     setScreen(s === 4 ? "list" : s === 1 ? "births" : s === 2 ? "marriages" : "deaths");
+    return true;
   }
   // Дело — на год книги (02.10.2026): запись другого года уводит работу в
   // дело этого года, и экран «Дело» перечитывается.
@@ -197,9 +198,16 @@ export default function App() {
   // n — счётчик: то же значение второй раз тоже должно сработать.
   const [workYear, setWorkYear] = useState<{ year: number; n: number; fresh?: boolean; freshSections?: number[]; section: 1 | 2 | 3 } | null>(null);
   const [openReq, setOpenReq] = useState<{ section: number; id: number; n: number } | null>(null);
-  function openEntry(section: number, id: number) {
+  // Строка списка из «Поиска» (этап 2а): форма «Список» откроет её, когда
+  // прочитает строки своего дела.
+  const [listOpen, setListOpen] = useState<{ id: number; n: number } | null>(null);
+  function openEntry(section: number, id: number, arch?: number | null) {
     // Из сверки CaseHeader отметит запись после этого вызова (п. 110).
     notFromReview();
+    if (section === 4) {
+      if (arch != null && openCase(arch, true)) setListOpen((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
+      return;
+    }
     chooseKind("mk");
     setScreen(section === 1 ? "births" : section === 2 ? "marriages" : "deaths");
     setOpenReq((prev) => ({ section, id, n: (prev?.n ?? 0) + 1 }));
@@ -614,7 +622,7 @@ export default function App() {
       {hasLists && tabArch[4] != null && listRows.some((r) => r.case.id === tabArch[4]) && (
         <div hidden={screen !== "list"}>
           <CaseLine section={4} rows={listRows} value={tabArch[4]} onChange={(id) => chooseArch(4, id)} />
-          <ListForm key={`l${tabArch[4]}`} arch={tabArch[4]} onSaved={() => setCaseReload((n) => n + 1)} />
+          <ListForm key={`l${tabArch[4]}`} arch={tabArch[4]} onSaved={() => setCaseReload((n) => n + 1)} openRow={listOpen} />
         </div>
       )}
       {screen === "about" && info && (

@@ -277,6 +277,10 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
   onReload: () => void;
 }) {
   const [c, setC] = useState<ArchCase>(initial);
+  /** Название, как оно сохранено: после отказа по папке окно остаётся
+   *  открытым с уже сохранёнными реквизитами — второе «Сохранить» считает
+   *  «поправлено руками» от них, а не от прежних (п. 162, ревьюер 16.12.2026). */
+  const savedTitle = useRef({ title: initial.title ?? null, manual: !!initial.title_manual });
   const [busy, setBusy] = useState(false);
   const [twin, setTwin] = useState<string | null>(null);
   const created = initial.id === 0;
@@ -416,10 +420,11 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
     setBusy(true);
     try {
       const title = (c.title ?? "").trim();
+      // Название поправлено руками — только если оно не пустое и не то, что
+      // составила программа (спека п. 11: стёртое — снова считает программа).
+      const manual = title !== "" && (savedTitle.current.manual || title !== (savedTitle.current.title ?? "").trim());
       const done = await invoke<{ id: number; twin: number | null; twin_title: string | null; scan_note: string | null }>("arch_save", {
-        // Название поправлено руками — только если оно не пустое и не то, что
-        // составила программа (спека п. 11: стёртое — снова считает программа).
-        case: { ...c, title: title || null, title_manual: title !== "" && (initial.title_manual || title !== (initial.title ?? "").trim()) },
+        case: { ...c, title: title || null, title_manual: manual },
         merge,
       });
       if (done.twin !== null) {
@@ -442,6 +447,7 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
       // можно выбрать другую папку (Нинель 16.12.2026, п. 158). Реквизиты уже
       // сохранены — список «Дел» перечитывается.
       if (refused && !created && !merge) {
+        savedTitle.current = { title: title || null, manual };
         // Пояснение про сканы — только у отказа мягкой проверки («Папка не
         // изменена»); у прочих отказов (папка над папкой другого дела) — нет
         // (ревьюер 16.12.2026).

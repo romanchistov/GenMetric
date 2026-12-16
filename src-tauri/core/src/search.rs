@@ -1509,9 +1509,22 @@ mod tests {
         mom.kinship = Some("мать".into());
         save_entry(&conn, &entry(3, 1894, 4, 4, "72", vec![fedor, mom])).unwrap();
 
+        // Ребёнок двух лет с записанным отчеством («Ксения Иванова») и отцом-
+        // родственником — к своему рождению (Олег 16.12.2026, п. 145).
+        born(1880, "Ксения", "Ж", ivan("father"));
+        let mut ksenia = person("deceased", 10, ("Ксения", "Иванова", ""), ("Ксения", "Ивановна"), "Фетинино", "", "Ж");
+        ksenia.age_years = Some(2);
+        let mut rel = ivan("deceased_relative");
+        rel.sort_order = 40;
+        rel.kinship = Some("отец".into());
+        save_entry(&conn, &entry(3, 1882, 6, 6, "73", vec![ksenia, rel])).unwrap();
+
         let before = changes(&conn).unwrap();
         let index = Index::load(&conn).unwrap();
         assert_eq!(changes(&conn).unwrap(), before, "связи считаются в памяти, база не меняется");
+        let ksenias = find_in(&index, &Filter { query: "ксения".into(), ..all() }).persons;
+        assert_eq!(ksenias.iter().map(|h| (h.born, h.died)).collect::<Vec<_>>(), vec![(Some(1880), Some(1882))],
+                   "смерть с записанным отчеством — к рождению (п. 145)");
         let marfas = find_in(&index, &Filter { query: "марфа ивановна".into(), ..all() }).persons;
         assert_eq!(marfas.iter().map(|h| (h.born, h.died)).collect::<Vec<_>>(), vec![(Some(1893), None), (None, Some(1893))],
                    "разные фамилии отцов — смерть отдельно");
@@ -1536,7 +1549,7 @@ mod tests {
         let father = open(&find("иван капитонович")[0]);
         let kids: Vec<(i64, Option<i64>)> = father.events.iter().filter(|e| e.me.role_code == "father")
             .map(|e| (e.year.unwrap(), e.others.iter().find(|m| m.role_code == "child").unwrap().died)).collect();
-        assert_eq!(kids, vec![(1871, Some(1897)), (1886, Some(1887)), (1888, None), (1890, None), (1891, None)]);
+        assert_eq!(kids, vec![(1871, Some(1897)), (1880, Some(1882)), (1886, Some(1887)), (1888, None), (1890, None), (1891, None)]);
         assert!(father.events.iter().any(|e| e.year == Some(1887) && e.me.role_code == "deceased_relative"),
                 "смерть ребёнка в досье отца сохраняется (Роман 16.10.2026)");
         let link = father.events[0].others.iter().find(|m| m.role_code == "child").unwrap();

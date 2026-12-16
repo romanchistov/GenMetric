@@ -2649,7 +2649,8 @@ def incident_20261017_semya_celikom_1():
     check("полное ИОФ ребёнка — только показ (его ответ 2а): в запись идёт набранное",
           'invoke<string | null>("child_full_iof"' in full and "setChild(" not in full and "onChange" not in full)
     check("смерти детей в досье отца сохраняются (его ответ 7): родственник умершего остаётся в группе отца",
-          '"deceased" if rows[i].patr_n.is_empty()' in family and 'r.role.starts_with("deceased_")' in family)
+          # С 16.12.2026 (п. 145) — и ребёнок до пяти лет с отчеством.
+          '"deceased" if (rows[i].patr_n.is_empty()' in family and 'r.role.starts_with("deceased_")' in family)
 
 
 def incident_20261123_prichet_posle_zapuska():
@@ -3780,6 +3781,19 @@ def incident_20261216_muzhskie_imena_materi():
     check("проверено исполнением в Rust", "assert!(!run(\"first_name\", Some(\"Ж\")).contains(&\"Томик\".to_string())" in read("src-tauri/core/src/lib.rs"))
 
 
+def incident_20261216_anna_ne_skleilas():
+    """Олег 16.12.2026 (Бэклог р. 3 п. 145): «Анна 1827 года рождения,
+    которая умерла в 1829 году, почему не объединил?» — смерть двухлетней
+    с записанным отчеством и отцом-родственником шла взрослой и к своему
+    рождению не прикреплялась. Теперь ребёнок до пяти лет — младенцем и с
+    отчеством; на копии его базы связей рождение — смерть стало 303 вместо
+    181, ложных склеек со взрослыми ролями — 0 вместо 6."""
+    fam = strip_comments(read("src-tauri/core/src/search/family.rs"))
+    check("умерший до пяти лет с отчеством — к своему рождению",
+          '"deceased" if (rows[i].patr_n.is_empty() || rows[i].age_small || rows[i].age_years.is_some_and(|a| a <= INFANT_SPAN))' in fam)
+    check("проверено тестом крейта", "смерть с записанным отчеством — к рождению (п. 145)" in read("src-tauri/core/src/search.rs"))
+
+
 def incident_20261216_knopki_prihodov_plyashut():
     """Нинель, ответы 16.12.2026 (Бэклог р. 3 п. 160): в окне «Приходы» у
     открытого прихода кнопки стояли иначе, чем у остальных («Открыть» нет —
@@ -4079,6 +4093,7 @@ def incident_20261211_arhiv_i_familiya_materi():
     incident_20261216_net_v_voprose_papki,
     incident_20261216_zvezdochki_v_spiske,
     incident_20261216_muzhskie_imena_materi,
+    incident_20261216_anna_ne_skleilas,
     incident_20261216_knopki_prihodov_plyashut,
     incident_20261216_okna_shire_paneli,
     incident_20261216_rodstvennik_pustogo_vospriemnika,

@@ -146,12 +146,19 @@ pub(super) fn derive(rows: &mut [Row], dict: &Patronymics) {
             let female = rows[i].gender.as_deref() == Some("Ж");
             let (f, m) = match rows[i].role.as_str() {
                 "child" => (father, mother),
-                "deceased" if rows[i].patr_n.is_empty() && (rel_father.is_some() || rel_mother.is_some()) => (rel_father, rel_mother),
+                // Ребёнок до пяти лет — и с записанным отчеством («Анна Петрова,
+                // 2 года», отец — родственником): иначе смерть шла взрослым и
+                // не находила своего рождения (Олег 16.12.2026, Бэклог р. 3
+                // п. 145).
+                "deceased" if (rows[i].patr_n.is_empty() || rows[i].age_small || rows[i].age_years.is_some_and(|a| a <= INFANT_SPAN))
+                    && (rel_father.is_some() || rel_mother.is_some()) => (rel_father, rel_mother),
                 _ => continue,
             };
             // Отчество — от записанного имени отца, не от сведённого
             // синонимами (задача 13): у Егора сын — Егорович, не Георгиевич.
-            let patr = f.and_then(|f| patronymic(dict, &normalize_name(rows[f].modern()[0]), female));
+            let patr = f.and_then(|f| patronymic(dict, &normalize_name(rows[f].modern()[0]), female))
+                // Отчества по имени отца не вывести — записанное остаётся (п. 145).
+                .or_else(|| Some(rows[i].modern()[1].to_string()).filter(|p| !p.is_empty()));
             // Умерший с родственником «мать» и без отца — фамилия матери (Роман
             // 30.11.2026, п. 48: как форма и выгрузка). Рождение — только по отцу.
             // Девичья в скобках и «(?)» — не ребёнку; у дочери матери окончание

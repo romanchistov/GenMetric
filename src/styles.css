@@ -976,7 +976,10 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
 /* Свёрнутый блок формы: одна строка — заголовок, что в нём стоит, «развернуть». */
 .person.folded { padding-top: 0.2em; padding-bottom: 0.2em; }
 .foldline { display: flex; align-items: baseline; gap: 0.5em; min-width: 0; }
-.foldline h2 { margin: 0; flex: none; }
+/* Длинный заголовок на узкой панели переносится, «развернуть» остаётся
+   в рамке (Нинель, Бэклог р. 3 п. 153). */
+.foldline h2 { margin: 0; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.foldline [data-fold-open] { flex: none; }
 .foldline .foldsummary {
   flex: 1; min-width: 0; font-size: 0.82rem; color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

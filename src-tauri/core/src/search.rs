@@ -756,26 +756,58 @@ impl Index {
     /// Васильева Королева (Алдашкина)»): из невесты или поля «Девичья
     /// фамилия».
     fn dossier_title(mine: &[&Row]) -> String {
-        let Some(mother) = mine.iter().rev().find(|r| r.role == "mother") else { return Self::title(mine) };
-        // Девичья — из поля «Девичья фамилия», иначе у невесты первым браком:
-        // у вдовы во втором браке фамилия прежнего мужа (ревьюер 19.10.2026).
-        let first_marriage = |r: &&&Row| {
-            let order = normalize(r.marriage_order.as_deref().unwrap_or(""));
-            !["втор", "трет", "четв", "вдов"].iter().any(|w| order.contains(w) || normalize(r.rank.as_deref().unwrap_or("")).contains(w))
-        };
-        let maiden = mine.iter().map(|r| r.maiden.clone()).find(|m| !m.is_empty())
-            .or_else(|| mine.iter().filter(|r| r.role == "bride" && !r.surname.is_empty()).find(first_marriage).map(|r| r.surname.clone()));
-        let base = mother.iof_modern();
-        match maiden {
-            Some(m) if crate::records::surname_pair(&m).0 != mother.sur_base => format!("{base} ({m})"),
-            _ => base,
+        // Женщина: фамилия — по последнему событию, все прежние — в скобках
+        // (Олег, Роман, Бэклог р. 3 п. 146: «основная фамилия должна быть по
+        // последнему событию, а в скобках все фамилии, с которыми она
+        // фигурировала ранее»). Мужская и женская формы одной фамилии — одна.
+        let Some(last) = Self::woman_last(mine) else { return Self::title(mine) };
+        let base = last.iof_modern();
+        let base_key = crate::records::surname_pair(&last.surname).0;
+        let mut earlier: Vec<(String, String)> = Vec::new();
+        for r in Self::by_time(mine) {
+            for s in [r.maiden.trim(), r.surname.trim()] {
+                if s.is_empty() || s.contains('?') {
+                    continue;
+                }
+                let k = crate::records::surname_pair(s).0;
+                if k != base_key && !earlier.iter().any(|(x, _)| *x == k) {
+                    earlier.push((k, s.to_string()));
+                }
+            }
+        }
+        if earlier.is_empty() {
+            base
+        } else {
+            format!("{base} ({})", earlier.into_iter().map(|(_, s)| s).collect::<Vec<_>>().join(", "))
         }
     }
 
-    /// Строка списка: женщина — как в последней записи матерью (фамилия мужа),
-    /// как и заголовок досье; невестой — в «также» (проверяющий 19.10.2026:
-    /// заголовок и список не совпадали).
+    /// Упоминания по годам (без года — в конце), порядок внутри года прежний.
+    fn by_time<'a>(mine: &[&'a Row]) -> Vec<&'a Row> {
+        let mut out: Vec<&Row> = mine.to_vec();
+        out.sort_by_key(|r| r.year.unwrap_or(i64::MAX));
+        out
+    }
+
+    /// Женщина — последнее по времени упоминание (не своё рождение); фамилии
+    /// в нём может не быть («законная жена его Марья Семеновна») — тогда все
+    /// известные фамилии — в скобках.
+    fn woman_last<'a>(mine: &[&'a Row]) -> Option<&'a Row> {
+        let woman = mine.iter().any(|r| r.gender.as_deref() == Some("Ж") || matches!(r.role.as_str(), "mother" | "bride"));
+        if !woman {
+            return None;
+        }
+        let rows = Self::by_time(mine);
+        rows.iter().rev().find(|r| r.role != "child").copied()
+    }
+
+    /// Строка списка: женщина — как в заголовке досье, фамилия последнего
+    /// события (п. 146; проверяющий 19.10.2026: заголовок и список не должны
+    /// расходиться), прежние — в «также».
     fn title(mine: &[&Row]) -> String {
+        if let Some(last) = Self::woman_last(mine) {
+            return last.iof_modern();
+        }
         mine.iter().rev().find(|r| r.role == "mother")
             .or_else(|| mine.iter().find(|r| r.role != "child")).or(mine.first())
             .map(|r| r.iof_modern()).unwrap_or_default()
@@ -1557,6 +1589,31 @@ mod tests {
 
     fn open_any(index: &Index, h: &PersonHit) -> Dossier {
         dossier_in(index, &h.key, &h.place, &all())
+    }
+
+    /// Заголовок досье женщины (Олег, Роман, Бэклог р. 3 п. 146): фамилия —
+    /// по последнему событию, все прежние — в скобках, по порядку.
+    #[test]
+    fn woman_title_by_last_event() {
+        let Some((path, conn)) = fresh("title146") else { return };
+        let mut groom = person("groom", 20, ("Петр", "Ильин", "Сидоров"), ("Петр", "Ильич"), "Ушаково", "крестьянин", "М");
+        groom.marriage_order = Some("Вторым браком".into());
+        let mut bride = person("bride", 30, ("Анна", "Иванова", "Козлова"), ("Анна", "Ивановна"), "Ушаково", "вдова", "Ж");
+        bride.maiden_surname = Some("Петрова".into());
+        save_entry(&conn, &entry(2, 1886, 1, 2, "2", vec![groom, bride])).unwrap();
+        save_entry(&conn, &entry(1, 1888, 1, 3, "1", vec![
+            person("child", 10, ("Нил", "", ""), ("Нил", ""), "", "", "М"),
+            person("father", 20, ("Петр", "Ильин", "Сидоров"), ("Петр", "Ильич"), "Ушаково", "крестьянин", "М"),
+            person("mother", 30, ("Анна", "Иванова", "Сидорова"), ("Анна", "Ивановна"), "Ушаково", "", "Ж"),
+        ])).unwrap();
+        let index = Index::load(&conn).unwrap();
+        let found = find_in(&index, &Filter { query: "анна ивановна".into(), ..all() }).persons;
+        assert_eq!(found.len(), 1, "невеста и мать — одна женщина: {:?}", found.iter().map(|h| h.iof.clone()).collect::<Vec<_>>());
+        assert_eq!(found[0].iof, "Анна Ивановна Сидорова", "в списке — по последнему событию");
+        let d = dossier_in(&index, &found[0].key, &found[0].place, &all());
+        assert_eq!(d.iof, "Анна Ивановна Сидорова (Петрова, Козлова)");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
     }
 
     /// Семья целиком, часть 2 (спека 2026-10-15-semya-celikom, п. 2.1–2.3):

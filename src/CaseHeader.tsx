@@ -430,8 +430,11 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
       // (проверяющий 16.12.2026: папка, сменённая до него, оставалась).
       let refused: string | null = null;
       try {
-        await applyDir(done.id);
-        setDirWas(dir);
+        // «Нет» в вопросе «Сменить папку всё равно?» — папка прежняя; у дела
+        // с записями окно остаётся открытым и говорит об этом (п. 161,
+        // ревьюер 16.12.2026: окно закрывалось молча).
+        if (await applyDir(done.id)) setDirWas(dir);
+        else refused = "Вы ответили «Нет» — папка осталась прежней";
       } catch (e) {
         refused = String(e).replace(/^Error: /, "");
       }

@@ -3718,6 +3718,24 @@ def incident_20261216_stroka_spiska_vtoroj_raz():
           'r.role != "list" && !matches!(kind_of(&r.role), Kind::Child | Kind::Clergy)' in read("src-tauri/core/src/search.rs"))
 
 
+def incident_20261216_razvernut_za_kraem():
+    """Нинель, ответы 16.12.2026 (Бэклог р. 3 п. 153): на самой узкой
+    панели «развернуть» у блока «Родственники восприемников и родителей»
+    уходило за край — заголовок свёрнутого блока не переносился."""
+    css = read("src/styles.css")
+    check("заголовок свёрнутого блока переносится", ".foldline h2 { margin: 0; flex: 0 1 auto; min-width: 0;" in css)
+
+
+def incident_20261216_net_v_voprose_papki():
+    """Ревьюер 16.12.2026 (Бэклог р. 3 п. 161): «Нет» в вопросе «Сменить
+    папку дела всё равно?» закрывало окно дела молча, папка оставалась
+    прежней без единого слова. Теперь у дела с записями окно остаётся
+    открытым и говорит, что папка прежняя."""
+    ch = strip_comments(read("src/CaseHeader.tsx"))
+    check("«Нет» в вопросе о папке — не молча", "if (await applyDir(done.id)) setDirWas(dir);" in ch
+          and "else refused = " in ch)
+
+
 def incident_20261216_knopki_prihodov_plyashut():
     """Нинель, ответы 16.12.2026 (Бэклог р. 3 п. 160): в окне «Приходы» у
     открытого прихода кнопки стояли иначе, чем у остальных («Открыть» нет —
@@ -4012,6 +4030,8 @@ def incident_20261211_arhiv_i_familiya_materi():
     incident_20261215_umershij_skleen_s_zhivym,
     incident_20261216_papka_otkaz_pod_oknom,
     incident_20261216_stroka_spiska_vtoroj_raz,
+    incident_20261216_razvernut_za_kraem,
+    incident_20261216_net_v_voprose_papki,
     incident_20261216_knopki_prihodov_plyashut,
     incident_20261216_okna_shire_paneli,
     incident_20261216_rodstvennik_pustogo_vospriemnika,

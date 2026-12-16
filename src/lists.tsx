@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EntryOrderToggle, useEntryOrder } from "./entryorder";
 import { invoke } from "@tauri-apps/api/core";
 import Modal from "./Modal";
@@ -9,11 +9,11 @@ import { setClearer, setDirty } from "./dirty";
 import { SAVE_KEY } from "./keys";
 import { capFirst, placeCase } from "./names";
 import { placeTypes } from "./placetypes";
-import { useScan } from "./scan";
+import { useEntryScan, useScan } from "./scan";
 import { ask } from "./ask";
 import NumberField from "./NumberField";
 import PageField from "./PageField";
-import { comparePages } from "./page";
+import { comparePages, knownPages, turnPage } from "./page";
 import { useEscCancel } from "./editesc";
 import IofField from "./IofField";
 import { appendNote } from "./PersonBlock";
@@ -228,6 +228,12 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   const [byBook, setByBook] = useEntryOrder();
   const root = useRef<HTMLDivElement>(null);
   const scan = useScan();
+  // «Стр.» идёт за сканом при листании, как в метрических книгах (Роман,
+  // Бэклог р. 3 п. 150): только новая строка; страница — по набранным
+  // строкам с файлом скана (новые сначала), иначе шаг на шаг.
+  const knownSheets = useMemo(() => knownPages([...rows].sort((a, b) => b.id - a.id)), [rows]);
+  useEntryScan(editing !== null, null, (by) => setPage((p) => turnPage(p, by) ?? p), root,
+               { known: knownSheets, set: (p) => setPage(p) });
   /** Место последней строки подставлено — один раз, при открытии формы:
    *  очищенное руками НП не возвращается (проверяющий 09.12.2026). */
   const placed = useRef(false);

@@ -402,6 +402,12 @@ const GENDER_PAIRS: [string, string][] = [
   ["работник", "работница"], ["вдовец", "вдова"],
 ];
 
+/** Существительные на «‑ий», «‑ой», «‑ый» — не прилагательные: остаются
+ *  как набраны (проверяющий 16.12.2026). */
+const GENDER_KEEP = ["лесничий", "дворецкий", "городовой", "мастеровой", "портной", "рулевой", "часовой",
+  "вестовой", "понятой", "вожатый", "управляющий", "заведующий", "служащий", "рабочий", "дежурный",
+  "конюший", "ловчий", "кравчий", "подьячий", "звонарь"];
+
 /** Слово (или несколько) — в форме пола `sex` (п. 169): прилагательные —
  *  окончанием («Русский» → «Русская», «грамотная» → «грамотный»), прочее —
  *  по перечню; сокращения («гр», «н»), числа и незнакомое — как есть.
@@ -409,17 +415,22 @@ const GENDER_PAIRS: [string, string][] = [
 export function genderForm(value: string, sex: "М" | "Ж"): string {
   return value.replace(/[\p{L}ё-]+/gu, (word) => {
     const low = word.toLowerCase();
-    const cap = (w: string) => (word[0] !== low[0] ? w[0].toUpperCase() + w.slice(1) : w);
-    if (low.length < 3) return word;
+    // Регистр — как у набранного: «РУССКИЙ» → «РУССКАЯ», «Русский» → «Русская».
+    const cap = (w: string) => (word.length > 1 && word === word.toUpperCase() ? w.toUpperCase()
+      : word[0] !== low[0] ? w[0].toUpperCase() + w.slice(1) : w);
+    if (low.length < 3 || GENDER_KEEP.includes(low)) return word;
     for (const [m, f] of GENDER_PAIRS) {
       if (low === m || low === f) return cap(sex === "Ж" ? f : m);
     }
     if (sex === "Ж") {
+      // «помещичий» → «помещичья» (притяжательные на «‑ичий»).
+      if (/ичий$/.test(low)) return cap(low.slice(0, -2) + "ья");
       if (/[кгхжшчщ]ий$/.test(low)) return cap(low.slice(0, -2) + "ая");
       if (/ний$/.test(low)) return cap(low.slice(0, -2) + "яя");
       if (/(ый|ой)$/.test(low)) return cap(low.slice(0, -2) + "ая");
       return word;
     }
+    if (/ичья$/.test(low)) return cap(low.slice(0, -2) + "ий");
     if (/[кгхжшчщ]ая$/.test(low)) return cap(low.slice(0, -2) + "ий");
     if (/няя$/.test(low)) return cap(low.slice(0, -2) + "ий");
     if (/ая$/.test(low)) return cap(low.slice(0, -2) + "ый");

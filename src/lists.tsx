@@ -46,8 +46,10 @@ const PLACE_KINDS = ["residence", "birthplace", "registry"];
 const SHORT_KINDS = ["age", "sex", "number", "family_no", "bool", "confession"];
 const CHECK_KINDS = ["bool", "confession"];
 /** Колонки, где значение из прошлой строки идёт в форме пола новой (п. 169):
- *  слова, у которых бывает мужская и женская форма. */
-const GENDER_KINDS = ["estate", "occupation", "nationality", "language", "citizenship", "education", "kinship", "text"];
+ *  слова, у которых бывает мужская и женская форма. «Родной язык» («русский»)
+ *  и своя текстовая колонка («Московский уезд») рода человека не знают —
+ *  их нет (проверяющий 16.12.2026). */
+const GENDER_KINDS = ["estate", "occupation", "nationality", "citizenship", "education", "kinship"];
 
 /** Шаблон колонок — общая настройка `list_templates` (для всех приходов). */
 type Template = { name: string; columns: Omit<Column, "id">[] };

@@ -16,10 +16,18 @@ export function isNewEntryKey(e: Pick<KeyboardEvent, "code" | "keyCode" | "ctrlK
   return isN && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
 }
 
-function firstField(root: HTMLElement): void {
-  const el = Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement>(FIELDS))
+/** Поле, с которого начинается новая запись: своё у формы (`data-start-at`
+ *  — селектор; у «Списка» — ФИО, Олег 17.12.2026, п. 179: курсор уходил в
+ *  «НП»), иначе первое поле обхода. */
+function startField(root: HTMLElement): HTMLElement | undefined {
+  const own = root.dataset.startAt ? root.querySelector<HTMLElement>(root.dataset.startAt) : null;
+  if (own && own.offsetParent !== null) return own;
+  return Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement>(FIELDS))
     .find((f) => f.offsetParent !== null && !f.disabled);
-  el?.focus();
+}
+
+function firstField(root: HTMLElement): void {
+  startField(root)?.focus();
 }
 
 export function listenNewEntry(): () => void {
@@ -42,7 +50,8 @@ export function listenNewEntry(): () => void {
       if (!yes) return;
       clearForm(name);
       // Очистка ставит курсор сама; правка, отменённая «Отменить», — не всегда.
-      window.setTimeout(() => { if (!root.contains(document.activeElement)) firstField(root); }, 50);
+      // Форма со своим началом — курсор всегда туда (п. 179).
+      window.setTimeout(() => { if (root.dataset.startAt || !root.contains(document.activeElement)) firstField(root); }, 50);
     });
   };
   window.addEventListener("keydown", on);

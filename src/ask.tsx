@@ -11,12 +11,20 @@ import { report } from "./errors";
  * показывает свой вопрос, поэтому там поломки не было видно.
  *
  * `ask(...)` возвращает обещание: да — true, отмена, Esc, щелчок мимо —
- * false. Курсор в окне — на «Отмена»: привычный Enter ничего не делает
- * необратимого. Окно рисует `AskHost` — он стоит в корне каждого окна
+ * false. Курсор в окне — на главной кнопке, Enter её нажимает, на ней
+ * подпись «(Enter)», как «(Esc)» у отмены (Роман 17.12.2026, Бэклог р. 3
+ * п. 178; Олег: «ctr-N потом enter работает как esc»). Вопрос с `danger`
+ * (удаление без возврата) — по-прежнему с курсором на «Отмена» и без
+ * «(Enter)»: необратимое — только щелчком. Окно рисует `AskHost` — он стоит в корне каждого окна
  * программы (`Root.tsx`). `window.confirm` в `src/` запрещён проверкой
  * инцидента.
  */
-type Question = { text: string; yes: string; danger: boolean; done: (v: boolean) => void; back: Element | null; box: Element | null };
+type Question = { text: string; yes: string; danger: boolean; done: (v: boolean) => void; back: Element | null; box: Element | null; at: number };
+
+/** Enter раньше этого после появления вопроса, и повтор зажатой клавиши,
+ *  главную кнопку не нажимают: Enter, который вызвал вопрос (кнопка
+ *  «Сохранить» окна дела), иначе сразу бы на него ответил. */
+const ENTER_GUARD_MS = 400;
 
 let show: ((q: Question) => void) | null = null;
 
@@ -30,7 +38,7 @@ export function ask(text: string, opts: { yes?: string; danger?: boolean } = {})
       return;
     }
     const back = document.activeElement;
-    show({ text, yes: opts.yes ?? "Да", danger: opts.danger ?? false, done, back, box: back?.closest(".modal") ?? null });
+    show({ text, yes: opts.yes ?? "Да", danger: opts.danger ?? false, done, back, box: back?.closest(".modal") ?? null, at: performance.now() });
   });
 }
 
@@ -56,9 +64,11 @@ export function AskHost() {
   return (
     <Modal title="Вопрос" kind="ask" onClose={() => answer(false)}>
       {q.text.split("\n\n").map((p, i) => <p key={i}>{p}</p>)}
-      <div className="modalbar">
-        <button type="button" className={q.danger ? "danger" : "primary"} data-ask-yes onClick={() => answer(true)}>{q.yes}</button>
-        <button type="button" className="toggle" data-autofocus data-ask-no onClick={() => answer(false)}>Отмена (Esc)</button>
+      <div className="modalbar" onKeyDownCapture={(e) => {
+        if (e.key === "Enter" && (e.repeat || performance.now() - q.at < ENTER_GUARD_MS)) e.preventDefault();
+      }}>
+        <button type="button" className={q.danger ? "danger" : "primary"} data-ask-yes data-autofocus={q.danger ? undefined : true} onClick={() => answer(true)}>{q.danger ? q.yes : `${q.yes} (Enter)`}</button>
+        <button type="button" className="toggle" data-autofocus={q.danger ? true : undefined} data-ask-no onClick={() => answer(false)}>Отмена (Esc)</button>
       </div>
     </Modal>
   );

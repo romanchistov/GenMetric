@@ -171,6 +171,9 @@ export function useScan(): Scan {
 
 export const FORM_WIDTH = 470;
 const FORM_MIN = 380;
+/** Сколько ждёт просьба выбрать папку нового года (`askDir`): чтение папки
+ *  идёт за сменой года сразу; позже окно выбора выскочило бы невпопад. */
+const ASK_DIR_MS = 15000;
 
 /** `section` — видимая вкладка (1 рождения, 2 браки, 3 смерти): у каждой
  *  вкладки свой лист в папке года (задача 3, Роман 24.11.2026). */
@@ -282,6 +285,11 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   /** Год, для которого спросить папку, если её нет (`askDir`), и год, чья
    *  папка уже прочитана. */
   const askFor = useRef<number | null>(null);
+  /** Когда и для какого дела попросили папку (`askDir`): просьба живёт
+   *  недолго и только для своего дела — Нинель после смены прихода видела
+   *  окно выбора папки, которого не просила (Бэклог р. 3 п. 159). */
+  const askAt = useRef(0);
+  const askArch = useRef<number | null>(null);
   // Папку дела сменили в окне «Новое дело» / «Исправить» (схема 15) — перечитать.
   useEffect(() => {
     const on = () => setReloadDir((n) => n + 1);
@@ -337,7 +345,8 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         // другого года — просьба устарела и позже окно не выскочит
         // (ревьюер 19.10.2026).
         if (askFor.current !== null) {
-          if (askFor.current === year && !s.dir) {
+          if (askFor.current === year && !s.dir && arch === askArch.current
+              && performance.now() - askAt.current < ASK_DIR_MS) {
             // Новый год без своей папки — папка и место прежнего (задача 3,
             // Роман 03.11 и 24.11.2026); у прежнего нет — окно выбора.
             const from = askFrom.current;
@@ -474,6 +483,8 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   const askDir = useCallback((forYear: number, fromYear?: number | null) => {
     askFrom.current = fromYear ?? null;
     askFor.current = forYear;
+    askAt.current = performance.now();
+    askArch.current = archRef.current;
     if (loadedYear.current === forYear) {
       // Папка года уже прочитана — перечитать: решение (передать папку или
       // спросить) принимается в одном месте, при чтении.
@@ -637,7 +648,9 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         setAway("link");
         setVisiting(yearRef.current ?? 0);
         setVisitLabel(label);
-        if (!s.missing && s.files.length === 0) warn("В папке нет сканов", "программа показывает файлы .jpg, .jpeg, .png, .tif и .pdf — в самой папке или во вложенных");
+        // Пустую папку показывает сам блок скана («В папке нет сканов: …»);
+        // жёлтой полосы нет — она ложилась под окно дела и всплывала после
+        // «Отмены», когда папку уже не брали (Роман 17.12.2026, п. 176).
       })
       .catch((e) => report("Не удалось показать папку сканов", e));
   }, [endVisit]);
@@ -1038,6 +1051,11 @@ export function useEntryScan(editing: boolean, year: number | null,
   // сканов… номера страниц в форме тоже начали автоматически
   // пролистываться»). Первое нажатие клавиши в форме снимает заморозку.
   const frozen = useRef(false);
+  /** «Стр.» новой записи правили руками. Сохранили запись (набранные файлы
+   *  перечитаны), открыли правку, вернулись — снова по набранным. */
+  const pageByHand = useRef(false);
+  const knownNow = place?.known;
+  useEffect(() => { pageByHand.current = false; }, [knownNow, editing]);
   // Заморозку видно у поля «Стр.» (долг п. 76, ревьюер 19.10.2026: «на
   // экране не видна») — стилем по атрибутам формы, без состояния React:
   // перерисовка формы на каждое нажатие ломала смену года (стенд s64,
@@ -1064,11 +1082,30 @@ export function useEntryScan(editing: boolean, year: number | null,
     // Ввод без нажатия клавиши (вставка, системные методы ввода) и выбор из
     // подсказки мышью — тоже набор.
     const input = () => { freeze(false); toTyping(); };
-    const picked = (e: MouseEvent) => { if ((e.target as HTMLElement | null)?.closest?.(".suggest")) freeze(false); };
+    const picked = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.(".suggest")) freeze(false);
+      if (t?.closest?.(".pagefield")) pageByHand.current = true;
+    };
+    // «Стр.» поправили руками (набор, «+/−», Alt+стрелки) — дальше листание
+    // шагает от неё, а не от набранных файлов (Роман 17.12.2026, п. 177:
+    // вписал «11об-12», перелистнул — встало «5об» от прошлой строки).
+    // Набор и вставка — input; Alt+стрелки шагают без input. Tab и Enter,
+    // проходящие через поле, правкой не считаются.
+    const pageKey = (e: Event) => {
+      if (!(e.target as HTMLElement | null)?.closest?.("[data-page-input]")) return;
+      if (e instanceof KeyboardEvent && !(e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) return;
+      pageByHand.current = true;
+    };
+    el.addEventListener("keydown", pageKey, true);
+    el.addEventListener("input", pageKey, true);
     el.addEventListener("mousedown", picked, true);
     el.addEventListener("keydown", typed, true);
     el.addEventListener("input", input, true);
-    return () => { el.removeEventListener("keydown", typed, true); el.removeEventListener("input", input, true); el.removeEventListener("mousedown", picked, true); };
+    return () => {
+      el.removeEventListener("keydown", typed, true); el.removeEventListener("input", input, true); el.removeEventListener("mousedown", picked, true);
+      el.removeEventListener("keydown", pageKey, true); el.removeEventListener("input", pageKey, true);
+    };
   }, [root]);
   useEffect(() => subscribe((by, info) => {
     const { editing: busy, open: file, turn: fn, place: known } = now.current;
@@ -1078,7 +1115,7 @@ export function useEntryScan(editing: boolean, year: number | null,
     // ближайший перед ним), а не сдвигом от того, что стоит в «Стр.»; до
     // набранных (титул) — не трогать; ничего не набрано — шаг на шаг.
     want.current = null; // листают сами — скан больше не выравниваем
-    const page = known ? pageForSheet(info.files, info.to, known.known) : "step";
+    const page = known && !pageByHand.current ? pageForSheet(info.files, info.to, known.known) : "step";
     if (page === "keep") return;
     if (page !== "step") { known!.set(page); return; }
     for (let k = info.typed ? Math.abs(info.to - info.from) : 1; k > 0; k--) fn(by);

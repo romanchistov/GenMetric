@@ -69,6 +69,7 @@ export default function PageField({ label, value, onChange, width, attrs }: Prop
         <input
           ref={field}
           data-field
+          data-page-input
           {...attrs}
           value={value ?? ""}
           placeholder="938об-939"

@@ -14,6 +14,7 @@ import { ask } from "./ask";
 import NumberField from "./NumberField";
 import PageField from "./PageField";
 import { comparePages, knownPages, turnPage } from "./page";
+import { rowSexClass } from "./count";
 import { useEscCancel } from "./editesc";
 import IofField, { pickedNote } from "./IofField";
 import { useFillDown } from "./fill";
@@ -203,15 +204,24 @@ type Row = {
   note: string | null; scan_file: string | null; vals: Record<string, string>;
   surname: string | null; first_name: string | null; patronymic: string | null;
   age_years: number | null; birth_year: number | null;
+  /** Пол строки: колонка «Пол», без неё — по имени (lists.rs, `row_save`). */
+  gender: string | null;
 };
 
 /** Порядок «Набрано» и выгрузки — как `book_sorted` в lists.rs: место в
- *  документе (страница), внутри — порядок ввода (п. 133). */
-function bookSorted(rows: Row[]): Row[] {
-  return [...rows].sort((a, b) => comparePages(a.page, b.page) || a.id - b.id);
+ *  документе (страница), внутри — номер строки (без номера — после), потом
+ *  порядок ввода (п. 174, Роман 17.12.2026). */
+export function bookSorted<R extends { page: string | null; no: number | null; id: number }>(rows: R[]): R[] {
+  const noKey = (r: R) => r.no ?? Number.MAX_SAFE_INTEGER;
+  return [...rows].sort((a, b) => comparePages(a.page, b.page) || noKey(a) - noKey(b) || a.id - b.id);
 }
 
 const FORM = "Список";
+/** Начало строки — первая колонка (обычно ФИО), не «НП»: и после
+ *  сохранения, и по Ctrl+N (`newentry.ts`, Олег 17.12.2026, п. 179). */
+const START_AT = "[data-list-value] input[data-field]";
+/** У строки списка счёта по полу нет — цвет только по полу строки. */
+const NO_COUNT = { no_male: null, no_female: null };
 
 /** Форма вкладки «Список»: НП, страница и номер над строкой, поля
  *  колонок, комментарий; «Набрано» снизу. «Блока» нет (Олег и Роман
@@ -361,7 +371,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
 
   function firstField() {
     setTimeout(() => {
-      const f = root.current?.querySelector<HTMLInputElement>("[data-list-value] input[data-field]");
+      const f = root.current?.querySelector<HTMLInputElement>(START_AT);
       f?.focus();
       f?.select?.();
     }, 0);
@@ -541,6 +551,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   };
   return (
     <div className="formroot listform" ref={root} data-list-form data-form-name={FORM}
+         data-start-at={START_AT}
          onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(); } }}>
       {cols.length === 0 ? (
         <p className="hint" data-list-no-columns>У этого списка ещё нет колонок: на вкладке «Дела» у дела — «Колонки…».</p>
@@ -590,7 +601,10 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
           <table className="facts saved" ref={savedList}>
             <tbody>
               {sorted.map((r) => (
-                <tr key={r.id} className={r.id === editing ? "editing" : ""} data-list-row={r.id}>
+                // Цвет по полу, как в метрических книгах (Роман 14.12.2026,
+                // п. 173: «нет окраски по полу»).
+                <tr key={r.id} className={[rowSexClass(NO_COUNT, r.gender), r.id === editing ? "editing" : ""].filter(Boolean).join(" ")}
+                    data-list-row={r.id}>
                   <td>№ {r.no ?? "—"} · {who(r)}{r.age_years !== null && <span className="sub"> · {r.age_years}</span>}
                     {(r.place || r.block) && <span className="sub"> · {[r.place, r.block].filter(Boolean).join(", ")}</span>}</td>
                   <td>стр. {r.page || "—"}</td>

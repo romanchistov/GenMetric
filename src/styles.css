@@ -765,6 +765,10 @@ h2.savedhead { display: flex; align-items: baseline; justify-content: space-betw
                border-top: none; border-radius: 0 0 0.5em 0.5em; }
 .parishitem.picked:has(+ .parishpanel) { border-radius: 0.4em 0.4em 0 0; }
 .parishactions.parishbuttons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.4em; }
+/* Кнопки одного ряда — одной высоты: «Сохранить копию…» в две строки
+   тянула ряд, а «Открыть» оставалась низкой (Нинель 17.12.2026, п. 181;
+   align-items: center шёл от общего правила .parishactions ниже). */
+.parishactions.parishbuttons { align-items: stretch; }
 /* Крупный шрифт и узкая форма рядом со сканом: надпись переносится внутри
    кнопки, а не вылезает за рамку (стенд s83). */
 .parishbuttons button.toggle { min-width: 0; white-space: normal; }

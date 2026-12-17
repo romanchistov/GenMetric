@@ -3735,11 +3735,15 @@ def incident_20261216_razvernut_za_kraem():
 def incident_20261216_net_v_voprose_papki():
     """Ревьюер 16.12.2026 (Бэклог р. 3 п. 161): «Нет» в вопросе «Сменить
     папку дела всё равно?» закрывало окно дела молча, папка оставалась
-    прежней без единого слова. Теперь у дела с записями окно остаётся
-    открытым и говорит, что папка прежняя."""
+    прежней без единого слова. 16.12 окно стало оставаться открытым с
+    рамкой «Вы ответили «Нет»». Нинель и Роман 17.12.2026 (п. 184): после
+    явного «Нет» сообщение не нужно — окно закрывается, реквизиты
+    сохранены, папка прежняя. Проверка держит это решение: «Нет» не
+    отказ, рамки нет."""
     ch = strip_comments(read("src/CaseHeader.tsx"))
-    check("«Нет» в вопросе о папке — не молча", "if (await applyDir(done.id)) setDirWas(dir);" in ch
-          and "else refused = " in ch)
+    check("«Нет» в вопросе о папке — окно закрывается без рамки (п. 184)",
+          "if (await applyDir(done.id)) setDirWas(dir);" in ch and "Вы ответили «Нет»" not in ch
+          and "else refused = " not in ch)
 
 
 def incident_20261216_zvezdochki_v_spiske():
@@ -4109,7 +4113,95 @@ def incident_20261211_arhiv_i_familiya_materi():
     check("«Поиск»: женщина по фамилии мужа — правило и тест (п. 104)",
           "fn joins_woman_by_husband_surname" in search and "glue.push((d, g))" in family)
 
+
+def incident_20261217_enter_v_voprose():
+    """Роман, ответы 17.12.2026 (Бэклог р. 3 п. 178): в вопросах «Начать
+    новую запись?», «Отменить правку?», «Сменить папку дела всё равно?»
+    Enter нажимал «Отмена» — курсор стоял на ней; Олег: «ctr-N потом enter
+    работает как esc … только мышкой ткнуть можно». Теперь курсор — на
+    главной кнопке, на ней «(Enter)»; удаление без возврата (`danger`) —
+    по-прежнему с курсором на «Отмена». Enter первых долей секунды и
+    повтор зажатой клавиши не отвечают на вопрос."""
+    a = strip_comments(read("src/ask.tsx"))
+    check("главная кнопка вопроса — по Enter и с «(Enter)»",
+          "data-autofocus={q.danger ? undefined : true}" in a and "`${q.yes} (Enter)`" in a
+          and "data-autofocus={q.danger ? true : undefined} data-ask-no" in a)
+    check("Enter, вызвавший вопрос, и зажатый Enter на него не отвечают",
+          'e.key === "Enter" && (e.repeat || performance.now() - q.at < ENTER_GUARD_MS)' in a)
+
+
+def incident_20261217_polosa_posle_otmeny():
+    """Роман, ответы 17.12.2026 (п. 176): выбрал в окне дела пустую папку,
+    прочёл объяснение, нажал «Отмена» — под окном всё равно всплыла жёлтая
+    «В папке нет сканов». Показ выбранной папки (`preview`) полосы не
+    ставит: пустую папку показывает сам блок скана."""
+    scan = strip_comments(read("src/scan.tsx"))
+    body = scan[scan.index("const preview = useCallback("):][:1800]
+    check("показ папки окна дела — без жёлтой полосы", 'warn("В папке нет сканов"' not in body
+          and "setVisitLabel(label);" in body)
+
+
+def incident_20261217_okno_papki_samo():
+    """Нинель, 16.12.2026 (Бэклог р. 3 п. 159): после смены прихода
+    программа сама открыла окно выбора папки. Сама она его открывает только
+    по просьбе нового года (`askDir`); просьба теперь живёт 15 секунд и
+    только для своего дела — устаревшая окно не откроет."""
+    scan = strip_comments(read("src/scan.tsx"))
+    check("просьба выбрать папку — недолгая и для своего дела",
+          "arch === askArch.current" in scan and "performance.now() - askAt.current < ASK_DIR_MS" in scan
+          and "askArch.current = archRef.current;" in scan)
+
+
+def incident_20261217_stranica_ot_ruchnoj():
+    """Роман, ответы 17.12.2026 (п. 177): в «Списке» вписал «Стр.»
+    «11об-12» вместо «5», перелистнул скан — встало «5об» (от набранных
+    файлов), ждал «12об-13». Страница, поправленная руками, — основа шага
+    до сохранения записи; так и в метрических формах."""
+    scan = strip_comments(read("src/scan.tsx"))
+    check("правленая руками «Стр.» — шаг от неё",
+          "known && !pageByHand.current ? pageForSheet(" in scan
+          and "useEffect(() => { pageByHand.current = false; }, [knownNow, editing]);" in scan)
+    check("поле «Стр.» помечено для этого", "data-page-input" in read("src/PageField.tsx"))
+
+
+def incident_20261217_kursor_v_np():
+    """Олег, ответы 17.12.2026 (п. 179): Ctrl+N в пустой форме «Списка»
+    ставил курсор в «НП», а с набранным — оставлял где был; нужно — в ФИО.
+    Форма объявляет поле начала (`data-start-at`), Ctrl+N ставит туда."""
+    ne = strip_comments(read("src/newentry.ts"))
+    check("Ctrl+N — в поле начала формы", "root.dataset.startAt ? root.querySelector<HTMLElement>(root.dataset.startAt)" in ne
+          and "if (root.dataset.startAt || !root.contains(document.activeElement)) firstField(root);" in ne)
+    check("у «Списка» начало — первая колонка", "data-start-at={START_AT}" in strip_comments(read("src/lists.tsx")))
+
+
+def incident_20261217_spisok_po_knige():
+    """Роман, ответы 17.12.2026 (пп. 174, 173): «по книге» в «Набрано»
+    списка «показывает ровно как «По вводу»» — внутри страницы шёл порядок
+    ввода; строки не окрашены по полу, как в метрических книгах. Теперь
+    внутри страницы — номер строки (Rust и окно), строки — цветом пола."""
+    lists_rs = read("src-tauri/core/src/lists.rs")
+    check("по книге: страница, номер, ввод (Rust)",
+          "(crate::book_order::page_key(r.page.as_deref()), r.no.is_none(), r.no, r.id)" in lists_rs
+          and "на странице 5 № 1 раньше № 3" in lists_rs)
+    lists = strip_comments(read("src/lists.tsx"))
+    check("по книге: номер внутри страницы (окно)", "comparePages(a.page, b.page) || noKey(a) - noKey(b) || a.id - b.id" in lists)
+    check("строки «Набрано» списка — цветом пола", "rowSexClass(NO_COUNT, r.gender)" in lists)
+
+
+def incident_20261217_knopki_raznoj_vysoty():
+    """Нинель, ответы 17.12.2026 (п. 181): в окне «Приходы» «Открыть» ниже
+    соседней «Сохранить копию…» в две строки — «высота хромает»."""
+    css = read("src/styles.css")
+    check("кнопки панели прихода — одной высоты", ".parishactions.parishbuttons { align-items: stretch; }" in css)
+
 ИНЦИДЕНТЫ = [
+    incident_20261217_enter_v_voprose,
+    incident_20261217_polosa_posle_otmeny,
+    incident_20261217_okno_papki_samo,
+    incident_20261217_stranica_ot_ruchnoj,
+    incident_20261217_kursor_v_np,
+    incident_20261217_spisok_po_knige,
+    incident_20261217_knopki_raznoj_vysoty,
     incident_20261215_rebyonok_u_pozdnej_zheny,
     incident_20261215_napisanie_so_strochnoj,
     incident_20261215_umershij_skleen_s_zhivym,

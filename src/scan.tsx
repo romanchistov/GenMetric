@@ -1085,7 +1085,10 @@ export function useEntryScan(editing: boolean, year: number | null,
     const picked = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
       if (t?.closest?.(".suggest")) freeze(false);
-      if (t?.closest?.(".pagefield")) pageByHand.current = true;
+      // Кнопки «−/+» у «Стр.» — правка руками; щелчок в само поле — нет
+      // (проверяющий 17.12.2026: курсор, поставленный мышью, отключал шаг
+      // по набранным файлам).
+      if (t?.closest?.(".pagefield button")) pageByHand.current = true;
     };
     // «Стр.» поправили руками (набор, «+/−», Alt+стрелки) — дальше листание
     // шагает от неё, а не от набранных файлов (Роман 17.12.2026, п. 177:

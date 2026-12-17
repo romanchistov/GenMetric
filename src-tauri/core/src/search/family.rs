@@ -325,6 +325,13 @@ pub(super) fn born_span(rows: &[Row], mine: &[usize]) -> Option<(i64, i64)> {
     born_years(rows, mine, false)
 }
 
+/// Годы рождения только по записанному возрасту (без ролей): «подходит по
+/// годам» для одного досье списка и метрики (п. 186). Роль одна даёт отцу
+/// полвека — сын-тёзка из списка влился бы в отца (ревьюер 17.12.2026).
+fn born_stated(rows: &[Row], mine: &[usize]) -> Option<(i64, i64)> {
+    mine.iter().filter_map(|&i| age_years_shown(&rows[i], false)).try_fold(None, |acc, r| meet(acc, Some(r))).ok().flatten()
+}
+
 fn born_years(rows: &[Row], mine: &[usize], narrow: bool) -> Option<(i64, i64)> {
     let common = |f: &dyn Fn(&Row) -> Option<(i64, i64)>| {
         mine.iter().filter_map(|&i| f(&rows[i])).try_fold(None, |acc, r| meet(acc, Some(r)))
@@ -1169,7 +1176,8 @@ pub(super) fn build(rows: &mut [Row]) -> (Vec<Person>, Vec<Option<usize>>) {
 /// записями метрик сами не склеиваются. Строки с одним ключом и НП из разных
 /// списков — одно досье, если год рождения по возрасту сходится (± 5 лет);
 /// два тёзки одного списка — разные. Досье метрик с тем же ИОФ и НП, чей год
-/// рождения не противоречит, — «возможно» у обоих.
+/// рождения не противоречит, — «возможно» у обоих, а единственный такой — одно
+/// досье (п. 186, спека 2026-12-17-spisok-i-metrika-familiya-muzha).
 pub(super) fn add_lists(rows: &mut Vec<Row>, persons: &mut Vec<Person>, lists: Vec<Row>) {
     let first_list = persons.len();
     let start = rows.len();
@@ -1226,5 +1234,38 @@ pub(super) fn add_lists(rows: &mut Vec<Row>, persons: &mut Vec<Person>, lists: V
             persons[l].possible.insert(m);
             persons[m].possible.insert(l);
         }
+    }
+    // Одно досье (п. 186, Роман 17.12.2026: «если понимает что и в списках и
+    // в МК один человек, то так и показывала … а не возможно (если нет данных
+    // о смерти персоны на момент списков и человек подходит по годам)»):
+    // кандидат из метрики один, другого досье списков у него нет, годы
+    // известны с обеих сторон, смерти до года списка нет. Иначе — «возможно»
+    // (в списки попадают и умершие — Олег, доп. 4).
+    for l in first_list..persons.len() {
+        let metric: Vec<usize> = persons[l].possible.iter().copied().filter(|&m| m < first_list).collect();
+        let [m] = metric[..] else { continue };
+        if persons[m].possible.iter().filter(|&&x| x >= first_list).count() != 1 {
+            continue;
+        }
+        // Годы с обеих сторон — своё рождение или записанный возраст, не роль.
+        let theirs = persons[m].birth.and_then(|b| rows[b].year).map(|y| (y, y)).or_else(|| born_stated(rows, &persons[m].rows));
+        match (span(persons, rows, l), theirs) {
+            (Some((a0, a1)), Some((b0, b1))) if a0.max(b0) <= a1.min(b1) => {}
+            _ => continue,
+        }
+        let list_year = persons[l].rows.iter().filter_map(|&i| rows[i].year).max();
+        if persons[m].died.zip(list_year).is_some_and(|(d, y)| d < y) {
+            continue;
+        }
+        let moved = std::mem::take(&mut persons[l].rows);
+        for &i in &moved {
+            rows[i].person = m;
+        }
+        // Строки списка — в конце: порядок упоминаний метрики (первое — по
+        // номеру записи) остаётся прежним.
+        persons[m].rows.extend(moved);
+        persons[m].possible.remove(&l);
+        persons[l].possible.clear();
+        persons[l].merged_into = Some(m);
     }
 }

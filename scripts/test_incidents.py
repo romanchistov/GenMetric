@@ -4245,7 +4245,40 @@ def incident_20261217_god_rozhdeniya_spiska():
           "or_else(|| born_span(rows, &p.rows))" in fam and "family::born_span(&self.rows, &p.rows)" in read("src-tauri/core/src/search.rs"))
     check("списки не сходятся — год не пропадает", "Err(()) => common(&|r| age_years_shown(r, false))," in fam)
 
+
+def incident_20261217_spisok_i_metrika_odno_dosje():
+    """Роман, ответы на сборки 16.12 (п. 20; Бэклог р. 3 п. 186): «если
+    понимает что и в списках и в МК один человек, то так и показывала … а не
+    возможно». Единственный подходящий из метрики — одно досье; умер до
+    списка, двое на одного, нет лет — «возможно» (Олег: в списки попадают и
+    умершие). Поведение — тест крейта list_people_in_search."""
+    fam = strip_comments(read("src-tauri/core/src/search/family.rs"))
+    check("список и метрика: единственный кандидат — одно досье",
+          "let [m] = metric[..] else { continue };" in fam
+          and "persons[m].possible.iter().filter(|&&x| x >= first_list).count() != 1" in fam
+          and "persons[m].died.zip(list_year).is_some_and(|(d, y)| d < y)" in fam
+          and "or_else(|| born_stated(rows, &persons[m].rows))" in fam
+          and "persons[l].merged_into = Some(m);" in fam)
+    test = read("src-tauri/core/src/search.rs")
+    check("закреплено тестом крейта", "умерший в 1900 и строка списка 1917 — разные досье" in test
+          and "отец и два тёзки списка — три досье" in test
+          and "годы отца только по роли — два досье" in test)
+
+
+def incident_20261217_familiya_muzha_v_poiske():
+    """Олег, ответы на сборки 16.12 (п. 34, доп. 3; Бэклог р. 3 п. 180): у
+    женщины есть венчание, но все её записи под девичьей — заголовок досье
+    одна девичья, поиск по фамилии мужа — «Никого не нашлось»."""
+    srch = strip_comments(read("src-tauri/core/src/search.rs"))
+    check("фамилия мужа — в заголовке и в словах поиска",
+          "fn married_of(rows: &[Row], p: &Person, spouse: &[Option<usize>]) -> Option<String>" in srch
+          and "have.extend(married.as_ref());" in srch
+          and "Self::woman_name(last, married)" in srch)
+    check("закреплено тестом крейта", "fn married_woman_under_maiden_name()" in read("src-tauri/core/src/search.rs"))
+
 ИНЦИДЕНТЫ = [
+    incident_20261217_spisok_i_metrika_odno_dosje,
+    incident_20261217_familiya_muzha_v_poiske,
     incident_20261217_if_otchestvo,
     incident_20261217_familiya_v_dvuh_formah,
     incident_20261217_god_rozhdeniya_spiska,

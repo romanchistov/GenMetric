@@ -238,6 +238,9 @@ pub struct Index {
     by_book: HashMap<(String, String), Vec<usize>>,
     /// Супруг упоминания (`family::spouses`): строка «Возможно» называет его.
     spouse: Vec<Option<usize>>,
+    /// Фамилия мужа у женщины, записанной после венчания под девичьей
+    /// (`married_of`, п. 180) — по персоне.
+    married: Vec<Option<String>>,
 }
 
 impl Index {
@@ -299,8 +302,8 @@ impl Index {
         }
         family::derive(&mut rows, &dict);
         let (mut persons, mut spouse) = family::build(&mut rows);
-        // Люди из списков — после склейки записей: сами с метриками не
-        // склеиваются, только «возможно» (этап 2а).
+        // Люди из списков — после склейки записей: с метриками — «возможно»
+        // (этап 2а), единственный подходящий — одно досье (п. 186).
         family::add_lists(&mut rows, &mut persons, load_lists(conn)?);
         spouse.resize(rows.len(), None);
         let mut by_key = HashMap::new();
@@ -316,7 +319,8 @@ impl Index {
                 list.push(row.person);
             }
         }
-        Ok(Index { rows, persons, by_key, by_book, spouse })
+        let married = (0..persons.len()).map(|n| married_of(&rows, &persons[n], &spouse)).collect();
+        Ok(Index { rows, persons, by_key, by_book, spouse, married })
     }
     pub fn len(&self) -> usize {
         self.rows.len()
@@ -324,6 +328,29 @@ impl Index {
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
+}
+
+/// Фамилия мужа в женской форме — у женщины с венчанием, чьё последнее
+/// событие записано без фамилии или под той же, что у невесты (Олег, п. 34 и
+/// доп. 3; Бэклог р. 3 п. 180, спека 2026-12-17-spisok-i-metrika-familiya-muzha:
+/// все её записи под девичьей — заголовок и поиск по фамилии мужа молчали).
+/// Последний муж; фамилия жениха с «?» или не из букв — нет.
+fn married_of(rows: &[Row], p: &Person, spouse: &[Option<usize>]) -> Option<String> {
+    if p.merged_into.is_some() {
+        return None;
+    }
+    let all: Vec<&Row> = p.rows.iter().map(|&i| &rows[i]).collect();
+    let last = Index::woman_last(&all)?;
+    let wed = p.rows.iter().copied().filter(|&i| rows[i].role == "bride")
+        .max_by_key(|&i| (rows[i].year.unwrap_or(i64::MIN), rows[i].month.unwrap_or(0), rows[i].day.unwrap_or(0), i))?;
+    let groom = spouse.get(wed).copied().flatten().map(|g| rows[g].surname.trim())?;
+    if groom.is_empty() || !groom.chars().all(|c| c.is_alphabetic() || c == '-') {
+        return None;
+    }
+    let wife = crate::wife_surnames::feminine(groom);
+    let key = |s: &str| crate::records::surname_pair(s).0;
+    let (now, had) = (last.surname.trim(), rows[wed].surname.trim());
+    (key(now) != key(&wife) && (now.is_empty() || key(now) == key(had))).then_some(wife)
 }
 
 /// Сколько строк изменило это соединение с открытия: число растёт с каждым
@@ -674,7 +701,10 @@ pub fn find_in(index: &Index, f: &Filter) -> Found {
         if mine.is_empty() {
             continue;
         }
-        let have: BTreeSet<&String> = mine.iter().flat_map(|r| r.words.iter()).collect();
+        let mut have: BTreeSet<&String> = mine.iter().flat_map(|r| r.words.iter()).collect();
+        // Фамилия мужа — тоже слово досье (п. 180).
+        let married = index.married[n].as_deref().map(normalize_name);
+        have.extend(married.as_ref());
         let mut exact = true;
         let mut fits = true;
         for (w, (names, patr)) in words.iter().zip(&alt) {
@@ -719,9 +749,9 @@ impl Index {
         let years: Vec<i64> = mine.iter().filter_map(|r| r.year).collect();
         PersonHit {
             key: p.key.clone(),
-            iof: Self::title(mine),
+            iof: Self::title(mine, self.married[n].as_deref()),
             also: {
-                let title = Self::title(mine);
+                let title = Self::title(mine, self.married[n].as_deref());
                 let mut seen: Vec<String> = Vec::new();
                 for r in mine.iter().filter(|r| r.role != "child") {
                     let v = r.iof_modern();
@@ -754,14 +784,14 @@ impl Index {
     /// Заголовок досье. Женщина — по последнему событию, прежние фамилии (и
     /// девичья из поля «Девичья фамилия») — в скобках по порядку (Роман
     /// 19.10.2026: «Мария Васильева Королева (Алдашкина)»; п. 146).
-    fn dossier_title(mine: &[&Row]) -> String {
+    fn dossier_title(mine: &[&Row], married: Option<&str>) -> String {
         // Женщина: фамилия — по последнему событию, все прежние — в скобках
         // (Олег, Роман, Бэклог р. 3 п. 146: «основная фамилия должна быть по
         // последнему событию, а в скобках все фамилии, с которыми она
         // фигурировала ранее»). Мужская и женская формы одной фамилии — одна.
-        let Some(last) = Self::woman_last(mine) else { return Self::title(mine) };
-        let base = last.iof_modern();
-        let base_key = crate::records::surname_pair(&last.surname).0;
+        let Some(last) = Self::woman_last(mine) else { return Self::title(mine, married) };
+        let base = Self::woman_name(last, married);
+        let base_key = crate::records::surname_pair(married.unwrap_or(&last.surname)).0;
         let mut earlier: Vec<(String, String)> = Vec::new();
         for r in Self::by_time(mine) {
             for s in [r.maiden.trim(), r.surname.trim()] {
@@ -802,12 +832,21 @@ impl Index {
         rows.iter().rev().find(|r| r.role != "child").copied()
     }
 
+    /// Имя женщины по последнему событию; после венчания под девичьей — с
+    /// фамилией мужа (п. 180).
+    fn woman_name(last: &Row, married: Option<&str>) -> String {
+        match married {
+            Some(m) => { let [f, p, _] = last.modern(); [f, p, m].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ") }
+            None => last.iof_modern(),
+        }
+    }
+
     /// Строка списка: женщина — как в заголовке досье, фамилия последнего
     /// события (п. 146; проверяющий 19.10.2026: заголовок и список не должны
     /// расходиться), прежние — в «также».
-    fn title(mine: &[&Row]) -> String {
+    fn title(mine: &[&Row], married: Option<&str>) -> String {
         if let Some(last) = Self::woman_last(mine) {
-            return last.iof_modern();
+            return Self::woman_name(last, married);
         }
         mine.iter().rev().find(|r| r.role == "mother")
             .or_else(|| mine.iter().find(|r| r.role != "child")).or(mine.first())
@@ -1080,7 +1119,7 @@ pub fn dossier_in(index: &Index, key: &str, place: &str, f: &Filter) -> Dossier 
         (!theirs.is_empty()).then(|| index.hit(m, &theirs))
     }).collect()).unwrap_or_default();
     Dossier {
-        iof: Index::dossier_title(&mine),
+        iof: Index::dossier_title(&mine, n.and_then(|n| index.married[n].as_deref())),
         place: place.to_string(),
         ranks: ranks.into_iter().map(|r| r.0).collect(),
         mentions: mine.len(),
@@ -1648,6 +1687,57 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    /// Замер п. 180 на копии базы: сколько женщин получают фамилию мужа.
+    /// `GENMETRIC_SEARCH_DB=/копия.sqlite cargo test -p genmetric-core --release married_real -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn married_real() {
+        let Ok(path) = std::env::var("GENMETRIC_SEARCH_DB") else { return };
+        let conn = Connection::open(path).unwrap();
+        let index = Index::load(&conn).unwrap();
+        let women = (0..index.persons.len()).filter(|&n| index.persons[n].merged_into.is_none()
+            && index.persons[n].rows.iter().any(|&i| index.rows[i].role == "bride")).count();
+        let got: Vec<usize> = (0..index.persons.len()).filter(|&n| index.married[n].is_some()).collect();
+        println!("невест-досье {women}, с фамилией мужа {}", got.len());
+        for &n in got.iter().take(8) {
+            let mine: Vec<&Row> = index.persons[n].rows.iter().map(|&i| &index.rows[i]).collect();
+            println!("  {}", Index::dossier_title(&mine, index.married[n].as_deref()));
+        }
+    }
+
+    /// П. 180 (Олег, п. 34 и доп. 3): венчание есть, все записи женщины — под
+    /// девичьей фамилией. Заголовок — «Мужняя (Девичья)», поиск находит и
+    /// по фамилии мужа; последнее событие уже под фамилией мужа — как было.
+    #[test]
+    fn married_woman_under_maiden_name() {
+        let Some((path, conn)) = fresh("married180") else { return };
+        save_entry(&conn, &entry(2, 1886, 1, 2, "2", vec![
+            person("groom", 20, ("Петр", "Ильин", "Сидоров"), ("Петр", "Ильич"), "Ушаково", "крестьянин", "М"),
+            person("bride", 30, ("Анна", "Иванова", "Козлова"), ("Анна", "Ивановна"), "Ушаково", "девица", "Ж"),
+        ])).unwrap();
+        save_entry(&conn, &entry(1, 1890, 5, 6, "3", vec![
+            person("child", 10, ("Мария", "", ""), ("Мария", ""), "Ушаково", "", "Ж"),
+            person("godparent2", 30, ("Анна", "Иванова", "Козлова"), ("Анна", "Ивановна"), "Ушаково", "", "Ж"),
+        ])).unwrap();
+        let index = Index::load(&conn).unwrap();
+        let by = |q: &str| find_in(&index, &Filter { query: q.into(), ..all() }).persons;
+        let found = by("анна ивановна сидорова");
+        assert_eq!(found.iter().map(|h| h.iof.clone()).collect::<Vec<_>>(), vec!["Анна Ивановна Сидорова".to_string()],
+                   "находится по фамилии мужа");
+        assert_eq!(dossier_in(&index, &found[0].key, &found[0].place, &all()).iof, "Анна Ивановна Сидорова (Козлова)");
+        assert_eq!(by("анна козлова").len(), 1, "и по девичьей");
+        // Муж с «?» в фамилии — фамилии мужа нет.
+        save_entry(&conn, &entry(2, 1887, 1, 2, "4", vec![
+            person("groom", 20, ("Иван", "Ильин", "Лап?ин"), ("Иван", "Ильич"), "Ушаково", "крестьянин", "М"),
+            person("bride", 30, ("Ольга", "Петрова", "Носова"), ("Ольга", "Петровна"), "Ушаково", "девица", "Ж"),
+        ])).unwrap();
+        let index = Index::load(&conn).unwrap();
+        let olga = find_in(&index, &Filter { query: "ольга петровна".into(), ..all() }).persons;
+        assert_eq!(olga.iter().map(|h| h.iof.clone()).collect::<Vec<_>>(), vec!["Ольга Петровна Носова".to_string()]);
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
     /// Семья целиком, часть 2 (спека 2026-10-15-semya-celikom, п. 2.1–2.3):
     /// тёзки с разными жёнами, вдовый второй брак, с фамилией и без,
     /// женщина после замужества, долг п. 69.
@@ -2001,17 +2091,17 @@ mod tests {
         let hits = find_in(&index, &Filter { query: "петр губарев".into(), ..all() }).persons;
         let mut roles: Vec<(String, usize)> = hits.iter().map(|h| (h.role.clone(), h.mentions)).collect();
         roles.sort();
-        assert_eq!(roles, vec![("groom".to_string(), 1), ("list".to_string(), 1), ("list".to_string(), 2)],
-                   "жених — своё досье, старший из списков — одно на два списка, младший — своё");
-        let elder = hits.iter().find(|h| h.role == "list" && h.mentions == 2).unwrap();
-        let young = hits.iter().find(|h| h.role == "list" && h.mentions == 1).unwrap();
+        // П. 186 (Роман 17.12.2026): старший из списков (1865) и жених 1890
+        // года (25 лет, 1865) — один человек: одно досье, не «возможно».
+        assert_eq!(roles, vec![("groom".to_string(), 3), ("list".to_string(), 1)],
+                   "жених и старший из двух списков — одно досье, младший — своё");
+        let young = hits.iter().find(|h| h.role == "list").unwrap();
         let groom = hits.iter().find(|h| h.role == "groom").unwrap();
-        let d = dossier_in(&index, &elder.key, &elder.place, &all());
-        assert_eq!(d.possible.iter().map(|h| h.key.clone()).collect::<Vec<_>>(), vec![groom.key.clone()], "1865 ± — тот же жених, возможно");
-        assert_eq!(d.born_about.map(|(a, b)| a <= 1865 && 1865 <= b), Some(true));
-        let e = &d.events[0];
-        assert_eq!((e.section, e.entry_id, e.me.list.as_deref(), e.me.note.as_deref(), e.page.as_deref()),
-                   (4, old, Some("«Список избирателей» 1917"), Some("52, хлебопашество"), Some("2")));
+        let d = dossier_in(&index, &groom.key, &groom.place, &all());
+        assert!(d.possible.is_empty(), "влитый список — не «возможно»");
+        let e = d.events.iter().find(|e| e.section == 4 && e.entry_id == old).expect("строка списка в досье жениха");
+        assert_eq!((e.me.list.as_deref(), e.me.note.as_deref(), e.page.as_deref()),
+                   (Some("«Список избирателей» 1917"), Some("52, хлебопашество"), Some("2")));
         assert_eq!(e.book_arch, Some(voters));
         assert!(dossier_in(&index, &young.key, &young.place, &all()).possible.is_empty(), "р. ок. 1897 — не жених 1890 года");
         // Возраст из списка — ± 2 года, «около» (п. 175, Роман 17.12.2026:
@@ -2023,11 +2113,9 @@ mod tests {
         let nb = nil[0].born_about.expect("год не пропал");
         // Пересечение прежних разбросов: 1900−40 ± 4 и 1917−52 ± 6.
         assert_eq!(nb, (1859, 1864));
-        let g = dossier_in(&index, &groom.key, &groom.place, &all());
-        assert_eq!(g.possible.iter().map(|h| h.key.clone()).collect::<Vec<_>>(), vec![elder.key.clone()]);
         // Роль «в списке» выключается по отдельности, как другие.
         let off = Filter { query: "петр губарев".into(), skip: vec!["list".into()], ..all() };
-        assert_eq!(find_in(&index, &off).persons.len(), 1);
+        assert_eq!(find_in(&index, &off).persons.iter().map(|h| h.mentions).collect::<Vec<_>>(), vec![1]);
         // Тёзка из списка не снимает «†» с умершего по метрикам (проверяющий
         // 16.12.2026: у человека списка года смерти нет, и `died_in` молчал).
         let mut dead = person("deceased", 10, ("Иван", "Ильин", "Лапин"), ("Иван", "Ильич"), "Тестово", "крестьянин", "М");
@@ -2037,6 +2125,36 @@ mod tests {
         let index = Index::load(&conn).unwrap();
         assert_eq!(index.died_of("Иван Ильин Лапин", Some("Тестово")), Some(1900), "умерший с тёзкой в списке — «†»");
         assert_eq!(index.deaths().of("Иван Ильин Лапин", Some("Тестово")), Some(1900));
+        // П. 186: умер до года списка — «возможно», не одно досье (в списки
+        // попадают и умершие, Олег); двое из списка на одного отца —
+        // «возможно» у обоих.
+        let mut gone = person("deceased", 10, ("Кузьма", "Ильин", "Лапин"), ("Кузьма", "Ильич"), "Тестово", "крестьянин", "М");
+        gone.age_years = Some(60);
+        save_entry(&conn, &entry(3, 1900, 6, 6, "4", vec![gone])).unwrap();
+        row(voters, "Лапин Кузьма Ильич", "77");
+        let mut dad = person("father", 10, ("Сидор", "Ильин", "Лапин"), ("Сидор", "Ильич"), "Тестово", "крестьянин", "М");
+        dad.age_years = None;
+        save_entry(&conn, &entry(1, 1890, 3, 3, "5", vec![
+            person("child", 1, ("Нил", "", ""), ("Нил", ""), "Тестово", "", "М"), dad])).unwrap();
+        row(voters, "Лапин Сидор Ильич", "50");
+        row(voters, "Лапин Сидор Ильич", "60");
+        let index = Index::load(&conn).unwrap();
+        let kuzma = find_in(&index, &Filter { query: "кузьма лапин".into(), ..all() }).persons;
+        assert_eq!(kuzma.len(), 2, "умерший в 1900 и строка списка 1917 — разные досье");
+        assert!(kuzma.iter().all(|h| !dossier_in(&index, &h.key, &h.place, &all()).possible.is_empty()), "но «возможно»");
+        let sidor = find_in(&index, &Filter { query: "сидор лапин".into(), ..all() }).persons;
+        assert_eq!(sidor.len(), 3, "отец и два тёзки списка — три досье");
+        // Годы отца — только по роли (17–70): тёзка из списка — «возможно», не
+        // одно досье (ревьюер 17.12.2026: сын влился бы в отца).
+        let mut foma = person("father", 10, ("Фома", "Ильин", "Лапин"), ("Фома", "Ильич"), "Тестово", "крестьянин", "М");
+        foma.age_years = None;
+        save_entry(&conn, &entry(1, 1890, 4, 3, "6", vec![
+            person("child", 1, ("Нил", "", ""), ("Нил", ""), "Тестово", "", "М"), foma])).unwrap();
+        row(voters, "Лапин Фома Ильич", "60");
+        let index = Index::load(&conn).unwrap();
+        let foma = find_in(&index, &Filter { query: "фома лапин".into(), ..all() }).persons;
+        assert_eq!(foma.len(), 2, "годы отца только по роли — два досье");
+        assert!(foma.iter().all(|h| !dossier_in(&index, &h.key, &h.place, &all()).possible.is_empty()), "но «возможно»");
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

@@ -1001,14 +1001,18 @@ impl Index {
 
     /// Тёзки отца (тот же ИОФ и НП), которые могли быть отцом ребёнка года
     /// `year`: мужчина, жив, возраст 17–70 (Роман 16.12.2026), без своей семьи (ни одного
-    /// упоминания с супругом). Без сведений о годах рождения — не тёзка:
-    /// ложная связь хуже пустого места.
+    /// упоминания с супругом) — или уже венчанный к этому году (Олег, п. 185:
+    /// дети после венчания младшего тёзки, на 40 лет моложе, — его, а стояли у
+    /// старшего). Без сведений о годах рождения — не тёзка: ложная связь хуже
+    /// пустого места.
     fn namesakes(&self, father: usize, year: i64) -> Vec<usize> {
         let (key, place) = (Self::base_key(&self.persons[father].key), &self.persons[father].place);
         (0..self.persons.len()).filter(|&m| {
             let p = &self.persons[m];
             m != father && p.merged_into.is_none() && &p.place == place && Self::base_key(&p.key) == key
-                && !p.rows.iter().any(|&i| self.spouse[i].is_some() || self.rows[i].gender.as_deref() == Some("Ж"))
+                && !p.rows.iter().any(|&i| self.rows[i].gender.as_deref() == Some("Ж"))
+                && (!p.rows.iter().any(|&i| self.spouse[i].is_some())
+                    || p.rows.iter().any(|&i| self.rows[i].role == "groom" && self.rows[i].year.is_some_and(|w| w <= year)))
                 && p.died.is_none_or(|d| d + 1 >= year)
                 && match p.birth.and_then(|b| self.rows[b].year).map(|y| (y, y))
                     .or_else(|| if p.birth.is_some() { None } else { family::born_span(&self.rows, &p.rows) }) {
@@ -2213,6 +2217,35 @@ mod tests {
         assert_eq!(counts("семен ильич козлов"), vec![4], "отец, умерший до рождения сына, и родственник «отец» позже — одно досье");
         assert_eq!(counts("фома лукич носов"), vec![2], "тот же год без месяца — одно досье");
         assert_eq!(counts("илья федорович гусев"), vec![2], "«умершего крестьянина сын» — сам жив");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Тёзка со своей семьёй (Олег, п. 185): дети без матери после венчания
+    /// младшего тёзки — «возможно» и у него, до венчания (и до 17 лет) — нет.
+    #[test]
+    fn married_namesake_after_wedding() {
+        let Some((path, conn)) = fresh("family185") else { return };
+        let nik = |role: &str, age: Option<i64>| PersonInput { age_years: age, age_text: age.map(|a| a.to_string()),
+            ..person(role, 20, ("Никита", "Ильин", "Губин"), ("Никита", "Ильич"), "Тестово", "крестьянин", "М") };
+        let bride = |first: &str| person("bride", 30, (first, "Петрова", "Лапина"), (first, "Петровна"), "Тестово", "девица", "Ж");
+        let kid = |name: &str| person("child", 10, (name, "", ""), (name, ""), "", "", "М");
+        save_entry(&conn, &entry(2, 1795, 14, 1, "1", vec![nik("groom", Some(25)), bride("Анна")])).unwrap();
+        save_entry(&conn, &entry(2, 1817, 14, 1, "2", vec![nik("groom", Some(20)), bride("Мария")])).unwrap();
+        for (year, name) in [(1812, "Илья"), (1820, "Петр")] {
+            save_entry(&conn, &entry(1, year, 1, 3, "3", vec![kid(name), nik("father", None)])).unwrap();
+        }
+        let index = Index::load(&conn).unwrap();
+        let hits = find_in(&index, &Filter { query: "никита ильич губин".into(), ..all() }).persons;
+        assert_eq!(hits.len(), 2, "старший и младший тёзки — два досье");
+        let ds: Vec<Dossier> = hits.iter().map(|h| dossier_in(&index, &h.key, &h.place, &all())).collect();
+        let maybe = |d: &Dossier| d.maybe_children.iter().filter(|c| c.why == "namesake").filter_map(|c| c.event.year).collect::<Vec<_>>();
+        let own_maybe = |d: &Dossier| d.events.iter().filter(|e| d.maybe_own.contains(&e.entry_id)).filter_map(|e| e.year).collect::<Vec<_>>();
+        // Чьи бы ни были строки «отец», 1820 — «возможно» у другого и с
+        // пометкой у владельца; 1812 (младшему 15, не венчан) — ни у кого.
+        let all_maybe: Vec<i64> = ds.iter().flat_map(maybe).collect();
+        let all_own: Vec<i64> = ds.iter().flat_map(own_maybe).collect();
+        assert_eq!((all_maybe, all_own), (vec![1820], vec![1820]));
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

@@ -184,6 +184,8 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
    * и лишнее нажатие на каждом поле с подсказкой он ощущал как поломку.
    */
   function pick(item: Item) {
+    // Закрытое поле не меняется и выбором из перечня (ревьюер 17.12.2026, п. 183).
+    if (lock?.on) { closeList(); return; }
     justPicked.current = true;
     closeList();
     onChange(item.value);
@@ -200,7 +202,7 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (listOpen) setActive((i) => (i + 1) % items.length);
-      else if (browse && e.altKey) browseAll();
+      else if (browse && e.altKey && !lock?.on) browseAll();
       else focusNextField(e.currentTarget);
       return;
     }
@@ -252,7 +254,7 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
         data-skip={lock?.on || (skipFilled && value.trim()) ? "" : undefined}
         data-auto={auto ? "" : undefined}
         title={auto ? "Поле изменила программа сама (например, сняла «младенец» по возрасту) — проверьте" : undefined}
-        className={[action && value.trim() ? "withaction" : browse || lock ? "withbrowse" : "", lock?.on ? "locked" : "", auto ? "auto" : ""]
+        className={[action && value.trim() ? "withaction" : browse || lock ? "withbrowse" : "", browse && lock && !lock.on ? "withtwo" : "", lock?.on ? "locked" : "", auto ? "auto" : ""]
           .filter(Boolean).join(" ") || undefined}
         value={value}
         placeholder={placeholder}
@@ -285,7 +287,7 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
           onLeave?.(leaving, e.relatedTarget, wasTyped && real);
         }}
       />
-      {browse && (
+      {browse && !lock?.on && (
         <button
           type="button"
           className="browse"
@@ -304,7 +306,7 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
       {lock && (
         <button
           type="button"
-          className={lock.on ? "browse lock on" : "browse lock"}
+          className={["browse lock", lock.on ? "on" : "", browse && !lock.on ? "besidebrowse" : ""].filter(Boolean).join(" ")}
           tabIndex={-1}
           data-lock={lock.on ? "1" : "0"}
           title={lock.on

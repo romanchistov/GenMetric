@@ -51,6 +51,38 @@ const CHECK_KINDS = ["bool", "confession"];
  *  и своя текстовая колонка («Московский уезд») рода человека не знают —
  *  их нет (проверяющий 16.12.2026). */
 const GENDER_KINDS = ["estate", "occupation", "nationality", "citizenship", "education", "kinship"];
+/** Колонки без замка (Олег, п. 183: «у всех полей, кроме ФИО, возраста
+ *  нужен замок»). */
+const NO_LOCK = ["fio", "age"];
+
+/** Замки колонок строки (Олег, Роман 17.12.2026, п. 183) — как замок
+ *  вероисповедания: закрытое поле не правится, клавиши его обходят,
+ *  значение остаётся в следующей строке. Пол изначально закрыт и ставится
+ *  сам по имени; ошибся — открыть замок и исправить. Помнится у дела
+ *  (настройка прихода `list_locks_<дело>`). */
+function useListLocks(arch: number): [(c: Column) => boolean, (c: Column) => void, boolean] {
+  const key = `list_locks_${arch}`;
+  const [locks, setLocks] = useState<Record<string, boolean>>({});
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setReady(false);
+    invoke<string | null>("get_setting", { key })
+      .then((v) => { if (alive) { try { setLocks(v ? JSON.parse(v) : {}); } catch { setLocks({}); } setReady(true); } })
+      .catch((e) => report("Не удалось прочитать замки колонок", e));
+    return () => { alive = false; };
+  }, [key]);
+  const locked = (c: Column) => !NO_LOCK.includes(c.kind) && (locks[c.id] ?? c.kind === "sex");
+  const toggle = (c: Column) => {
+    // До чтения сохранённых замков щелчок их затёр бы (ревьюер 17.12.2026).
+    if (!ready) return;
+    const next = { ...locks, [c.id]: !locked(c) };
+    setLocks(next);
+    invoke("set_setting", { key, value: JSON.stringify(next) })
+      .catch((e) => report("Замок изменён, но не сохранён", e));
+  };
+  return [locked, toggle, ready];
+}
 
 /** Шаблон колонок — общая настройка `list_templates` (для всех приходов). */
 type Template = { name: string; columns: Omit<Column, "id">[] };
@@ -235,6 +267,10 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   const [page, setPage] = useState("");
   const [no, setNo] = useState("");
   const [vals, setVals] = useState<Record<string, string>>({});
+  const [locked, toggleLock, locksReady] = useListLocks(arch);
+  /** Значение переходит в следующую строку: «повторять» или замок (пол —
+   *  нет: он у каждой строки свой, по имени). */
+  const carries = (c: Column) => c.repeat || (locked(c) && c.kind !== "sex");
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -286,7 +322,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
           placed.current = true;
           if (!last) return;
           setPlace(last.place ?? ""); setPage(last.page ?? "");
-          const keep = Object.fromEntries(c.columns.filter((x) => x.repeat && last.vals[x.id]).map((x) => [x.id, last.vals[x.id]]));
+          const keep = Object.fromEntries(c.columns.filter((x) => carries(x) && last.vals[x.id]).map((x) => [x.id, last.vals[x.id]]));
           started.current = keep;
           setVals((v) => ({ ...keep, ...v }));
         }
@@ -294,6 +330,21 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
       .catch((e) => report("Не удалось прочитать список", e));
   }
   useEffect(load, [arch]);
+  // Замки прочитаны позже строк — закрытые поля новой строки получают
+  // значение последней строки (один раз за дело; набранное не трогается).
+  const lockFilled = useRef(false);
+  useEffect(() => { lockFilled.current = false; }, [arch]);
+  useEffect(() => {
+    if (!locksReady || lockFilled.current || !placed.current || editing !== null || cols.length === 0) return;
+    lockFilled.current = true;
+    const last = rows[rows.length - 1];
+    if (!last) return;
+    const add = Object.fromEntries(cols.filter((c) => carries(c) && last.vals[c.id] && !(vals[c.id] ?? "").trim())
+      .map((c) => [c.id, last.vals[c.id]]));
+    if (!Object.keys(add).length) return;
+    started.current = { ...started.current, ...add };
+    setVals((v) => ({ ...v, ...add }));
+  });
   // «Колонки…» сохранили на «Делах» — форма перечитывает колонки.
   useEffect(() => {
     const on = () => load();
@@ -318,12 +369,14 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   // 14.12.2026, Бэклог р. 3 п. 124).
   const typed = cols.some((c) => {
     const v = (vals[c.id] ?? "").trim();
-    return v !== "" && (!c.repeat || v !== (started.current[c.id] ?? "").trim());
+    // Перенесённое из прошлой строки — не набор, и после того как замок
+    // открыли (ревьюер 17.12.2026, п. 183).
+    return v !== "" && v !== (started.current[c.id] ?? "").trim();
   }) || note.trim() !== "";
   /** Значения «повторять» до открытия строки на правку — вернуть после неё. */
   const carried = useRef<Record<string, string>>({});
   const keepOf = (v: Record<string, string>) =>
-    Object.fromEntries(cols.filter((c) => c.repeat && v[c.id]).map((c) => [c.id, v[c.id]]));
+    Object.fromEntries(cols.filter((c) => carries(c) && v[c.id]).map((c) => [c.id, v[c.id]]));
   // Значение из прошлой строки — в форме пола новой (Роман 16.12.2026, п. 169:
   // «Русский-Русская, грамотен-не грамотна должно само переключаться, когда
   // вставляется из прошлой записи, но пол меняется»). Только новая строка и
@@ -336,7 +389,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     for (const c of cols) {
       const base = started.current[c.id];
       const cur = vals[c.id] ?? "";
-      if (!c.repeat || !GENDER_KINDS.includes(c.kind) || !base) continue;
+      if (!carries(c) || !GENDER_KINDS.includes(c.kind) || !base) continue;
       if (cur !== base && cur !== autoForm.current[c.id]) continue;
       const want = genderForm(base, rowSex);
       if (want !== cur) { next[c.id] = want; autoForm.current[c.id] = want; }
@@ -471,18 +524,36 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     }
   }
   // В `.fieldbody` — высота поля как в метрических книгах (Роман 14.12.2026, п. 128).
-  const plain = (value: string, onChange: (v: string) => void, attrs: Record<string, string> = {}) => (
-    <div className="fieldbody">
-      <input data-field value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={keys}
-             autoComplete="off" spellCheck={false} {...attrs} />
-    </div>
+  const lockButton = (c: Column) => (
+    <button type="button" className={locked(c) ? "browse lock on" : "browse lock"} tabIndex={-1}
+            data-lock={locked(c) ? "1" : "0"} data-list-lock={c.kind}
+            title={locked(c)
+              ? "Поле закрыто: не правится, клавиши его обходят. Нажмите, чтобы открыть"
+              : "Закрыть поле: значение останется, клавиши будут его обходить"}
+            aria-label={locked(c) ? "Открыть поле" : "Закрыть поле"}
+            onMouseDown={(e) => { e.preventDefault(); toggleLock(c); }}>
+      {locked(c) ? "🔒" : "🔓"}
+    </button>
   );
+  const plain = (value: string, onChange: (v: string) => void, attrs: Record<string, string> = {}, c?: Column) => {
+    const shut = !!c && locked(c);
+    return (
+      <div className="fieldbody">
+        <input data-field value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={keys}
+               autoComplete="off" spellCheck={false} {...attrs}
+               readOnly={shut} tabIndex={shut ? -1 : undefined} data-skip={shut ? "" : undefined}
+               className={[c ? "withbrowse" : "", shut ? "locked" : ""].filter(Boolean).join(" ") || undefined} />
+        {c && lockButton(c)}
+      </div>
+    );
+  };
 
   function field(c: Column) {
     const v = vals[c.id] ?? "";
     const set = (x: string) => setVals((p) => ({ ...p, [c.id]: x }));
     if (PLACE_KINDS.includes(c.kind)) {
-      return <Suggest label={c.title} kind="place" value={v} onChange={set} fix={(t, final) => placeCase(t, placeTypes(), final)} />;
+      return <Suggest label={c.title} kind="place" value={v} onChange={set} fix={(t, final) => placeCase(t, placeTypes(), final)}
+                      lock={{ on: locked(c), toggle: () => toggleLock(c) }} />;
     }
     // ФИО — поле ИОФ «фамилия первой»: подсказка людей прихода (и из
     // списков) и сверка имени и отчества (этап 2б, Роман 16.12.2026: «Всех
@@ -499,7 +570,14 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
                     // руками — когда имя пола не даёт.
                     const g = parsed?.gender === "Ж" ? "Ж" : parsed?.gender === "М" ? "М" : null;
                     setNameSex(g);
-                    if (!g || !sexCol || (editing !== null && text.trim() === openedFio.current)) return;
+                    if (!sexCol || (editing !== null && text.trim() === openedFio.current)) return;
+                    // Пол под замком ставит имя (п. 183): имя пола не даёт —
+                    // прежний пол от другого имени не остаётся (проверяющий 17.12.2026);
+                    // у строки на правке пол не стирается (ревьюер).
+                    if (!g) {
+                      if (locked(sexCol) && editing === null) setVals((p) => ((p[sexCol.id] ?? "") === "" ? p : { ...p, [sexCol.id]: "" }));
+                      return;
+                    }
                     const sex = g === "Ж" ? "ж" : "м";
                     setVals((p) => (sexWord(p[sexCol.id] ?? "") === g ? p : { ...p, [sexCol.id]: sex }));
                   }}
@@ -520,14 +598,19 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
                   }} />
       );
     }
-    if (c.kind === "estate") return <Suggest label={c.title} kind="rank_m" value={v} onChange={set} />;
-    if (c.kind === "kinship") return <Suggest label={c.title} kind="kinship" browse value={v} onChange={set} />;
+    const lock = { on: locked(c), toggle: () => toggleLock(c) };
+    if (c.kind === "estate") return <Suggest label={c.title} kind="rank_m" value={v} onChange={set} lock={lock} />;
+    if (c.kind === "kinship") return <Suggest label={c.title} kind="kinship" browse value={v} onChange={set} lock={lock} />;
     if (CHECK_KINDS.includes(c.kind)) {
       return (
         <div className="field">
           <label>{c.title}</label>
-          <input type="checkbox" data-field checked={v === "1"} onChange={(e) => set(e.target.checked ? "1" : "")}
-                 onKeyDown={(e) => { if (e.key === "Enter" && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); focusNextField(e.currentTarget, e.shiftKey ? -1 : 1); } }} />
+          <div className="fieldbody checkbody">
+            <input type="checkbox" data-field checked={v === "1"} onChange={(e) => set(e.target.checked ? "1" : "")}
+                   disabled={locked(c)} data-skip={locked(c) ? "" : undefined}
+                   onKeyDown={(e) => { if (e.key === "Enter" && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); focusNextField(e.currentTarget, e.shiftKey ? -1 : 1); } }} />
+            {lockButton(c)}
+          </div>
         </div>
       );
     }
@@ -535,7 +618,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
       <div className="field">
         <label>{c.title}</label>
         {plain(v, c.kind === "occupation" ? (x) => set(capFirst(x)) : set,
-               c.kind === "sex" ? { placeholder: "м/ж" } : {})}
+               c.kind === "sex" ? { placeholder: "м/ж" } : {}, NO_LOCK.includes(c.kind) ? undefined : c)}
       </div>
     );
   }

@@ -3677,7 +3677,8 @@ def incident_20261214_spiski_posle_sborki():
     check("колонки и строки списка читаются вместе (п. 123)",
           'Promise.all([invoke<{ columns: Column[] }>("list_case"' in lists and "started.current = keep;" in lists)
     check("«повторять», набранное руками, — набор (п. 124)",
-          "(!c.repeat || v !== (started.current[c.id] ?? \"\").trim())" in lists)
+          # С 17.12.2026 (п. 183): перенесённое («повторять» или замок) — не набор.
+          'return v !== "" && v !== (started.current[c.id] ?? "").trim();' in lists)
     check("поля «Блок» в форме нет, номер — только по делу (п. 133)",
           "data-list-block" not in lists and 'invoke<number>("list_next_no", { arch })' in lists)
     stmts = read("db/statements.sql")
@@ -4276,7 +4277,39 @@ def incident_20261217_familiya_muzha_v_poiske():
           and "Self::woman_name(last, married)" in srch)
     check("закреплено тестом крейта", "fn married_woman_under_maiden_name()" in read("src-tauri/core/src/search.rs"))
 
+
+def incident_20261217_tezka_venchan():
+    """Олег, ответы на сборки 16.12 (п. 28; Бэклог р. 3 п. 185): у старшего
+    тёзки дети за полвека, а дети после венчания младшего (на 40 лет моложе)
+    — его. Правило п. 105 брало в тёзки только неженатых. Тёзка, венчанный к
+    году ребёнка, — тоже «возможно»."""
+    srch = strip_comments(read("src-tauri/core/src/search.rs"))
+    check("тёзка со своей семьёй — «возможно», если венчан к году ребёнка",
+          'p.rows.iter().any(|&i| self.rows[i].role == "groom" && self.rows[i].year.is_some_and(|w| w <= year))' in srch)
+    check("закреплено тестом крейта", "fn married_namesake_after_wedding()" in read("src-tauri/core/src/search.rs"))
+
+
+def incident_20261217_zamki_spiska():
+    """Олег, ответы на сборки 16.12 (доп. 2; Бэклог р. 3 п. 183): «у всех
+    полей, кроме ФИО, возраста нужен замок»; пол — сам по имени, под замком
+    (Роман с Олегом). Закрытое поле не правится, Tab его обходит, значение
+    переходит в следующую строку."""
+    lists = strip_comments(read("src/lists.tsx"))
+    check("замок у колонок, кроме ФИО и возраста; пол закрыт изначально",
+          'const NO_LOCK = ["fio", "age"];' in lists
+          and '(locks[c.id] ?? c.kind === "sex")' in lists)
+    check("закрытое значение переходит в следующую строку (пол — нет)",
+          'const carries = (c: Column) => c.repeat || (locked(c) && c.kind !== "sex");' in lists
+          and "cols.filter((c) => carries(c) && v[c.id])" in lists)
+    check("закрытое поле — только чтение и вне Tab",
+          'readOnly={shut} tabIndex={shut ? -1 : undefined} data-skip={shut ? "" : undefined}' in lists)
+    sug = strip_comments(read("src/Suggest.tsx"))
+    check("закрытое поле с перечнем: выбор не меняет, «▾» скрыта (ревьюер)",
+          "if (lock?.on) { closeList(); return; }" in sug and "{browse && !lock?.on && (" in sug)
+
 ИНЦИДЕНТЫ = [
+    incident_20261217_tezka_venchan,
+    incident_20261217_zamki_spiska,
     incident_20261217_spisok_i_metrika_odno_dosje,
     incident_20261217_familiya_muzha_v_poiske,
     incident_20261217_if_otchestvo,

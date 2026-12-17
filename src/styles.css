@@ -971,6 +971,13 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
 /* Замок поля (вероисповедание): значок в поле, закрытое поле — приглушено. */
 .fieldbody .browse.lock { font-size: 0.72em; padding-top: 0.25em; filter: grayscale(1); opacity: 0.45; }
 .fieldbody .browse.lock.on { opacity: 0.85; }
+/* Замок рядом со стрелкой «▾» (родство в списке, п. 183): левее неё. */
+.fieldbody .browse.lock.besidebrowse { right: 1.7em; }
+.fieldbody input.withbrowse.withtwo { padding-right: 3em; }
+/* Флажок колонки списка с замком (п. 183): замок рядом с флажком, не
+   поверх поля. */
+.fieldbody.checkbody { display: flex; align-items: center; gap: 0.3em; }
+.fieldbody.checkbody .browse { position: static; }
 .fieldbody input.locked { color: var(--muted); background: transparent; cursor: default; }
 
 /* Замок причта — флажок в строке заголовка свёрнутого причта. */

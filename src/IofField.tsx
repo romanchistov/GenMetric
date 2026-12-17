@@ -236,8 +236,13 @@ export default function IofField({
   const wordIndex = tokens.length - 1;
   const currentWord = tokens[wordIndex] ?? "";
   const KINDS = surnameFirst ? ["surname", "first_name", "patronymic"] as const : ["first_name", "patronymic", "surname"] as const;
-  const kind = KINDS[Math.min(wordIndex, 2)];
-  const KIND_TITLE = (surnameFirst ? ["фамилия", "имя", "отчество"] : ["имя", "отчество", "фамилия"])[Math.min(wordIndex, 2)];
+  // Отмечено «ИФ» — второе слово фамилия, и подсказка — фамилий (Евгения,
+  // 16.12.2026, п. 171: «программа же предлагает отчество даже при нажатом
+  // чекбоксе "ИФ"», Enter брал отчество).
+  const ifSurname = !surnameFirst && !!nameSurname && wordIndex === 1;
+  const kind = ifSurname ? "surname" : KINDS[Math.min(wordIndex, 2)];
+  const KIND_TITLE = ifSurname ? "фамилия"
+    : (surnameFirst ? ["фамилия", "имя", "отчество"] : ["имя", "отчество", "фамилия"])[Math.min(wordIndex, 2)];
 
   // Разбор на имя, отчество и фамилию — на каждое изменение.
   //
@@ -435,7 +440,15 @@ export default function IofField({
                   return m === w.value || currentWord.trim().length >= w.value.length ? [w] : [{ ...w, value: m }, w];
                 })
                 .filter((w, i, all) => all.findIndex((x) => x.value === w.value) === i)
-            : foundWords;
+            : kind === "surname" && surnameFirst
+              // ФИО списка, пол строки ещё не известен (фамилию набирают
+              // первой): обе формы — «Аверин» и «Аверина» (Олег 17.12.2026,
+              // п. 182: «Пол меняется все время, а там только мужская»).
+              ? foundWords.flatMap((w) => {
+                  const f = feminineSurname(w.value), m = masculineSurname(w.value);
+                  return [w, ...[m, f].filter((v) => v !== w.value).map((v) => ({ ...w, value: v }))];
+                }).filter((w, i, all) => all.findIndex((x) => x.value === w.value) === i)
+              : foundWords;
         // Набранное слово само есть в списке — оно первым: «Александр» в
         // записи о смерти уступал первую строку частой «Александре», и выбрать
         // мужское имя было нечем (Роман 20.10.2026). В свёрнутом виде тогда —
@@ -466,8 +479,17 @@ export default function IofField({
         const alex = alexPins && typedNorm.length >= 2 && "алекс".startsWith(typedNorm)
           ? ordered.filter((w) => alexPins.includes(w.value.toLowerCase().replace(/ъ$/, "")))
           : [];
+        // Свёрнутый вид ФИО списка — фамилия вместе со своей парой формы
+        // (п. 182): иначе женская строка отрезалась, как только находились
+        // люди.
+        const top = ordered.slice(0, exactAt > 0 ? 2 : 1);
+        // Пара ищется по всему списку: поднятое набранное слово разводит
+        // пары, стоявшие рядом (ревьюер 17.12.2026).
+        const forms = top.length > 0 ? [feminineSurname(top[0].value), masculineSurname(top[0].value)] : [];
+        const pair = ordered.find((w) => !top.includes(w) && forms.includes(w.value));
+        if (kind === "surname" && surnameFirst && top.length > 0 && pair) top.push(pair);
         const shownWords = early && foundPersons.length > 0
-          ? (alex.length > 1 ? alex : ordered.slice(0, exactAt > 0 ? 2 : 1))
+          ? (alex.length > 1 ? alex : top)
           : ordered;
         setWords(shownWords);
         const namesFirst = early && shownWords.length > 0;
@@ -828,7 +850,15 @@ export default function IofField({
            title="Имя и фамилия: второе слово — фамилия, а не отчество"
            onMouseDown={(e) => e.preventDefault()}>
       <input type="checkbox" tabIndex={-1} checked={!!nameSurname}
-             onChange={(e) => onNameSurname(e.target.checked)} />
+             onChange={(e) => {
+               // Отметили, пока набирают второе слово, — подсказка сразу
+               // фамилий (п. 171): список перечитывается как после набора.
+               // Только когда вид подсказки и правда меняется (второе слово
+               // набирается) — иначе эффект не перезапустится и флаг набора
+               // остался бы поднятым (ревьюер 17.12.2026).
+               if (document.activeElement === inputEl.current && !surnameFirst && wordIndex === 1) typed.current = true;
+               onNameSurname(e.target.checked);
+             }} />
       ИФ
     </label>
   ) : null;
@@ -881,7 +911,7 @@ export default function IofField({
                 }}
               >
                 <span className="val">{w.value}</span>
-                {(wordIndex === NAME_AT || wordIndex === PATR_AT) && book.has(bookKey(wordIndex === NAME_AT ? "name" : "patr", w.value))
+                {(wordIndex === NAME_AT || (wordIndex === PATR_AT && !ifSurname)) && book.has(bookKey(wordIndex === NAME_AT ? "name" : "patr", w.value))
                   ? <span className="tier t4" data-book-word>как в книге</span>
                   : <span className={`tier t${w.tier}`}>{KIND_TITLE}</span>}
               </li>

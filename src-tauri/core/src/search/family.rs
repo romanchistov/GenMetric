@@ -268,17 +268,26 @@ fn loose_range(rows: &[Row], mine: &[usize]) -> Option<(i64, i64)> {
     order.iter().fold(None, |acc, &i| meet(acc, born_range(&rows[i])).unwrap_or(acc))
 }
 
+/// Разброс года рождения по возрасту из списка (п. 175, Роман 17.12.2026).
+const LIST_SPREAD: i64 = 2;
+
 /// Годы рождения по записанному возрасту — для экрана (задача 8, спека
 /// 2026-11-25-primernyj-god-rozhdeniya). Роман 25.11.2026: «разлёт от
 /// возраста … я бы взял 10%, может чуть больше, если ему 60 лет, то значит
 /// разбрось 6 лет» — 10 % с округлением вверх, не меньше 3 лет; ребёнок до
 /// 10 лет — ± 1 год. Склейка досье считает по-своему (`born_range`, ± 5).
-fn age_years_shown(r: &Row) -> Option<(i64, i64)> {
+/// `narrow` — список ± 2 года; без него — как метрика (запасной расчёт,
+/// когда возрасты в разных списках не сходятся).
+fn age_years_shown(r: &Row, narrow: bool) -> Option<(i64, i64)> {
     if !stated(r) {
         return None;
     }
     let y = r.year?;
     Some(match r.age_years {
+        // Список (перепись, избиратели): возраст записан со слов на дату
+        // списка — ± 2 года, «около» (Роман 17.12.2026, п. 175: у 52 лет в
+        // 1917 году было «1859–1871», ждал «около 1865»).
+        Some(a) if a > 10 && narrow && r.role == "list" => (y - a - LIST_SPREAD, y - a + LIST_SPREAD),
         Some(a) if a > 10 => {
             let d = ((a + 9) / 10).max(3);
             (y - a - d, y - a + d)
@@ -307,13 +316,29 @@ fn role_years_shown(r: &Row) -> Option<(i64, i64)> {
 /// неверный год хуже пустого места. Как показать (период или «ок.»), решает
 /// окно (`bornMark` в `src/dossier.ts`).
 pub(super) fn born_about(rows: &[Row], mine: &[usize]) -> Option<(i64, i64)> {
-    let common = |f: fn(&Row) -> Option<(i64, i64)>| {
+    born_years(rows, mine, true)
+}
+
+/// Годы рождения для связей («возможно», тёзки отца) — прежний разброс и у
+/// списков: узкий год экрана (п. 175) связи не меняет (ревьюер 17.12.2026).
+pub(super) fn born_span(rows: &[Row], mine: &[usize]) -> Option<(i64, i64)> {
+    born_years(rows, mine, false)
+}
+
+fn born_years(rows: &[Row], mine: &[usize], narrow: bool) -> Option<(i64, i64)> {
+    let common = |f: &dyn Fn(&Row) -> Option<(i64, i64)>| {
         mine.iter().filter_map(|&i| f(&rows[i])).try_fold(None, |acc, r| meet(acc, Some(r)))
     };
-    match common(age_years_shown) {
+    // Возрасты в двух списках расходятся больше, чем на ± 2 (40 в 1900 и 52
+    // в 1917) — прежний разброс, а не пропавший год (проверяющий 17.12.2026).
+    let by_age = match common(&|r| age_years_shown(r, narrow)) {
+        Err(()) => common(&|r| age_years_shown(r, false)),
+        ok => ok,
+    };
+    match by_age {
         Ok(Some(r)) => Some(r),
         Err(()) => None,
-        Ok(None) => common(role_years_shown).ok().flatten(),
+        Ok(None) => common(&role_years_shown).ok().flatten(),
     }
 }
 
@@ -1180,7 +1205,7 @@ pub(super) fn add_lists(rows: &mut Vec<Row>, persons: &mut Vec<Person>, lists: V
     // рождения не противоречат.
     let span = |persons: &[Person], rows: &[Row], n: usize| -> Option<(i64, i64)> {
         let p = &persons[n];
-        p.birth.and_then(|b| rows[b].year).map(|y| (y, y)).or_else(|| born_about(rows, &p.rows))
+        p.birth.and_then(|b| rows[b].year).map(|y| (y, y)).or_else(|| born_span(rows, &p.rows))
     };
     let mut by_base: HashMap<(String, String), Vec<usize>> = HashMap::new();
     for (n, p) in persons.iter().enumerate().take(first_list) {

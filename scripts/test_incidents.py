@@ -1063,7 +1063,11 @@ def incident_20261007_otvet_na_sborku_06_10():
     # показывается вовсе (Роман: «фантомное „Ив“ предлагаться не должно»);
     # вторая строка — только под поднятым набранным словом.
     check("подсказка ИОФ: есть персоны — одна словарная строка (и набранное слово, если оно поднято первым, — 20.10.2026)",
-          "(alex.length > 1 ? alex : ordered.slice(0, exactAt > 0 ? 2 : 1))" in iof)  # 11.11.2026 — исключение «Ал» (п. 134)
+          "const top = ordered.slice(0, exactAt > 0 ? 2 : 1);" in iof
+          and "(alex.length > 1 ? alex : top)" in iof  # 11.11.2026 — исключение «Ал» (п. 134)
+          # 17.12.2026 — пара формы фамилии только в ФИО списка (п. 182)
+          and 'if (kind === "surname" && surnameFirst && top.length > 0 && pair' in iof
+          and iof.count("top.push(") == 1)
     check("п. 128 (06.11.2026): не поднятое словарное слово второй строкой не встаёт",
           "exactFound > 1 ? [sexed[0], sexed[exactFound]" not in iof)
     check("НП умершего идёт родственнику у любого умершего, не только у младенца",
@@ -4194,7 +4198,58 @@ def incident_20261217_knopki_raznoj_vysoty():
     css = read("src/styles.css")
     check("кнопки панели прихода — одной высоты", ".parishactions.parishbuttons { align-items: stretch; }" in css)
 
+
+def incident_20261217_if_otchestvo():
+    """Евгения, чат 16.12.2026 (Бэклог р. 3 п. 171): «программа же предлагает
+    отчество даже при нажатом чекбоксе "ИФ"» — вид подсказки шёл по номеру
+    слова, Enter брал отчество вместо фамилии. При «ИФ» второе слово —
+    подсказка фамилий."""
+    iof = strip_comments(read("src/IofField.tsx"))
+    check("«ИФ»: второе слово подсказывается фамилией",
+          "const ifSurname = !surnameFirst && !!nameSurname && wordIndex === 1;" in iof
+          and 'const kind = ifSurname ? "surname" : KINDS[' in iof)
+
+
+def incident_20261217_familiya_v_dvuh_formah():
+    """Олег, ответы 17.12.2026 (п. 182): в ФИО списка подсказка фамилии —
+    только мужская форма («Аверин»), а пол строки меняется постоянно. Пока
+    пол не известен — обе формы."""
+    iof = strip_comments(read("src/IofField.tsx"))
+    check("ФИО списка: фамилия в мужской и женской форме",
+          'kind === "surname" && surnameFirst' in iof
+          and "const f = feminineSurname(w.value), m = masculineSurname(w.value);" in iof)
+    check("свёрнутый вид не отрезает пару формы",
+          'const pair = ordered.find((w) => !top.includes(w) && forms.includes(w.value));' in iof
+          and 'if (kind === "surname" && surnameFirst && top.length > 0 && pair) top.push(pair);' in iof
+          and iof.count("top.push(") == 1)
+
+
+def incident_20261217_hover_vyrazhennee():
+    """Роман 16.12.2026 (п. 172): подсветка строки под мышью — «надо сделать
+    более выраженным». На стенде выбрал вариант 4 — затемнение 30 %."""
+    css = read("src/styles.css")
+    check("строка под мышью — затемнение 30 %",
+          "background-image: linear-gradient(rgba(30, 60, 100, 0.3), rgba(30, 60, 100, 0.3));" in css)
+
+
+def incident_20261217_god_rozhdeniya_spiska():
+    """Роман, ответы 17.12.2026 (п. 175): у человека из списка с возрастом
+    52 в 1917 году — «р. 1859–1871», ждал «около 1865». Возраст списка —
+    ± 2 года (Rust и шим стенда), проверка — тест крейта."""
+    fam = strip_comments(read("src-tauri/core/src/search/family.rs"))
+    check("год рождения из списка — ± 2 года", 'Some(a) if a > 10 && narrow && r.role == "list" => (y - a - LIST_SPREAD, y - a + LIST_SPREAD)' in fam
+          and "born_years(rows, mine, true)" in fam
+          and "const LIST_SPREAD: i64 = 2;" in fam)
+    check("закреплено тестом крейта", "assert_eq!(yb.1 - yb.0, 4" in read("src-tauri/core/src/search.rs"))
+    check("связи («возможно», тёзки) — прежним разбросом, узкий год только на экране",
+          "or_else(|| born_span(rows, &p.rows))" in fam and "family::born_span(&self.rows, &p.rows)" in read("src-tauri/core/src/search.rs"))
+    check("списки не сходятся — год не пропадает", "Err(()) => common(&|r| age_years_shown(r, false))," in fam)
+
 ИНЦИДЕНТЫ = [
+    incident_20261217_if_otchestvo,
+    incident_20261217_familiya_v_dvuh_formah,
+    incident_20261217_god_rozhdeniya_spiska,
+    incident_20261217_hover_vyrazhennee,
     incident_20261217_enter_v_voprose,
     incident_20261217_polosa_posle_otmeny,
     incident_20261217_okno_papki_samo,

@@ -1491,7 +1491,8 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
 .facts.review tr:hover td,
 .reviewgroupitems li:hover,
 .archrow:hover {
-  background-image: linear-gradient(rgba(30, 60, 100, 0.1), rgba(30, 60, 100, 0.1));
+  /* 30 % — вариант 4 со стенда (Роман 17.12.2026, п. 172: «более выраженным»). */
+  background-image: linear-gradient(rgba(30, 60, 100, 0.3), rgba(30, 60, 100, 0.3));
 }
 
 /* «Отнести к имени» после «Оставить как в книге» (п. 140). */

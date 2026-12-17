@@ -612,6 +612,10 @@ def main() -> int:
         db.executescript("INSERT INTO arch_case (id, village) VALUES (9001, 'Проба');"
                          "INSERT INTO arch_case (id, village, doc_kind, list_columns) VALUES (9002, 'Проба', 'list', '[]');"
                          "INSERT INTO list_row (arch_id, vals) VALUES (9002, '{}');")
+        # Пометку написания из книги стёрли в программе (п. 115) — повторное
+        # обновление не возвращает её из упоминаний (метка doc_note_filled;
+        # ревьюер 16.12.2026, Н3).
+        db.execute("UPDATE person_index SET doc_note = NULL WHERE iof = 'Пётр Сидоров'")
         db.commit()
         db.close()
 
@@ -624,6 +628,8 @@ def main() -> int:
               and db.execute("SELECT count(*) FROM list_row WHERE arch_id = 9002").fetchone()[0] == 1)
         check("повторное обновление ничего не сломало",
               db.execute("SELECT count(*) FROM lookup WHERE value='мещанин города Юрьевца'").fetchone()[0] == 1)
+        check("повторное обновление не возвращает стёртую пометку написания из книги (п. 115)",
+              db.execute("SELECT doc_note FROM person_index WHERE iof = 'Пётр Сидоров'").fetchone()[0] is None)
         check("повторная уборка ничего больше не убрала и записей не тронула",
               db.execute("SELECT count(*) FROM lookup WHERE kind='rank_m'").fetchone()[0] == 54
               and snapshot(db, snap_columns)[1] == before)

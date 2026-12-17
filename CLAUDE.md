@@ -26,7 +26,7 @@
 
     python3 db/build_seed.py src-tauri/resources/seed.sqlite   # собрать базу поставки
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 57, ошибок 0»
-    python3 db/test_upgrade.py                                  # → «Итог: успешно 111, ошибок 0»
+    python3 db/test_upgrade.py                                  # → «Итог: успешно 112, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 146, ошибок 0»
     python3 db/test_suggest.py                                  # → «Итого: 97 ок, 0 ошибок»
@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 62, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 257, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 797, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 805, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -1053,7 +1053,7 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 идёт на «Дела» с открытой сверкой. Новый путь, которым кончается правка, —
 через `restoreAfterEdit`; очистка формы программой — с `notFromReview`.
 Строка под мышью темнее (п. 114) — слоем `background-image`, цвет пола
-остаётся. Стенд s152.
+остаётся; с 17.12.2026 — 30 % (п. 172, Роман выбрал на стенде). Стенд s152.
 
 **Ребёнок по смерти — по году рождения и венчанию** (с 15.12.2026, Ruslan,
 п. 139): `family()` в `src/dossier.ts` не отдаёт ребёнка жене, венчанной
@@ -1077,7 +1077,9 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 отдельный человек, строки разных списков с тем же ключом и НП — один, если
 годы рождения ± 5; с метрическими досье — только «возможно» (тот же ключ
 без номера, НП, годы рождения пересекаются). Возраст списка — записанный
-(`stated`), год рождения ± 10 %. «Открыть» у строки — дело-список и строка
+(`stated`), год рождения ± 2 года — «около» (`LIST_SPREAD`, п. 175, Роман
+17.12.2026; метрика — ± 10 %; списки не сходятся — ± 10 %). Связи
+(«возможно», тёзки отца) — `born_span`, прежним разбросом. Стенд s160. «Открыть» у строки — дело-список и строка
 в форме (`openEntry(4, id, arch)` в `App.tsx`, `openRow` у `ListForm`).
 Копия — в шиме. Отец в «Поиске» — до 70 лет (Роман 16.12.2026; на копиях
 баз Олега и Бориса — +2 и +1 персона). У списков Excel нет (Роман: «Только
@@ -1101,7 +1103,9 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 `records::fio_prefix_matches`) и строки списков (`records::list_people`,
 блок `list_people_suggest`); выбор ставит пустые НП и пол строки. Копия —
 в шиме. Enter/Ctrl+Enter при открытом списке выбирают слово — стенды жмут
-Esc. «Стр.» списка идёт за сканом (`useEntryScan` в `lists.tsx`, п. 150).
+Esc. Фамилия в подсказке ФИО — в обеих формах, и в свёрнутом виде
+(п. 182). При «ИФ» второе слово подсказывается фамилией (`ifSurname`,
+п. 171; отметка во время набора перечитывает список). Стенд s160. «Стр.» списка идёт за сканом (`useEntryScan` в `lists.tsx`, п. 150).
 Заголовок досье женщины — фамилия последнего события, прежние — в
 скобках по порядку (`woman_last`, `dossier_title`, п. 146; копия — в
 шиме). Тест `people_for_fio_field`, `woman_title_by_last_event`; стенд

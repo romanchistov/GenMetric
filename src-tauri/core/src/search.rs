@@ -971,7 +971,8 @@ impl Index {
             m != father && p.merged_into.is_none() && &p.place == place && Self::base_key(&p.key) == key
                 && !p.rows.iter().any(|&i| self.spouse[i].is_some() || self.rows[i].gender.as_deref() == Some("Ж"))
                 && p.died.is_none_or(|d| d + 1 >= year)
-                && match p.birth.and_then(|b| self.rows[b].year).map(|y| (y, y)).or_else(|| self.born_about(m)) {
+                && match p.birth.and_then(|b| self.rows[b].year).map(|y| (y, y))
+                    .or_else(|| if p.birth.is_some() { None } else { family::born_span(&self.rows, &p.rows) }) {
                     Some((b0, b1)) => year - b1 <= 70 && year - b0 >= 17,
                     None => false,
                 }
@@ -1990,6 +1991,11 @@ mod tests {
         row(voters, "Губарев Петр Сергеевич", "20");
         let census = list("Перепись", 1920);
         row(census, "Губарев Петр Сергеевич", "55");
+        // Возрасты в двух списках расходятся на 5 лет (1860 и 1865): ± 2 не
+        // пересекаются — год не пропадает, остаётся прежний разброс.
+        let early_list = list("Посемейный список", 1900);
+        row(early_list, "Сомов Нил Петрович", "40");
+        row(voters, "Сомов Нил Петрович", "52");
 
         let index = Index::load(&conn).unwrap();
         let hits = find_in(&index, &Filter { query: "петр губарев".into(), ..all() }).persons;
@@ -2008,6 +2014,15 @@ mod tests {
                    (4, old, Some("«Список избирателей» 1917"), Some("52, хлебопашество"), Some("2")));
         assert_eq!(e.book_arch, Some(voters));
         assert!(dossier_in(&index, &young.key, &young.place, &all()).possible.is_empty(), "р. ок. 1897 — не жених 1890 года");
+        // Возраст из списка — ± 2 года, «около» (п. 175, Роман 17.12.2026:
+        // у 52 лет в 1917 году было «1859–1871», ждал «около 1865»).
+        let yb = dossier_in(&index, &young.key, &young.place, &all()).born_about.unwrap();
+        assert_eq!(yb.1 - yb.0, 4, "{yb:?}");
+        let nil = find_in(&index, &Filter { query: "нил сомов".into(), ..all() }).persons;
+        assert_eq!(nil.iter().map(|h| h.mentions).collect::<Vec<_>>(), vec![2], "два списка — один человек");
+        let nb = nil[0].born_about.expect("год не пропал");
+        // Пересечение прежних разбросов: 1900−40 ± 4 и 1917−52 ± 6.
+        assert_eq!(nb, (1859, 1864));
         let g = dossier_in(&index, &groom.key, &groom.place, &all());
         assert_eq!(g.possible.iter().map(|h| h.key.clone()).collect::<Vec<_>>(), vec![elder.key.clone()]);
         // Роль «в списке» выключается по отдельности, как другие.

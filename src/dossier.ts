@@ -282,6 +282,16 @@ export type Family = {
  *  строки — год смерти, рождения в базе нет (п. 149). */
 export type FamilyChild = { event: DossierEvent; child: Mention | undefined; godparents: Mention[]; byDeath?: boolean };
 
+/** Тот же супруг: та же персона (ключ и место) — муж под описками фамилии
+ *  один человек (п. 188, Роман 17.12.2026) — или то же имя в современном
+ *  написании. */
+function sameSpouse(a: Mention | undefined, b: Mention | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  if (a.key && a.key === b.key && a.place === b.place) return true;
+  const name = (m: Mention) => m.iof_modern.toLowerCase().replace(/ё/g, "е");
+  return name(a) === name(b);
+}
+
 export function family(events: DossierEvent[]): Family {
   const marriages = events
     .filter((e) => e.me.role_code === "groom" || e.me.role_code === "bride")
@@ -289,9 +299,9 @@ export function family(events: DossierEvent[]): Family {
   const spouses: Family["spouses"] = [];
   for (const e of events.filter((x) => x.me.role_code === "father" || x.me.role_code === "mother")) {
     const spouse = one(e, e.me.role_code === "father" ? "mother" : "father");
-    // Одна и та же жена в разных записях — по современному ИОФ; регистр и «ё» не важны.
-    const key = (m: Mention | undefined) => (m ? m.iof_modern.toLowerCase().replace(/ё/g, "е") : "");
-    let group = spouses.find((g) => key(g.spouse) === key(spouse));
+    // Одна и та же жена в разных записях — та же персона или тот же
+    // современный ИОФ; регистр и «ё» не важны.
+    let group = spouses.find((g) => sameSpouse(g.spouse, spouse));
     if (!group) spouses.push(group = { spouse, children: [] });
     group.children.push({ event: e, child: one(e, "child"), godparents: of(e, "godparent*") });
   }
@@ -313,17 +323,16 @@ export function family(events: DossierEvent[]): Family {
     // самой записи мать правило не трогает — запись главнее.
     const otherParent = of(e, "deceased_relative", "deceased_parent")
       .find((p) => p.key !== e.me.key && /^(отец|мать)/i.test((p.kinship ?? "").trim()));
-    const key = (m: Mention | undefined) => (m ? m.iof_modern.toLowerCase().replace(/ё/g, "е") : "");
     const firstYear = (g: Family["spouses"][number]) => Math.min(...g.children.map((c) => c.event.year ?? Infinity));
     const wed = (g: Family["spouses"][number]) => {
-      const ys = marriages.filter((x) => g.spouse && x.spouse && key(x.spouse) === key(g.spouse) && x.event.year != null)
+      const ys = marriages.filter((x) => g.spouse && x.spouse && sameSpouse(x.spouse, g.spouse) && x.event.year != null)
         .map((x) => x.event.year as number);
       return ys.length ? Math.min(...ys) : null;
     };
     const entry: FamilyChild = { event: e, child: { ...child, died: child.died ?? e.year }, godparents: [], byDeath: true };
     const born = childYear(entry);
     const after = (g: Family["spouses"][number]) => { const w = wed(g); return w !== null && born !== null && w > born; };
-    let group = otherParent ? spouses.find((g) => key(g.spouse) === key(otherParent)) : undefined;
+    let group = otherParent ? spouses.find((g) => sameSpouse(g.spouse, otherParent)) : undefined;
     if (!group && !otherParent) {
       group = spouses.filter((g) => (e.year == null || firstYear(g) <= e.year) && !after(g))
         .sort((a, b) => firstYear(b) - firstYear(a))[0]
@@ -331,7 +340,7 @@ export function family(events: DossierEvent[]): Family {
     }
     if (!group) {
       const spouse = otherParent;
-      group = spouses.find((g) => key(g.spouse) === key(spouse));
+      group = spouses.find((g) => sameSpouse(g.spouse, spouse));
       if (!group) spouses.push(group = { spouse, children: [] });
     }
     group.children.push(entry);

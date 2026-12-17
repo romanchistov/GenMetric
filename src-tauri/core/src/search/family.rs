@@ -612,6 +612,43 @@ fn same_spouse(a: &Row, b: &Row) -> bool {
     name && (woman(a) || woman(b) || fits(&a.sur_base, &b.sur_base))
 }
 
+/// Та же жена для п. 188: имя (по корню вариантов или записанное) и
+/// отчество — оба есть и те же. Строже `same_spouse`: здесь жена — главный
+/// довод, что мужья с разными фамилиями — один человек.
+fn same_wife(a: &Row, b: &Row) -> bool {
+    let name = (!a.first_c.is_empty() && a.first_c == b.first_c) || (!a.first_n.is_empty() && a.first_n == b.first_n);
+    name && !a.patr_n.is_empty() && a.patr_n == b.patr_n
+}
+
+/// Фамилия — описка другой (п. 188). Что описка, а что другая фамилия,
+/// — по перебору пар на копиях баз (ревьюер 17.12.2026):
+/// - отпало начало: короткая — конец длинной, не короче пяти букв, отпало не
+///   больше трёх («ипполитов» — «политов», «воспин» — «оспин»);
+/// - одна буква другая: гласная вместо гласной («балашев» — «балашов»,
+///   «кандаков» — «кондаков») или последняя буква («нехорошев» —
+///   «нехорошей»); согласная в начале или в середине — другая фамилия
+///   («бусин» — «русин», «комков» — «котков»);
+/// - одна лишняя буква не в начале, если короткая не короче семи букв
+///   («сиротин» — «сироткин»; «белов» — «белков» — разные).
+/// Две правки — нет: «горельцов» — «стрельцов».
+pub(super) fn surname_variant(a: &str, b: &str) -> bool {
+    let (x, y): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let (short, long) = if x.len() <= y.len() { (&x, &y) } else { (&y, &x) };
+    if short.len() >= 5 && long.len() - short.len() <= 3 && long.ends_with(short) {
+        return true;
+    }
+    const VOWELS: &str = "аеёиоуыэюя";
+    if short.len() == long.len() {
+        let diff: Vec<usize> = (0..short.len()).filter(|&i| short[i] != long[i]).collect();
+        return match diff[..] {
+            [i] => i == short.len() - 1 || (VOWELS.contains(short[i]) && VOWELS.contains(long[i])),
+            _ => false,
+        };
+    }
+    long.len() == short.len() + 1 && short.len() >= 7
+        && (1..long.len()).any(|k| long[..k] == short[..k] && long[k + 1..] == short[k..])
+}
+
 /// Похожие имена — варианты написания одного: общее начало из четырёх и
 /// более букв или не больше двух правок («соломония» — «соломонида»,
 /// «евфросиния» — «ефросиния»).
@@ -847,6 +884,37 @@ fn unite(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], spouse: &
                 [b] => { join(&mut parent, &mut ranges, a, b); }
                 _ => maybe.extend(fit.into_iter().map(|b| (a, b))),
             }
+        }
+        // 2.2а (п. 188, Роман 17.12.2026: «Иполитов», потом «Политов», жена та
+        // же): фамилии у обоих есть, но разные, а жена та же по имени и
+        // отчеству. Фамилии — описка одна другой (`surname_variant`) и пара
+        // единственная у обоих — одно досье; иначе «возможно». Жена сольётся
+        // сама на шаге 2.3: муж уже один.
+        // Только мужчины: женщину шаг 2.3 сводит по мужу, а фамилии у неё в
+        // браке и так разные.
+        let named: Vec<usize> = list.iter().copied().filter(|&a| !surname(a).is_empty() && !female(&persons[a], rows)).collect();
+        let mut pairs: Vec<(usize, usize, bool)> = Vec::new();
+        for (x, &a) in named.iter().enumerate() {
+            for &b in &named[x + 1..] {
+                let (sa, sb) = (surname(a), surname(b));
+                if sa == sb || split.contains(&(a, b)) || died_before(rows, &persons[a].rows, &persons[b].rows) {
+                    continue;
+                }
+                let (wa, wb) = (wives(a), wives(b));
+                if !wa.iter().any(|&x| wb.iter().any(|&y| same_wife(&rows[x], &rows[y]))) {
+                    continue;
+                }
+                if meet(ranges[root(&mut parent, a)], ranges[root(&mut parent, b)]).is_ok() {
+                    pairs.push((a, b, surname_variant(&sa, &sb)));
+                }
+            }
+        }
+        let close = |p: usize| pairs.iter().filter(|&&(a, b, v)| v && (a == p || b == p)).count();
+        for &(a, b, variant) in &pairs {
+            if variant && close(a) == 1 && close(b) == 1 && join(&mut parent, &mut ranges, a, b) {
+                continue;
+            }
+            maybe.push((a, b));
         }
     }
 

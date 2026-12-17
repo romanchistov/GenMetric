@@ -220,5 +220,15 @@ console.log("\nСвоё рождение (спека 2026-10-15-semya-celikom)\n
         && eventKind(m("father", "Иван Капитонов")) === "own");
 }
 
+{
+  // П. 188: муж под описками фамилии — одна персона (ключ), у жены — один отец детей.
+  const anna = m("mother", "Анна Иванова", { iof_modern: "Анна Ивановна", gender: "Ж" });
+  const f1 = m("father", "Петр Ильин Ипполитов", { key: "петр ильич политов", iof_modern: "Петр Ильич Ипполитов" });
+  const f2 = m("father", "Петр Ильин Политов", { key: "петр ильич политов", iof_modern: "Петр Ильич Политов" });
+  const fm = family([ev(1, anna, [m("child", "Илья"), f1], { entry_id: 1, year: 1890 }), ev(1, anna, [m("child", "Иван"), f2], { entry_id: 2, year: 1894 })]);
+  check("муж под описками фамилии — один «отец детей» (п. 188)", fm.spouses.length === 1 && fm.spouses[0].children.length === 2,
+        fm.spouses.map((g) => g.spouse?.iof).join(" | "));
+}
+
 console.log(`\nИтог: успешно ${ok}, ошибок ${bad}`);
 process.exit(bad ? 1 : 0);

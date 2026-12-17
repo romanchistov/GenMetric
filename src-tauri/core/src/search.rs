@@ -789,8 +789,15 @@ impl Index {
         // (Олег, Роман, Бэклог р. 3 п. 146: «основная фамилия должна быть по
         // последнему событию, а в скобках все фамилии, с которыми она
         // фигурировала ранее»). Мужская и женская формы одной фамилии — одна.
-        let Some(last) = Self::woman_last(mine) else { return Self::title(mine, married) };
-        let base = Self::woman_name(last, married);
+        // Мужчина под разными фамилиями (описка, п. 188: «Ипполитов», потом
+        // «Политов») — так же: последняя, прежние — в скобках.
+        let (last, base) = match Self::woman_last(mine) {
+            Some(last) => (last, Self::woman_name(last, married)),
+            None => match Self::man_last(mine) {
+                Some(last) => (last, last.iof_modern()),
+                None => return Self::title(mine, married),
+            },
+        };
         let base_key = crate::records::surname_pair(married.unwrap_or(&last.surname)).0;
         let mut earlier: Vec<(String, String)> = Vec::new();
         for r in Self::by_time(mine) {
@@ -809,6 +816,18 @@ impl Index {
         } else {
             format!("{base} ({})", earlier.into_iter().map(|(_, s)| s).collect::<Vec<_>>().join(", "))
         }
+    }
+
+    /// Мужчина, записанный под разными фамилиями, — последнее по времени
+    /// упоминание с фамилией (не своё рождение); одна фамилия — нет.
+    fn man_last<'a>(mine: &[&'a Row]) -> Option<&'a Row> {
+        let mut keys = mine.iter().filter(|r| r.role != "child" && !r.surname.trim().is_empty() && !r.surname.contains('?'))
+            .map(|r| crate::records::surname_pair(r.surname.trim()).0);
+        let first = keys.next()?;
+        if keys.all(|k| k == first) {
+            return None;
+        }
+        Self::by_time(mine).into_iter().rev().find(|r| r.role != "child" && !r.surname.trim().is_empty() && !r.surname.contains('?'))
     }
 
     /// Упоминания по дате события: год, месяц, день (ревьюер 16.12.2026:
@@ -847,6 +866,9 @@ impl Index {
     fn title(mine: &[&Row], married: Option<&str>) -> String {
         if let Some(last) = Self::woman_last(mine) {
             return Self::woman_name(last, married);
+        }
+        if let Some(last) = Self::man_last(mine) {
+            return last.iof_modern();
         }
         mine.iter().rev().find(|r| r.role == "mother")
             .or_else(|| mine.iter().find(|r| r.role != "child")).or(mine.first())
@@ -1706,6 +1728,80 @@ mod tests {
         for &n in got.iter().take(8) {
             let mine: Vec<&Row> = index.persons[n].rows.iter().map(|&i| &index.rows[i]).collect();
             println!("  {}", Index::dossier_title(&mine, index.married[n].as_deref()));
+        }
+    }
+
+    /// П. 188 (Роман 17.12.2026: «Иполитов», потом «Политов», жена та же):
+    /// мужчина, фамилия которого — описка другой, при той же жене по имени и
+    /// отчеству — одно досье с обеими фамилиями, и жена одна; совсем другая
+    /// фамилия — «возможно».
+    #[test]
+    fn same_man_misspelled_surname() {
+        let Some((path, conn)) = fresh("family188") else { return };
+        let man = |first: &str, patr: (&str, &str), sur: &str, age: i64| person("father", age, (first, patr.0, sur), (first, patr.1), "Тестово", "крестьянин", "М");
+        let wife = |first: &str, patr: (&str, &str), sur: &str, age: i64| PersonInput { sort_order: 20, ..person("mother", age, (first, patr.0, sur), (first, patr.1), "Тестово", "", "Ж") };
+        let kid = |name: &str| person("child", 10, (name, "", ""), (name, ""), "", "", "М");
+        let birth = |year: i64, k: &str, f: PersonInput, m: PersonInput| { save_entry(&conn, &entry(1, year, 1, 3, "1", vec![kid(k), f, m])).unwrap(); };
+        let (ilya, ivan, petr) = (("Ильин", "Ильич"), ("Иванова", "Ивановна"), ("Петрова", "Петровна"));
+        // Отпало начало фамилии: одно досье, и жена одна.
+        birth(1890, "Илья", man("Петр", ilya, "Ипполитов", 30), wife("Анна", ivan, "Ипполитова", 25));
+        birth(1894, "Иван", man("Петр", ilya, "Политов", 34), wife("Анна", ivan, "Политова", 29));
+        // Совсем другая фамилия при той же жене — «возможно».
+        birth(1890, "Илья", man("Семен", ilya, "Носов", 30), wife("Марфа", petr, "Носова", 25));
+        birth(1894, "Иван", man("Семен", ilya, "Кротов", 34), wife("Марфа", petr, "Кротова", 29));
+        // Похожая фамилия, но жёны разные — разные люди, без «возможно».
+        birth(1890, "Илья", man("Павел", ilya, "Сиротин", 30), wife("Дарья", ivan, "Сиротина", 25));
+        birth(1894, "Иван", man("Павел", ilya, "Сироткин", 34), wife("Ольга", petr, "Сироткина", 29));
+
+        let index = Index::load(&conn).unwrap();
+        let find = |text: &str| find_in(&index, &Filter { query: text.into(), ..all() }).persons;
+        let open = |h: &PersonHit| dossier_in(&index, &h.key, &h.place, &all());
+        let petr_hits = find("петр ильич");
+        assert_eq!(petr_hits.iter().map(|h| (h.iof.clone(), h.mentions)).collect::<Vec<_>>(), vec![("Петр Ильич Политов".to_string(), 2)]);
+        assert_eq!(open(&petr_hits[0]).iof, "Петр Ильич Политов (Ипполитов)");
+        assert_eq!(find("ипполитов").len(), 3, "по прежней фамилии находятся он, жена и сын 1890 года");
+        assert_eq!(find("анна ивановна").iter().map(|h| h.mentions).collect::<Vec<_>>(), vec![2], "жена — одна");
+        let semen = find("семен ильич");
+        assert_eq!(semen.len(), 2, "другая фамилия — два досье");
+        assert!(semen.iter().all(|h| open(h).possible.len() == 1), "и «возможно» друг к другу");
+        let pavel = find("павел ильич");
+        assert_eq!(pavel.len(), 2);
+        assert!(pavel.iter().all(|h| open(h).possible.is_empty()), "жёны разные — не тот же");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// П. 188: что описка фамилии, а что другая фамилия — пары с копий баз
+    /// (ревьюер 17.12.2026).
+    #[test]
+    fn surname_variants() {
+        for (a, b) in [("ипполитов", "политов"), ("воспин", "оспин"), ("балашев", "балашов"), ("кандаков", "кондаков"),
+                       ("флеров", "флоров"), ("нехорошев", "нехорошей"), ("комаров", "комарое"), ("сиротин", "сироткин"), ("карсаков", "корсаков")] {
+            assert!(family::surname_variant(a, b) && family::surname_variant(b, a), "описка: {a} — {b}");
+        }
+        for (a, b) in [("бусин", "русин"), ("комков", "котков"), ("белков", "белов"), ("горельцов", "стрельцов"), ("мызников", "мымриков"),
+                       ("кулаев", "кулагин"), ("носов", "кротов")] {
+            assert!(!family::surname_variant(a, b) && !family::surname_variant(b, a), "разные: {a} — {b}");
+        }
+    }
+
+    /// Замер п. 188 на копии базы: мужчины под разными фамилиями — сколько
+    /// досье и какие заголовки.
+    /// `GENMETRIC_SEARCH_DB=/копия.sqlite cargo test -p genmetric-core --release surnames_real -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn surnames_real() {
+        let Ok(path) = std::env::var("GENMETRIC_SEARCH_DB") else { return };
+        let conn = Connection::open(path).unwrap();
+        let index = Index::load(&conn).unwrap();
+        let got: Vec<usize> = (0..index.persons.len()).filter(|&n| index.persons[n].merged_into.is_none() && {
+            let mine: Vec<&Row> = index.persons[n].rows.iter().map(|&i| &index.rows[i]).collect();
+            Index::woman_last(&mine).is_none() && Index::man_last(&mine).is_some()
+        }).collect();
+        println!("мужчин под разными фамилиями: {}", got.len());
+        for &n in &got {
+            let mine: Vec<&Row> = index.persons[n].rows.iter().map(|&i| &index.rows[i]).collect();
+            println!("  {}", Index::dossier_title(&mine, None));
         }
     }
 

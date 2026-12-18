@@ -622,7 +622,7 @@ export default function App() {
       {hasLists && tabArch[4] != null && listRows.some((r) => r.case.id === tabArch[4]) && (
         <div hidden={screen !== "list"}>
           <CaseLine section={4} rows={listRows} value={tabArch[4]} onChange={(id) => chooseArch(4, id)} />
-          <ListForm key={`l${tabArch[4]}`} arch={tabArch[4]} onSaved={() => setCaseReload((n) => n + 1)} openRow={listOpen} onRowOpened={() => setListOpen(null)} />
+          <ListForm key={`l${tabArch[4]}`} arch={tabArch[4]} visible={screen === "list"} onSaved={() => setCaseReload((n) => n + 1)} openRow={listOpen} onRowOpened={() => setListOpen(null)} />
         </div>
       )}
       {screen === "about" && info && (

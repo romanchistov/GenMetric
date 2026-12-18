@@ -383,8 +383,19 @@ export default function IofField({
           })
         : Promise.resolve([] as Item[]),
     ])
-      .then(([knownPersons, infants, foundWords]) => {
+      .then(([knownPersons, infants, dictWords]) => {
         if (mine !== seq.current) return;
+        // ФИО списка: фамилии людей из подсказки — и словом (Роман
+        // 18.12.2026, п. 194: «плохо что предлагает только персону, а
+        // фамилию не предлагает»). Фамилии строк списков в частотах нет.
+        const typedLow = currentWord.trim().toLowerCase();
+        const fromPeople: Item[] = kind === "surname" && surnameFirst && typedLow
+          ? knownPersons.map((p) => p.iof.trim().split(/\s+/).pop() ?? "")
+              .filter((w) => w.toLowerCase().startsWith(typedLow))
+              .map((w) => ({ value: w, tier: 1, count: 1 }))
+          : [];
+        const foundWords = [...dictWords, ...fromPeople]
+          .filter((w, i, all) => all.findIndex((x) => x.value.toLowerCase() === w.value.toLowerCase()) === i);
         // Дети — первыми, каждый своей строкой; из общего списка персон то же
         // имя убирается: «Мария» одной строкой на всех Марий ни к чему.
         const kids: PersonHint[] = infants.map((k) => ({

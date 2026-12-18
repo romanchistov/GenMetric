@@ -1171,7 +1171,7 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
     -> Result<Vec<PersonHint>, String>
 {
     // Поле ФИО списка (спека 2026-12-16-fio-v-spiske): фамилия первой, люди
-    // — и из строк списков. Маски там нет.
+    // — и из строк списков (и по маске, п. 195).
     let surname_first = surname_first.unwrap_or(false);
     // Умерший: младенцы из записей о рождении — первыми (Роман 28.09.2026).
     // Имя блока — литералом в каждой ветке: так его видит проверка
@@ -1263,8 +1263,9 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
             }
         }
         drop(stmt);
-        if fio_plain {
-            for (iof, place, sex, uses, name_surname) in genmetric_core::records::list_people(conn, &prefix)? {
+        if surname_first {
+            // Строки списков — и по маске «Аверин ***» (п. 195).
+            for (iof, place, sex, uses, name_surname) in genmetric_core::records::list_people_by(conn, &prefix, mask.as_ref())? {
                 if gender.is_some() && sex.is_some() && sex != gender {
                     continue;
                 }

@@ -112,9 +112,12 @@ export function scrollInList(el: HTMLElement | null): void {
   // «Пол» — верх кнопки «Сохранить». Пересчитывается после каждой прокрутки:
   // у конца формы кнопка перестаёт липнуть к низу окна и уезжает вверх вместе
   // со страницей — список, посчитанный по прежнему полу, ложился под неё.
+  // У «Списка» кнопка стоит сразу под полями, ниже — только «Набрано»:
+  // список подсказки ложится поверх них и раскрывается вниз (Роман
+  // 18.12.2026, п. 193: «удобнее когда выпадает вниз, а не вверх»).
   const floorNow = () => {
     const bar = Array.from(document.querySelectorAll<HTMLElement>(".savebar"))
-      .find((b) => b.offsetParent !== null);
+      .find((b) => b.offsetParent !== null && !b.closest(".listform"));
     return bar ? Math.min(window.innerHeight, bar.getBoundingClientRect().top) : window.innerHeight;
   };
   let floor = floorNow();

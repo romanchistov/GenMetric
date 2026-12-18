@@ -111,7 +111,67 @@ pub fn list_firsts(prefix: &str) -> Option<String> {
     Some(out)
 }
 
+/// Образец LIKE (`%` — любые знаки, `\\` экранирует) к нормализованному
+/// тексту — как его понимает SQLite, но и для кириллицы: маска подсказки
+/// (`person_mask`) к строкам списков, которые сверяются в Rust (п. 195).
+pub fn like_match(text: &str, pattern: &str) -> bool {
+    let mut parts: Vec<String> = vec![String::new()];
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => if let Some(n) = chars.next() { parts.last_mut().unwrap().push(n) },
+            '%' => parts.push(String::new()),
+            _ => parts.last_mut().unwrap().push(c),
+        }
+    }
+    let last = parts.len() - 1;
+    let mut at = 0;
+    for (i, part) in parts.iter().enumerate() {
+        if i == 0 {
+            if !text.starts_with(part.as_str()) { return false; }
+            at = part.len();
+        } else if i == last {
+            return text.len() >= at + part.len() && text[at..].ends_with(part.as_str());
+        } else {
+            match text[at..].find(part.as_str()) { Some(k) => at += k + part.len(), None => return false }
+        }
+    }
+    at == text.len()
+}
+
+/// Фамилия есть в строках списков (п. 194) — в одной из форм `forms`
+/// (нормализованных), и с «ъ» на конце.
+fn list_surname_known(conn: &Connection, forms: &[&str]) -> Result<bool, String> {
+    let Some(firsts) = list_firsts(forms[0]) else { return Ok(false) };
+    let mut st = conn.prepare(&statement("list_surnames")?).map_err(|e| e.to_string())?;
+    let rows = st.query_map(rusqlite::named_params! { ":firsts": firsts }, |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        let n = normalize(&row.map_err(|e| e.to_string())?);
+        let n = n.strip_suffix('ъ').unwrap_or(&n);
+        if forms.contains(&n) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Маска к ИОФ, как в `person_suggest_mask`: первое слово — образцу имени,
+/// остальное — образцу остатка, с начала или после слова («*** Аверин» —
+/// и «Анна *** Аверина»).
+fn mask_matches(iof_norm: &str, (name, rest): &(String, String)) -> bool {
+    let Some((first, tail)) = iof_norm.split_once(' ') else { return false };
+    like_match(first, name) && (like_match(tail, rest) || like_match(tail, &format!("% {rest}")))
+}
+
 pub fn list_people(conn: &Connection, prefix: &str) -> Result<Vec<(String, Option<String>, Option<String>, i64, bool)>, String> {
+    list_people_by(conn, prefix, None)
+}
+
+/// То же, с маской набранного в порядке ИОФ (`person_mask` от `fio_to_iof`):
+/// «Аверин ***» — все Аверины списков (Роман 18.12.2026, п. 195: подсказка
+/// по маске искала только людей метрики).
+pub fn list_people_by(conn: &Connection, prefix: &str, mask: Option<&(String, String)>) -> Result<Vec<(String, Option<String>, Option<String>, i64, bool)>, String> {
     let mut stmt = conn.prepare(&statement("list_people_suggest")?).map_err(|e| e.to_string())?;
     let rows = stmt.query_map(rusqlite::named_params! { ":firsts": list_firsts(prefix) }, |r| Ok((
         r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?,
@@ -126,13 +186,15 @@ pub fn list_people(conn: &Connection, prefix: &str) -> Result<Vec<(String, Optio
     for row in rows {
         let (surname, first, patr, place, gender, uses) = row.map_err(|e| e.to_string())?;
         let sn = normalize(&surname);
-        if !(if typed_more { sn == sur } else { sn.starts_with(&sur) }) {
+        // Маска: фамилия набрана целиком, но «Аверин» находит и «Аверину»
+        // — как `:rest` у `person_suggest_mask`.
+        if !(if typed_more && mask.is_none() { sn == sur } else { sn.starts_with(&sur) }) {
             continue;
         }
         let first = first.unwrap_or_default();
         let patr = patr.unwrap_or_default();
         let iof = [first.trim(), patr.trim(), surname.trim()].iter().filter(|w| !w.is_empty()).copied().collect::<Vec<_>>().join(" ");
-        if !fio_prefix_matches(&iof, &prefix) {
+        if !match mask { Some(m) => mask_matches(&normalize(&iof), m), None => fio_prefix_matches(&iof, &prefix) } {
             continue;
         }
         let name_surname = patr.trim().is_empty() && !first.trim().is_empty();
@@ -911,7 +973,7 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
         let known: bool = conn
             .query_row(&statement("surname_known")?, rusqlite::named_params! { ":a": a, ":b": b, ":c": c }, |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        out.surname_new = !known;
+        out.surname_new = !known && !list_surname_known(conn, &[&a, &b, &c])?;
         out.surname = Some(surname);
     }
     Ok(out)

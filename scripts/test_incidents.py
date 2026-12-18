@@ -4169,6 +4169,34 @@ def incident_20261217_stranica_ot_ruchnoj():
     check("поле «Стр.» помечено для этого", "data-page-input" in read("src/PageField.tsx"))
 
 
+def incident_20261218_kursor_na_spiske():
+    """Роман, ответы 18.12.2026 (п. 192): «курсор не стоит в поле ФИО» —
+    п. 179 ставил его туда только после очистки и Ctrl+N, а при показе
+    вкладки «Список» — нет. Теперь форма ставит курсор, когда вкладка
+    показана и колонки прочитаны."""
+    lists = strip_comments(read("src/lists.tsx"))
+    app = strip_comments(read("src/App.tsx"))
+    check("форма знает, что вкладка показана", 'visible={screen === "list"}' in app)
+    check("показ — курсор в первое поле строки",
+          "if (!visible || !hasCols || editing !== null) return;" in lists
+          and "root.current?.querySelector<HTMLInputElement>(START_AT)?.focus();" in lists
+          and "}, [visible, hasCols]);" in lists)
+
+
+def incident_20261218_maska_v_spiske():
+    """Роман, ответы 18.12.2026 (п. 195): «Аверин ***» в ФИО списка —
+    «В подсказке нет ничего!», хотя Аверины в списке есть: маска искала
+    только людей метрики. Теперь — и строки списков (`list_people_by`)."""
+    main_rs = read("src-tauri/src/main.rs")
+    check("маска ФИО — и строки списков",
+          "if surname_first {" in main_rs
+          and "list_people_by(conn, &prefix, mask.as_ref())" in main_rs)
+    rec = read("src-tauri/core/src/records.rs")
+    check("маска к строке — как person_suggest_mask (и после отчества)",
+          'like_match(first, name) && (like_match(tail, rest) || like_match(tail, &format!("% {rest}")))' in rec)
+    check("тест крейта", 'assert_eq!(masked("Лапин ***"), 2, "и после «***» на месте отчества");' in read("src-tauri/core/src/lists.rs"))
+
+
 def incident_20261217_kursor_v_np():
     """Олег, ответы 17.12.2026 (п. 179): Ctrl+N в пустой форме «Списка»
     ставил курсор в «НП», а с набранным — оставлял где был; нужно — в ФИО.
@@ -4300,7 +4328,12 @@ def incident_20261217_zamki_spiska():
           and '(locks[c.id] ?? c.kind === "sex")' in lists)
     check("закрытое значение переходит в следующую строку (пол — нет)",
           'const carries = (c: Column) => c.repeat || (locked(c) && c.kind !== "sex");' in lists
-          and "cols.filter((c) => carries(c) && v[c.id])" in lists)
+          and "cols.filter(carries).map((c) => [c.id, carriedValue(c, v, from)])" in lists)
+    # Роман 18.12.2026 (п. 194): замок — последнее заполненное значение
+    # колонки, и сразу, когда замок закрыли у пустого поля.
+    check("замок берёт последнее заполненное значение колонки (п. 194)",
+          "if (own.trim() || c.repeat || !carries(c)) return own;" in lists
+          and "toggle: () => lockClick(c)" in lists and lists.count("toggleLock(c)") == 1)
     check("закрытое поле — только чтение и вне Tab",
           'readOnly={shut} tabIndex={shut ? -1 : undefined} data-skip={shut ? "" : undefined}' in lists)
     sug = strip_comments(read("src/Suggest.tsx"))
@@ -4308,6 +4341,8 @@ def incident_20261217_zamki_spiska():
           "if (lock?.on) { closeList(); return; }" in sug and "{browse && !lock?.on && (" in sug)
 
 ИНЦИДЕНТЫ = [
+    incident_20261218_kursor_na_spiske,
+    incident_20261218_maska_v_spiske,
     incident_20261217_tezka_venchan,
     incident_20261217_zamki_spiska,
     incident_20261217_spisok_i_metrika_odno_dosje,

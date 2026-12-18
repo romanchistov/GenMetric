@@ -258,8 +258,8 @@ const NO_COUNT = { no_male: null, no_female: null };
 /** Форма вкладки «Список»: НП, страница и номер над строкой, поля
  *  колонок, комментарий; «Набрано» снизу. «Блока» нет (Олег и Роман
  *  14.12.2026, п. 133): номер новой строки — от последней набранной. */
-export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
-  arch: number; onSaved: () => void; openRow?: { id: number; n: number } | null; onRowOpened?: () => void;
+export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
+  arch: number; visible: boolean; onSaved: () => void; openRow?: { id: number; n: number } | null; onRowOpened?: () => void;
 }) {
   const [cols, setCols] = useState<Column[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
@@ -271,6 +271,16 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   /** Значение переходит в следующую строку: «повторять» или замок (пол —
    *  нет: он у каждой строки свой, по имени). */
   const carries = (c: Column) => c.repeat || (locked(c) && c.kind !== "sex");
+  /** Что переходит в новую строку из колонки: «повторять» — значение
+   *  последней строки, замок — последнее заполненное (Роман 18.12.2026,
+   *  п. 194: «брать последнее заполненное значение»), даже если в прошлой
+   *  строке поле пустое. `from` — строки, по которым искать. */
+  const carriedValue = (c: Column, v: Record<string, string> | undefined, from: Row[]) => {
+    const own = v?.[c.id] ?? "";
+    if (own.trim() || c.repeat || !carries(c)) return own;
+    const back = [...from].sort((a, b) => b.id - a.id).find((r) => (r.vals[c.id] ?? "").trim());
+    return back ? back.vals[c.id] : "";
+  };
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -312,7 +322,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     // Колонки и строки — вместе: значения «повторять» последней строки
     // подставляются по колонкам (Олег 14.12.2026, Бэклог р. 3 п. 123: при
     // первом открытии они были пусты).
-    Promise.all([invoke<{ columns: Column[] }>("list_case", { arch }), invoke<Row[]>("list_rows", { arch })])
+    Promise.all([invoke<{ columns: Column[]; village: string | null }>("list_case", { arch }), invoke<Row[]>("list_rows", { arch })])
       .then(([c, r]) => {
         setCols(c.columns);
         setRows(r);
@@ -320,9 +330,11 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
         const last = r[r.length - 1];
         if (!placed.current) {
           placed.current = true;
-          if (!last) return;
+          // Строк ещё нет — НП из села дела (Роман 18.12.2026, п. 196: «НП в
+          // списках должен заполнится сам автоматически из окна «Дело»»).
+          if (!last) { setPlace((p) => p || (c.village ?? "")); return; }
           setPlace(last.place ?? ""); setPage(last.page ?? "");
-          const keep = Object.fromEntries(c.columns.filter((x) => carries(x) && last.vals[x.id]).map((x) => [x.id, last.vals[x.id]]));
+          const keep = Object.fromEntries(c.columns.filter(carries).map((x) => [x.id, carriedValue(x, last.vals, r)]).filter(([, v]) => v));
           started.current = keep;
           setVals((v) => ({ ...keep, ...v }));
         }
@@ -339,8 +351,8 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     lockFilled.current = true;
     const last = rows[rows.length - 1];
     if (!last) return;
-    const add = Object.fromEntries(cols.filter((c) => carries(c) && last.vals[c.id] && !(vals[c.id] ?? "").trim())
-      .map((c) => [c.id, last.vals[c.id]]));
+    const add = Object.fromEntries(cols.filter((c) => carries(c) && !(vals[c.id] ?? "").trim())
+      .map((c) => [c.id, carriedValue(c, last.vals, rows)]).filter(([, v]) => v));
     if (!Object.keys(add).length) return;
     started.current = { ...started.current, ...add };
     setVals((v) => ({ ...v, ...add }));
@@ -375,8 +387,8 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
   }) || note.trim() !== "";
   /** Значения «повторять» до открытия строки на правку — вернуть после неё. */
   const carried = useRef<Record<string, string>>({});
-  const keepOf = (v: Record<string, string>) =>
-    Object.fromEntries(cols.filter((c) => carries(c) && v[c.id]).map((c) => [c.id, v[c.id]]));
+  const keepOf = (v: Record<string, string>, from: Row[] = rows) =>
+    Object.fromEntries(cols.filter(carries).map((c) => [c.id, carriedValue(c, v, from)]).filter(([, x]) => x));
   // Значение из прошлой строки — в форме пола новой (Роман 16.12.2026, п. 169:
   // «Русский-Русская, грамотен-не грамотна должно само переключаться, когда
   // вставляется из прошлой записи, но пол меняется»). Только новая строка и
@@ -418,6 +430,21 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     setNote("");
     setNoteOpen(false);
   }
+
+  // Вкладка «Список» показана — курсор в первое поле строки (Роман
+  // 18.12.2026, п. 192: «курсор не стоит в поле ФИО»; п. 179 ставил его
+  // только после очистки). Колонки приходят позже показа — ждём их; правка
+  // строки и курсор, уже стоящий в форме, не трогаются.
+  const hasCols = cols.length > 0;
+  useEffect(() => {
+    if (!visible || !hasCols || editing !== null) return;
+    const t = setTimeout(() => {
+      if (document.querySelector(".modal") || root.current?.contains(document.activeElement)) return;
+      root.current?.querySelector<HTMLInputElement>(START_AT)?.focus();
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, hasCols]);
 
   // Esc = «Отменить» у строки на правке, как у записей (п. 109; Роман 14.12.2026).
   useEscCancel(root, editing, () => clear(true));
@@ -503,7 +530,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
       // удалённой (Нинель 10.12.2026, Бэклог р. 3 п. 99; без блока — п. 133).
       const left = rows.filter((x) => x.id !== editing);
       const last = left.reduce<Row | null>((a, x) => (!a || x.id > a.id ? x : a), null);
-      carried.current = last ? keepOf(last.vals) : {};
+      carried.current = last ? keepOf(last.vals, left) : {};
       clear(true);
       load();
       onSaved();
@@ -523,6 +550,19 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
       focusNextField(e.currentTarget, -1);
     }
   }
+  /** Замок закрыли у пустого поля новой строки — в поле сразу последнее
+   *  заполненное значение колонки (п. 194: «если сначала заполнить сословие,
+   *  а потом поставить замок, то сословие встает» — и без этого тоже). */
+  function lockClick(c: Column) {
+    const closing = !locked(c);
+    toggleLock(c);
+    if (!closing || editing !== null || c.kind === "sex" || c.repeat || (vals[c.id] ?? "").trim()) return;
+    const back = [...rows].sort((a, b) => b.id - a.id).find((r) => (r.vals[c.id] ?? "").trim());
+    if (!back) return;
+    const v = back.vals[c.id];
+    started.current = { ...started.current, [c.id]: v };
+    setVals((p) => ({ ...p, [c.id]: v }));
+  }
   // В `.fieldbody` — высота поля как в метрических книгах (Роман 14.12.2026, п. 128).
   const lockButton = (c: Column) => (
     <button type="button" className={locked(c) ? "browse lock on" : "browse lock"} tabIndex={-1}
@@ -531,7 +571,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
               ? "Поле закрыто: не правится, клавиши его обходят. Нажмите, чтобы открыть"
               : "Закрыть поле: значение останется, клавиши будут его обходить"}
             aria-label={locked(c) ? "Открыть поле" : "Закрыть поле"}
-            onMouseDown={(e) => { e.preventDefault(); toggleLock(c); }}>
+            onMouseDown={(e) => { e.preventDefault(); lockClick(c); }}>
       {locked(c) ? "🔒" : "🔓"}
     </button>
   );
@@ -553,7 +593,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
     const set = (x: string) => setVals((p) => ({ ...p, [c.id]: x }));
     if (PLACE_KINDS.includes(c.kind)) {
       return <Suggest label={c.title} kind="place" value={v} onChange={set} fix={(t, final) => placeCase(t, placeTypes(), final)}
-                      lock={{ on: locked(c), toggle: () => toggleLock(c) }} />;
+                      lock={{ on: locked(c), toggle: () => lockClick(c) }} />;
     }
     // ФИО — поле ИОФ «фамилия первой»: подсказка людей прихода (и из
     // списков) и сверка имени и отчества (этап 2б, Роман 16.12.2026: «Всех
@@ -598,7 +638,7 @@ export function ListForm({ arch, onSaved, openRow, onRowOpened }: {
                   }} />
       );
     }
-    const lock = { on: locked(c), toggle: () => toggleLock(c) };
+    const lock = { on: locked(c), toggle: () => lockClick(c) };
     if (c.kind === "estate") return <Suggest label={c.title} kind="rank_m" value={v} onChange={set} lock={lock} />;
     if (c.kind === "kinship") return <Suggest label={c.title} kind="kinship" browse value={v} onChange={set} lock={lock} />;
     if (CHECK_KINDS.includes(c.kind)) {

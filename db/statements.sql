@@ -1261,6 +1261,17 @@ SELECT EXISTS (SELECT 1 FROM lookup WHERE kind = 'surname' AND value_norm IN (:a
     OR EXISTS (SELECT 1 FROM usage_stat WHERE kind = 'surname' AND scope = 'global' AND scope_key = ''
                                           AND value_norm IN (:a, :b, :c, :a || 'ъ'));
 
+-- @list_surnames
+-- Фамилии строк списков на ту же первую букву (`:firsts`, как у
+-- list_people_suggest) — для отметки «такой фамилии ещё не было» (Роман
+-- 18.12.2026, п. 194: подсказка предлагала Лапина из списка, а отметка
+-- говорила, что фамилии не было). Сверка — в Rust: кириллицу SQL без учёта
+-- регистра не сравнивает.
+SELECT DISTINCT surname
+  FROM list_row
+ WHERE trim(coalesce(surname, '')) <> ''
+   AND instr(:firsts, substr(ltrim(surname), 1, 1)) > 0;
+
 -- @usage_has
 SELECT EXISTS (SELECT 1 FROM usage_stat WHERE kind = :kind);
 
@@ -3278,7 +3289,8 @@ SELECT m.entry_id, e.section, coalesce(e.rite_year, e.event_year, c.year) AS yea
 -- ============================================================================
 
 -- @list_case_get
-SELECT doc_kind, list_title, list_year, list_columns FROM arch_case WHERE id = :arch;
+-- village — НП первой строки списка (Роман 18.12.2026, п. 196).
+SELECT doc_kind, list_title, list_year, list_columns, village FROM arch_case WHERE id = :arch;
 
 -- @list_columns_set
 UPDATE arch_case SET list_columns = :columns, updated_at = datetime('now') WHERE id = :arch AND doc_kind = 'list';

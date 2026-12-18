@@ -59,6 +59,8 @@ pub struct ListCase {
     pub title: Option<String>,
     pub year: Option<i64>,
     pub columns: Vec<Column>,
+    /// Село дела — НП строки, пока строк нет (п. 196).
+    pub village: Option<String>,
 }
 
 fn e(err: rusqlite::Error) -> String {
@@ -115,16 +117,17 @@ pub fn rename_place(conn: &Connection, old: &str, new: &str) -> Result<(), Strin
 
 /// Дело-список по номеру. Дела нет — ошибка; дело-метрика — `is_list = false`.
 pub fn case_get(conn: &Connection, arch: i64) -> Result<ListCase, String> {
-    let row: Option<(Option<String>, Option<String>, Option<i64>, Option<String>)> = conn
+    let row: Option<(Option<String>, Option<String>, Option<i64>, Option<String>, Option<String>)> = conn
         .query_row(&statement("list_case_get")?, rusqlite::named_params! { ":arch": arch },
-                   |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                   |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
         .optional().map_err(e)?;
-    let (kind, title, year, columns) = row.ok_or_else(|| format!("Дела {arch} нет"))?;
+    let (kind, title, year, columns, village) = row.ok_or_else(|| format!("Дела {arch} нет"))?;
     Ok(ListCase {
         is_list: kind.as_deref() == Some(KIND_LIST),
         title,
         year,
         columns: columns_strict(columns.as_deref())?,
+        village: nz(&village),
     })
 }
 
@@ -536,6 +539,32 @@ mod tests {
         assert_eq!(picked(None).len(), 3);
         drop(st);
         assert_eq!(list_people(&conn, "ёлкин п").unwrap().len(), 1);
+        // Маска «Лапин ***» (Роман 18.12.2026, п. 195): строки списков —
+        // Лапины с именем (строка из одной фамилии маске не подходит — как
+        // в `person_suggest_mask`); «Лапин И***» — только на «И».
+        let masked = |typed: &str| {
+            let m = crate::lists::fio_to_iof(typed).and_then(|(iof, _)| crate::records::person_mask(&iof));
+            crate::records::list_people_by(&conn, typed, m.as_ref()).unwrap().len()
+        };
+        assert_eq!(masked("Лапин ***"), 1);
+        assert_eq!(masked("Лапин И***"), 1);
+        assert_eq!(masked("Лапин П***"), 0);
+        assert_eq!(masked("Ёлкин ***"), 1);
+        row_save(&conn, &RowInput { arch, vals: vals(&[("f", "Лапина Анна ***")]), ..Default::default() }).unwrap();
+        assert_eq!(masked("Лапин ***"), 2, "и после «***» на месте отчества");
+        // Фамилия из строк списков — «была в приходе» (п. 194: подсказка
+        // давала Лапина из списка, а отметка говорила «не было»).
+        // Словаря отчеств в пробной базе нет — ИОФ без отчества.
+        let new_of = |t: &str| crate::records::parse_iof_in(&conn, t).unwrap().surname_new;
+        assert!(!new_of("Петр Лапин"));
+        assert!(!new_of("Мария Лапина"), "и в другой форме");
+        assert!(!new_of("Петр Елкин"), "«Ёлкин» строки — «е» набранного");
+        assert!(new_of("Петр Лопин"));
+        assert!(crate::records::like_match("аверина", "аверин%"));
+        assert!(crate::records::like_match("федор", "ф%д%р"));
+        assert!(!crate::records::like_match("федот", "ф%д%р"));
+        assert!(crate::records::like_match("100%", "100\\%"));
+        assert!(!crate::records::like_match("1000", "100\\%"));
 
         // Блок person_suggest_fio (ревьюер 16.12.2026): частые Иваны и
         // Ивановичи не вытесняют Иванова — фамилия отбирается до LIMIT.

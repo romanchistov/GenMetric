@@ -555,7 +555,9 @@ mod tests {
         // Фамилия из строк списков — «была в приходе» (п. 194: подсказка
         // давала Лапина из списка, а отметка говорила «не было»).
         // Словаря отчеств в пробной базе нет — ИОФ без отчества.
-        let new_of = |t: &str| crate::records::parse_iof_in(&conn, t).unwrap().surname_new;
+        let new_of = |t: &str| crate::records::parse_iof_marked(&conn, t, false).unwrap().surname_new;
+        assert!(crate::records::parse_iof_in(&conn, "Петр Лапин").unwrap().surname_new,
+                "разбор импорта строки списков не читает (ревьюер 18.12.2026)");
         assert!(!new_of("Петр Лапин"));
         assert!(!new_of("Мария Лапина"), "и в другой форме");
         assert!(!new_of("Петр Елкин"), "«Ёлкин» строки — «е» набранного");

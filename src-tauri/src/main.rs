@@ -22,7 +22,7 @@ mod scanserve;
 mod windows;
 
 use genmetric_core::parish;
-use genmetric_core::records::{extend_lookup, parse_iof_with, save_case, Case, CaseSaved, EntryInput, ParsedIof, Saved};
+use genmetric_core::records::{extend_lookup, save_case, Case, CaseSaved, EntryInput, ParsedIof, Saved};
 use genmetric_core::statement;
 use genmetric_core::text::{normalize, normalize_name, normalize_words};
 
@@ -632,7 +632,7 @@ fn rank_default(app: State<App>, role: String, gender: Option<String>, year: Opt
 /// в 99,9%.
 #[tauri::command]
 fn parse_iof(app: State<App>, text: String, name_surname: Option<bool>) -> Result<ParsedIof, String> {
-    with_conn(&app, &format!("Разбор «{text}»"), |conn| parse_iof_with(conn, &text, name_surname.unwrap_or(false)))
+    with_conn(&app, &format!("Разбор «{text}»"), |conn| genmetric_core::records::parse_iof_marked(conn, &text, name_surname.unwrap_or(false)))
 }
 
 

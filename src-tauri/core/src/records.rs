@@ -139,6 +139,25 @@ pub fn like_match(text: &str, pattern: &str) -> bool {
     at == text.len()
 }
 
+/// Разбор для поля окна: отметка «такой фамилии ещё не было» учитывает и
+/// строки списков (п. 194). Только окну: импорт зовёт `parse_iof_in` на
+/// каждого человека, и проход по строкам списков на каждую новую фамилию
+/// стоил бы ему секунд (ревьюер 18.12.2026).
+pub fn parse_iof_marked(conn: &Connection, text: &str, name_surname: bool) -> Result<ParsedIof, String> {
+    let mut out = parse_iof_with(conn, text, name_surname)?;
+    if out.surname_new {
+        if let Some(surname) = &out.surname {
+            let (a, b) = surname_pair(surname);
+            let c = match a.strip_suffix("ый") {
+                Some(stem) if b.ends_with("ая") => format!("{stem}ой"),
+                _ => a.clone(),
+            };
+            out.surname_new = !list_surname_known(conn, &[&a, &b, &c])?;
+        }
+    }
+    Ok(out)
+}
+
 /// Фамилия есть в строках списков (п. 194) — в одной из форм `forms`
 /// (нормализованных), и с «ъ» на конце.
 fn list_surname_known(conn: &Connection, forms: &[&str]) -> Result<bool, String> {
@@ -973,7 +992,7 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
         let known: bool = conn
             .query_row(&statement("surname_known")?, rusqlite::named_params! { ":a": a, ":b": b, ":c": c }, |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        out.surname_new = !known && !list_surname_known(conn, &[&a, &b, &c])?;
+        out.surname_new = !known;
         out.surname = Some(surname);
     }
     Ok(out)

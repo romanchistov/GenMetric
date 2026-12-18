@@ -388,10 +388,12 @@ export default function IofField({
         // ФИО списка: фамилии людей из подсказки — и словом (Роман
         // 18.12.2026, п. 194: «плохо что предлагает только персону, а
         // фамилию не предлагает»). Фамилии строк списков в частотах нет.
-        const typedLow = currentWord.trim().toLowerCase();
+        // «ё» = «е», как в подсказке людей (ревьюер 18.12.2026: «Ел» — «Ёлкин»).
+        const low = (t: string) => t.toLowerCase().replace(/ё/g, "е");
+        const typedLow = low(currentWord.trim());
         const fromPeople: Item[] = kind === "surname" && surnameFirst && typedLow
           ? knownPersons.map((p) => p.iof.trim().split(/\s+/).pop() ?? "")
-              .filter((w) => w.toLowerCase().startsWith(typedLow))
+              .filter((w) => low(w).startsWith(typedLow))
               .map((w) => ({ value: w, tier: 1, count: 1 }))
           : [];
         const foundWords = [...dictWords, ...fromPeople]

@@ -412,6 +412,10 @@ mod tests {
                  -- отметки «дело набрано» — колонку добавит add_missing_columns.
                  INSERT INTO arch_case (id, delo, village) VALUES (1, '5', 'Никольское');
                  ALTER TABLE arch_case DROP COLUMN done;
+                 -- Схема 19 (п. 191): волости у дела ещё нет; уборка перечней
+                 -- в migrate.sql читает её — колонка нужна раньше (ревьюер 18.12.2026).
+                 ALTER TABLE arch_case DROP COLUMN volost;
+                 INSERT INTO lookup (kind, value, value_norm, origin) VALUES ('volost', 'Ничья волость', 'ничья волость', 'user');
                  DELETE FROM schema_version WHERE version > 16;",
             ).unwrap();
         }
@@ -437,6 +441,8 @@ mod tests {
         assert_eq!(num("SELECT max(version) FROM schema_version"), SCHEMA_VERSION);
         assert_eq!(num("SELECT count(*) FROM pragma_table_info('arch_case') WHERE name = 'done'"), 1, "колонка «дело набрано» доехала");
         assert_eq!(num("SELECT count(*) FROM arch_case WHERE id = 1 AND done IS NULL"), 1, "дело — в работе");
+        assert_eq!(num("SELECT count(*) FROM pragma_table_info('arch_case') WHERE name = 'volost'"), 1, "колонка волости доехала");
+        assert_eq!(num("SELECT count(*) FROM lookup WHERE value = 'Ничья волость'"), 0, "незанятая волость убрана");
         drop(conn);
         // Копия «до-обновления» сделана.
         let copies = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok())

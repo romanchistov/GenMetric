@@ -395,6 +395,9 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
           const v = (p[k] ?? "").trim();
           if (v && (card || !(prev[k] ?? "").trim()) && (prev[k] ?? "") !== v) next = { ...next, [k]: v };
         }
+        // Волость — у одного села: у другого села без волости в карточке
+        // волость прошлого дела не остаётся (ревьюер 18.12.2026).
+        if (card && !(p.volost ?? "").trim() && (prev.volost ?? "").trim()) next = { ...next, volost: null };
         return next;
       });
     } catch (e) {

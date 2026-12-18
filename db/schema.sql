@@ -212,6 +212,7 @@ CREATE TABLE arch_case (
   delo          TEXT,
   church        TEXT,
   village       TEXT,
+  volost        TEXT,          -- волость села (схема 19, п. 191); у обновлённой базы — в конце
   uyezd         TEXT,
   guberniya     TEXT,
   title         TEXT,          -- название; пересчитывает программа, пока title_manual = 0
@@ -224,10 +225,7 @@ CREATE TABLE arch_case (
   doc_kind      TEXT,
   list_title    TEXT,          -- наименование списка («Список избирателей …»)
   list_year     INTEGER,       -- год списка
-  list_columns  TEXT,          -- колонки списка, JSON: [{id, kind, title, repeat}]
-  -- Волость села дела (схема 19, Роман 18.12.2026, п. 191) — в окне дела
-  -- рядом с уездом и губернией.
-  volost        TEXT
+  list_columns  TEXT           -- колонки списка, JSON: [{id, kind, title, repeat}]
 );
 
 -- Строка документа-списка (схема 18): один человек. Колонки дела — в

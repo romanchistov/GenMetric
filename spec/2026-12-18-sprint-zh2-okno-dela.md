@@ -31,4 +31,4 @@
   подсветка переходит, подсвечено одно.
 - `test_upgrade.py`: колонка `volost` после обновления; версия схемы 19
   в сборщике, программе, `verify_seed`, `test_parse`, `test_incidents`.
-- Тест крейта `arch_case_counts_as_used`: волость дела занята.
+- Тест крейта `archive_memory_and_other_parish_stay`: волость дела занята.

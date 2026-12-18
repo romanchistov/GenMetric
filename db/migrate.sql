@@ -474,6 +474,8 @@ INSERT INTO temp.m_used SELECT DISTINCT 'archive', lower(trim(archive)) FROM mai
 INSERT INTO temp.m_used SELECT DISTINCT 'church', lower(trim(church)) FROM main.arch_case WHERE trim(coalesce(church, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'uyezd', lower(trim(uyezd)) FROM main.arch_case WHERE trim(coalesce(uyezd, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'guberniya', lower(trim(guberniya)) FROM main.arch_case WHERE trim(coalesce(guberniya, '')) <> '';
+-- Волость дела (схема 19, п. 191); колонку до этого шага создаёт add_missing_columns.
+INSERT INTO temp.m_used SELECT DISTINCT 'volost', lower(trim(volost)) FROM main.arch_case WHERE trim(coalesce(volost, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'uyezd', lower(trim(uyezd)) FROM main.place WHERE trim(coalesce(uyezd, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'guberniya', lower(trim(guberniya)) FROM main.place WHERE trim(coalesce(guberniya, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'volost', lower(trim(volost)) FROM main.place WHERE trim(coalesce(volost, '')) <> '';

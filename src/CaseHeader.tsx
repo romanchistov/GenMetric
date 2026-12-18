@@ -53,7 +53,7 @@ export type Case = {
 const EMPTY: ArchCase = {
   id: 0, archive: null, fond: null, opis: null, delo: null, church: null,
   village: null, uyezd: null, guberniya: null, title: null, title_manual: false, done: false,
-  doc_kind: null, list_title: null, list_year: null,
+  doc_kind: null, list_title: null, list_year: null, volost: null,
 };
 
 /** «Новое дело» — с реквизитами последнего заведённого дела прихода (Роман
@@ -62,10 +62,10 @@ const EMPTY: ArchCase = {
 function fromLast(rows: ArchRow[]): ArchCase {
   const last = rows.reduce<ArchCase | null>((m, r) => (!m || r.case.id > m.id ? r.case : m), null);
   if (!last) return { ...EMPTY };
-  const { archive, fond, opis, delo, church, village, uyezd, guberniya } = last;
+  const { archive, fond, opis, delo, church, village, uyezd, guberniya, volost } = last;
   // Вид документа не переносится: по умолчанию — метрическая книга (спека
   // п. 1; ревьюер 09.12.2026).
-  return { ...EMPTY, archive, fond, opis, delo, church, village, uyezd, guberniya };
+  return { ...EMPTY, archive, fond, opis, delo, church, village, uyezd, guberniya, volost: volost ?? null };
 }
 
 /** «1858 — рождений 112, браков 20, смертей 85». */
@@ -75,7 +75,7 @@ function yearLine(y: ArchRow["years"][number]): string {
   return `${y.year ?? "без года"} — ${parts.join(", ")}`;
 }
 
-export default function CaseHeader({ onCases, onCreated, reload, parishName, onOpenEntry, onOpenCase, viewBlock }: {
+export default function CaseHeader({ onCases, onCreated, reload, parishName, onOpenEntry, onOpenCase, openId, viewBlock }: {
   /** Список дел прочитан — окну (строка «Дело:» над формами). */
   onCases: (rows: ArchRow[]) => void;
   /** Новое дело создано — вкладка, с которой пришли (у списка — «Список»), встаёт на него. */
@@ -85,6 +85,8 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
   onOpenEntry: (section: number, id: number) => void;
   /** «Открыть» у дела: вкладки его вида, форма — на нём (п. 100). */
   onOpenCase: (id: number, list: boolean) => void;
+  /** Дело, открытое сейчас в формах (п. 197) — его строка подсвечена. */
+  openId?: number | null;
   /** Блок «Вид формы» — между делами и выгрузкой. */
   viewBlock?: React.ReactNode;
 }) {
@@ -139,7 +141,8 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
   /** Строка дела в списке: название, шифр и место, годы с числом записей. */
   function caseRow(r: ArchRow) {
     return (
-      <div key={r.case.id} className="archrow" data-arch={r.case.id} data-arch-done={r.case.done ? "" : undefined}>
+      <div key={r.case.id} className="archrow" data-arch={r.case.id} data-arch-done={r.case.done ? "" : undefined}
+           data-arch-open={r.case.id === openId ? "" : undefined}>
         <div className="archhead">
           <b data-arch-title>{r.case.done ? "✓ " : ""}{r.shown}</b>
           <span className="archbtns">
@@ -378,15 +381,17 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
       report(`Не удалось открыть карточку села «${name}»`, e);
     }
   }
-  /** Уезд и губерния села из справочника: `card` — из только что
-   *  сохранённой карточки (заменяют), иначе — только в пустые поля. */
+  /** Волость, уезд и губерния села из справочника: `card` — из только что
+   *  сохранённой карточки или другого выбранного села (заменяют), иначе —
+   *  только в пустые поля. */
   async function fillFromVillage(name: string, card: boolean) {
     try {
       const p = await invoke<PlaceInfo | null>("place_get", { name });
       if (!p) return;
+      filledFor.current = name;
       setC((prev) => {
         let next = prev;
-        for (const k of ["uyezd", "guberniya"] as const) {
+        for (const k of ["volost", "uyezd", "guberniya"] as const) {
           const v = (p[k] ?? "").trim();
           if (v && (card || !(prev[k] ?? "").trim()) && (prev[k] ?? "") !== v) next = { ...next, [k]: v };
         }
@@ -398,6 +403,11 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
   }
   const villageNow = useRef("");
   villageNow.current = c.village ?? "";
+  /** Село, по которому реквизиты уже стоят: открытое дело — его село. Другое
+   *  известное село — волость, уезд и губерния из его карточки, а не от
+   *  прошлого дела (Роман 18.12.2026, п. 191: «логично чтобы губерния и уезд
+   *  встали верные, из подсказки, а не оставались ранее введенными»). */
+  const filledFor = useRef((initial.village ?? "").trim());
   async function leaveVillage(value: string, related: EventTarget | null, typed: boolean) {
     const name = value.trim();
     if (!name || !typed || (related === null && !document.hasFocus()) || villageCard) return;
@@ -407,7 +417,7 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
       if (r.known) {
         const canon = r.canonical || name;
         if (canon !== name) set("village")(canon);
-        await fillFromVillage(canon, false);
+        await fillFromVillage(canon, canon !== filledFor.current);
         return;
       }
       setVillageCard({ name, similar: r.similar, defaults: { guberniya: c.guberniya ?? "", uyezd: c.uyezd ?? "" } });
@@ -545,7 +555,7 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
       {villageCard && (
         <PlaceCard name={villageCard.name} similar={villageCard.similar} existing={villageCard.existing}
                    defaults={villageCard.defaults} defaultType="с." fillBare
-                   onPick={(name) => { setVillageCard(null); set("village")(name); void fillFromVillage(name, false); }}
+                   onPick={(name) => { setVillageCard(null); set("village")(name); void fillFromVillage(name, name !== filledFor.current); }}
                    onSaved={(saved) => { setVillageCard(null); set("village")(saved); void fillFromVillage(saved, true); }}
                    onMerged={(kept, dropped) => {
                      setVillageCard(null);
@@ -555,6 +565,7 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
                    }}
                    onCancel={() => setVillageCard(null)} />
       )}
+      <Suggest label="Волость" kind="volost" browse value={c.volost ?? ""} onChange={set("volost")} />
       <Suggest label="Уезд" kind="uyezd" browse value={c.uyezd ?? ""} onChange={set("uyezd")} />
       <Suggest label="Губерния" kind="guberniya" browse value={c.guberniya ?? ""} onChange={set("guberniya")} />
       <div className="field">

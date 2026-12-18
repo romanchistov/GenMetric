@@ -331,16 +331,16 @@ SELECT a.id FROM arch_case a
 
 -- @arch_insert
 INSERT INTO arch_case (archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, updated_at,
-                       doc_kind, list_title, list_year)
+                       doc_kind, list_title, list_year, volost)
 VALUES (:archive, :fond, :opis, :delo, :church, :village, :uyezd, :guberniya, :title, :title_manual, datetime('now'),
-        :doc_kind, :list_title, :list_year);
+        :doc_kind, :list_title, :list_year, :volost);
 
 -- @arch_update
 -- «Исправить»: реквизиты и название. Пустое название — снова считает программа.
 UPDATE arch_case
    SET archive = :archive, fond = :fond, opis = :opis, delo = :delo, church = :church, village = :village,
        uyezd = :uyezd, guberniya = :guberniya, title = :title, title_manual = :title_manual,
-       list_title = :list_title, list_year = :list_year,
+       list_title = :list_title, list_year = :list_year, volost = :volost,
        updated_at = datetime('now')
  WHERE id = :id;
 
@@ -352,7 +352,8 @@ UPDATE arch_case
    SET church = coalesce(nullif(trim(church), ''), :church),
        village = coalesce(nullif(trim(village), ''), :village),
        uyezd = coalesce(nullif(trim(uyezd), ''), :uyezd),
-       guberniya = coalesce(nullif(trim(guberniya), ''), :guberniya)
+       guberniya = coalesce(nullif(trim(guberniya), ''), :guberniya),
+       volost = coalesce(nullif(trim(volost), ''), :volost)
  WHERE id = :keep;
 
 -- @arch_spread
@@ -374,7 +375,7 @@ UPDATE mk_case SET arch_id = :arch WHERE id = :id;
 
 -- @arch_by_id
 SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, done,
-       doc_kind, list_title, list_year
+       doc_kind, list_title, list_year, volost
   FROM arch_case WHERE id = :id;
 
 -- @arch_set_done
@@ -384,7 +385,7 @@ UPDATE arch_case SET done = :done, updated_at = datetime('now') WHERE id = :id;
 
 -- @arch_all
 SELECT id, archive, fond, opis, delo, church, village, uyezd, guberniya, title, title_manual, done,
-       doc_kind, list_title, list_year
+       doc_kind, list_title, list_year, volost
   FROM arch_case ORDER BY id;
 
 -- @arch_counts

@@ -180,6 +180,18 @@ fn used(conn: &Connection) -> Result<Used, String> {
                 u.add(g, v.as_deref());
             }
         }
+        // Волость дела (схема 19, п. 191) — занята; у файла другого прихода
+        // колонки может не быть.
+        let volost: bool = arch && conn.query_row(
+            "SELECT count(*) FROM pragma_table_info('arch_case') WHERE name = 'volost'", [], |r| r.get::<_, i64>(0)).map_err(s)? > 0;
+        if volost {
+            let mut stmt = conn.prepare("SELECT volost FROM arch_case").map_err(s)?;
+            let mut rows = stmt.query([]).map_err(s)?;
+            while let Some(r) = rows.next().map_err(s)? {
+                let v: Option<String> = r.get(0).map_err(s)?;
+                u.add("volost", v.as_deref());
+            }
+        }
     }
     {
         // Строки документов-списков (схема 18): НП над строкой и колонки мест,
@@ -671,11 +683,17 @@ mod tests {
         conn.execute_batch(
             "INSERT INTO lookup (kind, value, value_norm, origin) VALUES ('archive', 'ГА Новой обл.', 'га новой обл.', 'user'),
                                                                       ('archive', 'ГА Ничья', 'га ничья', 'user');
-             INSERT INTO arch_case (archive, village) VALUES ('ГА Новой обл.', 'Бухарино');").unwrap();
+             INSERT INTO arch_case (archive, village) VALUES ('ГА Новой обл.', 'Бухарино');
+             INSERT INTO lookup (kind, value, value_norm, origin) VALUES ('volost', 'Горельская', 'горельская', 'user'),
+                                                                      ('volost', 'Ничья волость', 'ничья волость', 'user');
+             INSERT INTO arch_case (village, volost) VALUES ('Горелое', 'Горельская');").unwrap();
         let found = find(&conn, Some(&[])).unwrap();
         let shown: Vec<&str> = found.iter().map(|u| u.value.as_str()).collect();
         assert!(shown.contains(&"ГА Ничья"), "{shown:?}");
         assert!(!shown.contains(&"ГА Новой обл."), "архив нового дела предложен: {shown:?}");
+        // Волость дела (схема 19, п. 191) занята.
+        assert!(shown.contains(&"Ничья волость"), "{shown:?}");
+        assert!(!shown.contains(&"Горельская"), "волость дела предложена: {shown:?}");
     }
 
     /// Звание, стоящее только в строке документа-списка (схема 18), занято

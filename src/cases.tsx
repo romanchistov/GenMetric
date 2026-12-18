@@ -30,6 +30,8 @@ export type ArchCase = {
   /** Наименование и год списка. */
   list_title?: string | null;
   list_year?: number | null;
+  /** Волость села (схема 19, п. 191). */
+  volost?: string | null;
 };
 
 /** Дело — документ-список (вкладка «Список»), а не метрическая книга. */

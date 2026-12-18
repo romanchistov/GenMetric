@@ -441,6 +441,8 @@ def main() -> int:
               {"doc_kind", "list_title", "list_year", "list_columns"} <= {r[1] for r in db.execute("PRAGMA table_info(arch_case)")}
               and one("SELECT count(*) FROM sqlite_master WHERE name = 'list_row'") == 1
               and one("SELECT count(*) FROM sqlite_master WHERE name = 'ix_list_row'") == 1)
+        check("волость у архивного дела (схема 19, п. 191)",
+              "volost" in [r[1] for r in db.execute("PRAGMA table_info(arch_case)")])
         # Ревьюер 09.12.2026: прежние дела после обновления — метрические.
         check("документы-списки: прежние дела остались метрическими, строк списков нет",
               one("SELECT count(*) FROM arch_case WHERE doc_kind IS NOT NULL OR list_columns IS NOT NULL") == 0

@@ -1442,6 +1442,9 @@ html:has(.errorbar) { scroll-padding-top: 5em; }
 .archgroup { margin: 0.6em 0 0.2em; font-size: 0.95rem; display: inline; }
 .archdone > summary { cursor: pointer; margin: 0.2em 0 0.4em; }
 .archrow[data-arch-done] { opacity: 0.75; }
+/* Дело, открытое в формах (Роман 18.12.2026, п. 197). */
+.archrow[data-arch-open] { border-color: var(--accent); background-color: #eef4fa;
+  box-shadow: inset 0.3em 0 0 var(--accent); }
 .archyear { font-size: 0.85rem; padding-left: 1em; }
 /* Строка «Дело:» над формой — всегда видна (Роман 01.12.2026). */
 .caseline { display: flex; align-items: center; gap: 0.4em; margin: 0 0 0.4em; font-size: 0.9rem; }

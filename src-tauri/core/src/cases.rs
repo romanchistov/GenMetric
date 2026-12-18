@@ -41,6 +41,9 @@ pub struct ArchCase {
     pub list_title: Option<String>,
     #[serde(default)]
     pub list_year: Option<i64>,
+    /// Волость села (схема 19, п. 191) — только реквизит окна дела.
+    #[serde(default)]
+    pub volost: Option<String>,
 }
 
 impl ArchCase {
@@ -84,7 +87,7 @@ fn read(r: &rusqlite::Row) -> rusqlite::Result<ArchCase> {
         church: r.get(5)?, village: r.get(6)?, uyezd: r.get(7)?, guberniya: r.get(8)?,
         title: r.get(9)?, title_manual: r.get::<_, Option<i64>>(10)?.unwrap_or(0) != 0,
         done: r.get::<_, Option<i64>>(11)?.unwrap_or(0) != 0,
-        doc_kind: r.get(12)?, list_title: r.get(13)?, list_year: r.get(14)?,
+        doc_kind: r.get(12)?, list_title: r.get(13)?, list_year: r.get(14)?, volost: r.get(15)?,
     })
 }
 
@@ -267,7 +270,7 @@ fn insert(conn: &Connection, c: &ArchCase) -> Result<i64, String> {
         ":church": nz(&c.church), ":village": nz(&c.village), ":uyezd": nz(&c.uyezd), ":guberniya": nz(&c.guberniya),
         ":title": if manual { nz(&c.title) } else { None }, ":title_manual": manual as i64,
         ":doc_kind": c.is_list().then_some(crate::lists::KIND_LIST),
-        ":list_title": nz(&c.list_title), ":list_year": c.list_year,
+        ":list_title": nz(&c.list_title), ":list_year": c.list_year, ":volost": nz(&c.volost),
     }).map_err(|e| e.to_string())?;
     let id = conn.last_insert_rowid();
     // Номер мог быть у удалённого дела — его настройки новому не достаются.
@@ -650,6 +653,7 @@ pub fn save(conn: &Connection, c: &ArchCase, merge: bool) -> Result<Saved, Strin
         forget(conn, c.id)?;
         conn.execute(&statement("arch_fill_empty")?, rusqlite::named_params! {
             ":keep": twin, ":church": nz(&c.church), ":village": nz(&c.village), ":uyezd": nz(&c.uyezd), ":guberniya": nz(&c.guberniya),
+            ":volost": nz(&c.volost),
         }).map_err(e)?;
         conn.execute(&statement("arch_spread")?, rusqlite::named_params! { ":id": twin }).map_err(e)?;
         crate::records::merge_twin_cases(conn)?;
@@ -664,7 +668,7 @@ pub fn save(conn: &Connection, c: &ArchCase, merge: bool) -> Result<Saved, Strin
             ":id": c.id, ":archive": nz(&c.archive), ":fond": nz(&c.fond), ":opis": nz(&c.opis), ":delo": nz(&c.delo),
             ":church": nz(&c.church), ":village": nz(&c.village), ":uyezd": nz(&c.uyezd), ":guberniya": nz(&c.guberniya),
             ":title": if manual { nz(&c.title) } else { None }, ":title_manual": manual as i64,
-            ":list_title": nz(&c.list_title), ":list_year": c.list_year,
+            ":list_title": nz(&c.list_title), ":list_year": c.list_year, ":volost": nz(&c.volost),
         }).map_err(e)?;
         // Год списка сменили — расчётный год рождения строк за ним.
         if c.is_list() {
@@ -678,7 +682,7 @@ pub fn save(conn: &Connection, c: &ArchCase, merge: bool) -> Result<Saved, Strin
     let key: String = conn.query_row(&statement("arch_common_key")?, [], |r| r.get::<_, Option<String>>(0))
         .optional().map_err(e)?.flatten().unwrap_or_default();
     for (kind, value) in [("archive", nz(&c.archive)), ("church", nz(&c.church)),
-                          ("uyezd", nz(&c.uyezd)), ("guberniya", nz(&c.guberniya))] {
+                          ("uyezd", nz(&c.uyezd)), ("guberniya", nz(&c.guberniya)), ("volost", nz(&c.volost))] {
         if let Some(v) = value {
             crate::records::remember(conn, kind, &v, 0, &key)?;
         }

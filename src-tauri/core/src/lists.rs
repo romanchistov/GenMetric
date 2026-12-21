@@ -460,8 +460,10 @@ pub fn value_hints(conn: &Connection, arch: i64, column: &str, prefix: &str) -> 
     let want = crate::text::normalize(prefix.trim());
     let mut by_norm: HashMap<String, (ValueHint, HashMap<String, i64>)> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
+    // Ключ — один раз на написание (normalize дорогой — грабля 19.11.2026).
+    let mut norms: HashMap<String, String> = HashMap::new();
     let mut put = |value: &str, sex: Option<&str>, counted: bool, of: Option<&str>| {
-        let norm = crate::text::normalize(value);
+        let norm = norms.entry(value.to_string()).or_insert_with(|| crate::text::normalize(value)).clone();
         if norm.is_empty() || !value_matches(&norm, &want) {
             return;
         }
@@ -540,6 +542,12 @@ pub fn value_hints(conn: &Connection, arch: i64, column: &str, prefix: &str) -> 
 /// подсказываться»). Пол строки другой — мимо; без пола — подходит.
 pub fn surname_counts(conn: &Connection, prefix: &str, gender: Option<&str>) -> Result<Vec<(String, i64)>, String> {
     let want = crate::text::normalize(prefix.trim());
+    // Сначала дешёвый отбор по первой букве (в обоих регистрах), потом ключ.
+    let first: String = want.chars().next().map(|c| {
+        let up: String = c.to_uppercase().collect();
+        let e = if c == 'е' { "ёЁ" } else { "" };
+        format!("{c}{up}{e}")
+    }).unwrap_or_default();
     let mut st = conn.prepare_cached(&statement("list_surname_counts")?).map_err(e)?;
     let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?)))
         .map_err(e)?;
@@ -547,6 +555,9 @@ pub fn surname_counts(conn: &Connection, prefix: &str, gender: Option<&str>) -> 
     let mut at: HashMap<String, usize> = HashMap::new();
     for row in rows {
         let (surname, sex, n) = row.map_err(e)?;
+        if !first.is_empty() && !surname.chars().next().is_some_and(|c| first.contains(c)) {
+            continue;
+        }
         let norm = crate::text::normalize(&surname);
         if !norm.starts_with(&want) || (gender.is_some() && sex.is_some() && sex.as_deref() != gender) {
             continue;

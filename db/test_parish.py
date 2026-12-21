@@ -100,6 +100,9 @@ def main() -> int:
         a.execute(sql["alias_save"], dict(kind="name", form="Кирей", form_norm=norm("Кирей"), target="Кириак", gender="М", book=1))
         a.execute("INSERT INTO person_index (iof, iof_norm, place, rank, gender) VALUES ('Пётр Сидоров', 'петр сидоров', '', '', 'М')")
         a.execute("INSERT INTO clergy_index (iof, iof_norm, rank, uses) VALUES ('Иоанн Скворцов', 'иоанн скворцов', 'священник', 3)")
+        # Значение колонки списка (спринт И) — вид list:*, в Б такой колонки нет.
+        a.execute(sql["list_value_kind_add"], dict(kind="list:occupation", title="Род занятий"))
+        a.execute(sql["list_value_add"], dict(kind="list:occupation", value="Пахарь", value_norm=norm("Пахарь")))
         sync(a)
         check("пункт с подробностями — в общем файле",
               a.execute("SELECT np_type, volost FROM common.place WHERE name = 'Новосёлки Дальние'").fetchone()
@@ -133,6 +136,8 @@ def main() -> int:
               b.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Пискарь"))).fetchone() == ("Кесарь", "М", None))
         check("«как в книге» со связью из А есть в Б (п. 140)",
               b.execute(sql["alias_find"], dict(kind="name", form_norm=norm("Кирей"))).fetchone() == ("Кириак", "М", 1))
+        check("значение колонки списка из А есть в Б (спринт И)",
+              one_b("SELECT count(*) FROM main.lookup WHERE kind = 'list:occupation' AND value = 'Пахарь'") == 1)
         check("персона из А в Б не подсказывается", one_b("SELECT count(*) FROM person_index") == 0)
         check("причт из А в Б не попал", one_b("SELECT count(*) FROM clergy_index") == 0)
 

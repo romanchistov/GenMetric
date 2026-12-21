@@ -199,7 +199,10 @@ SELECT c.kind, c.value, c.value_norm,
          + 10 * row_number() OVER (PARTITION BY c.kind ORDER BY c.rowid),
        'user', coalesce(c.created_at, datetime('now'))
   FROM common.lookup c
- WHERE EXISTS (SELECT 1 FROM main.lookup_kind k WHERE k.kind = c.kind)
+ WHERE (EXISTS (SELECT 1 FROM main.lookup_kind k WHERE k.kind = c.kind)
+        -- Значения колонок списков (спринт И, Роман: перечни общие для всех
+        -- приходов) — и в приход, где такой колонки ещё не было (проверяющий 21.12.2026).
+        OR c.kind LIKE 'list:%')
    AND NOT EXISTS (SELECT 1 FROM main.lookup l WHERE l.kind = c.kind AND l.value_norm = c.value_norm);
 
 -- ---------------------------------------------------------------------------

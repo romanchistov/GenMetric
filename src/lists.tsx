@@ -648,7 +648,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
     if (VALUE_KINDS.includes(c.kind)) {
       const load = (prefix: string, limit: number) =>
         invoke<ListHint[]>("list_value_suggest", { arch, column: c.id, prefix })
-          .then((hints) => rankListHints(hints, rowSex, GENDER_KINDS.includes(c.kind), limit));
+          .then((hints) => rankListHints(hints, rowSex, GENDER_KINDS.includes(c.kind), limit, prefix));
       return <Suggest label={c.title} kind={`list:${c.kind}`} value={v} load={load}
                       onChange={c.kind === "occupation" ? (x) => set(capFirst(x)) : set} lock={lock} />;
     }

@@ -154,7 +154,10 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
         // начала: Enter его ставит.
         const bare = (t: string) => t.toLowerCase().replace(/ъ(?=\s|$)/g, "");
         const starts = (v: string) => bare(v).startsWith(bare(query)) || (kind === "place" && bare(stripPlaceType(v)).startsWith(bare(query)));
-        const inside = (kind.startsWith("rank") || kind === "place" || kind === "archive") && rows.length > 0 && !rows.some((r) => starts(r.value));
+        // Колонки списка (`load`, спринт И) — так же: строка по слову внутри
+        // («кр» → «государственный крестьянин») или в форме другого пола
+        // («крестьянин» → «крестьянка») Enter не подставляет (проверяющий 21.12.2026).
+        const inside = (kind.startsWith("rank") || kind === "place" || kind === "archive" || !!load) && rows.length > 0 && !rows.some((r) => starts(r.value));
         setActive(inside ? -1 : 0);
         // Единственный вариант, совпадающий с набранным, показывать незачем.
         const exact = rows.length === 1 && rows[0].value.toLowerCase() === query.toLowerCase();

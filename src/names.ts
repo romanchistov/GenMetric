@@ -478,7 +478,7 @@ export type ListHint = { value: string; m: number; f: number; u: number; sex?: s
  * не показывается. Счёт формы — свой пол, без пола и переведённое; одна
  * форма — одна строка. Порядок — по счёту, потом как пришло.
  */
-export function rankListHints(hints: ListHint[], sex: "М" | "Ж" | null, gendered: boolean, limit: number)
+export function rankListHints(hints: ListHint[], sex: "М" | "Ж" | null, gendered: boolean, limit: number, prefix = "")
   : { value: string; tier: number; count: number }[] {
   const out = new Map<string, { value: string; count: number; at: number }>();
   hints.forEach((h, at) => {
@@ -496,8 +496,11 @@ export function rankListHints(hints: ListHint[], sex: "М" | "Ж" | null, gender
     if (was) was.count += count;
     else out.set(key, { value, count, at });
   });
+  // Начинается с набранного — выше (как звания метрик), внутри — по счёту.
+  const p = prefix.trim().toLowerCase().replace(/ё/g, "е");
+  const head = (v: string) => (p && v.toLowerCase().replace(/ё/g, "е").startsWith(p) ? 0 : 1);
   return [...out.values()]
-    .sort((a, b) => b.count - a.count || a.at - b.at)
+    .sort((a, b) => head(a.value) - head(b.value) || b.count - a.count || a.at - b.at)
     .slice(0, limit)
     .map((r) => ({ value: r.value, tier: r.count > 0 ? 1 : 2, count: r.count }));
 }

@@ -1069,8 +1069,9 @@ fn list_rows(app: State<App>, arch: i64) -> Result<Vec<genmetric_core::lists::Ro
 }
 
 /// Подсказка значения колонки списка (спринт И, 21.12.2026): кандидаты со
-/// счётом по полу — правило пола и порядок в окне (`listHints`).
-#[tauri::command]
+/// счётом по полу — правило пола и порядок в окне (`rankListHints`).
+/// `async`: проходит все строки списков прихода — окно не ждёт (ревьюер 21.12.2026).
+#[tauri::command(async)]
 fn list_value_suggest(app: State<App>, arch: i64, column: String, prefix: String)
     -> Result<Vec<genmetric_core::lists::ValueHint>, String> {
     with_conn(&app, "Подсказка колонки списка", |conn| genmetric_core::lists::value_hints(conn, arch, &column, &prefix))

@@ -122,6 +122,11 @@ type Props = {
   /** Без «+ примечание»: примечание открывает флажок формы (умерший —
    *  «незаконнорожд./прим.», Роман 16.11.2026). */
   noNoteLink?: boolean;
+  /** Открыто ли поле «Прим.» — флажку формы (п. 208, Роман 21.12.2026:
+   *  флажок отмечен, пока поле открыто). */
+  onNoteShown?: (open: boolean) => void;
+  /** Новое число — закрыть пустое «Прим.» (флажок сняли). */
+  noteClose?: number;
   /** Звание поменяла программа (снято правило младенца) — подсветить (п. 132). */
   rankAuto?: boolean;
   /** Поля роли перед ИОФ — родство у родственника в браке (как в Excel). */
@@ -276,7 +281,7 @@ export function markDocNotes(iof: string, note: string, docFor: DocFor) {
 export default function PersonBlock({
   title, person, onChange, rankKind, withConfession, withMaiden, onPickPerson,
   inputRef, gender, genderGuessed, compact, placeDefaults, onPlaceRenamed, before, modernOverride, extra, titleExtra, noPlace, titleAfter, noNoteLink, rankAuto,
-  confessionLabel, preferInfant, noIof, infantRows, infantYear, infantPlace,
+  onNoteShown, noteClose, confessionLabel, preferInfant, noIof, infantRows, infantYear, infantPlace,
   defaultRank, enterToEmpty, onIofLeave, onIofResolved, keepWifeRank, withWives, hidden,
 }: Props) {
   const latest = useRef(person);
@@ -427,6 +432,11 @@ export default function PersonBlock({
     // иначе стёртая пометка флажка уносила поле посреди набора своего.
     else if (person.note) setNoteOpen(true);
   }, [person.iof, person.note]);
+  const noteVisible = noteOpen || !!person.note;
+  useEffect(() => { onNoteShown?.(noteVisible); }, [noteVisible]);
+  useEffect(() => {
+    if (noteClose && !latest.current.note) setNoteOpen(false);
+  }, [noteClose]);
   const sex = gender ?? (person.parsed?.gender as "М" | "Ж" | undefined) ?? undefined;
   // Год формы — звания записей ± 1 год первыми (задача 12).
   const formYear = useContext(FormYear);

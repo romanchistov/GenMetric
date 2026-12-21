@@ -1039,12 +1039,19 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const ILLEGIT = /^незаконнорожденн(ый|ая)$/i;
   const deadNoteParts = (dead.note ?? "").split(";").map((t) => t.trim()).filter(Boolean);
   const illegitimate = deadNoteParts.some((t) => ILLEGIT.test(t));
+  // Флажок отмечен, пока «Прим.» умершего открыто (п. 208, Роман 21.12.2026):
+  // стёрли пометку, чтобы написать своё, — поле осталось, и флажок тоже.
+  const [deadNoteShown, setDeadNoteShown] = useState(false);
+  const [deadNoteClose, setDeadNoteClose] = useState(0);
   function setIllegitimate(on: boolean) {
+    const rest = deadNoteParts.filter((t) => !ILLEGIT.test(t));
     setDead((d) => {
       const rest = (d.note ?? "").split(";").map((t) => t.trim()).filter((t) => t && !ILLEGIT.test(t));
       const mark = deadSex === "Ж" ? "незаконнорожденная" : "незаконнорожденный";
       return { ...d, note: (on ? [...rest, mark] : rest).join("; ") };
     });
+    // Сняли флажок, своего нет — поле уходит вместе с пометкой.
+    if (!on && !rest.length) setDeadNoteClose((n) => n + 1);
   }
   // Пометка следует за полом: флажок поставили до имени, потом набрали
   // «Мария» — «незаконнорожденная». Запись на правке не трогаем.
@@ -1053,7 +1060,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   }, [deadSex]);
   const illegitBox = (
     <label className="unknownbox" title="Открывает «Прим.» умершего с пометкой «незаконнорожденный» — её можно стереть и написать своё примечание">
-      <input type="checkbox" checked={illegitimate} tabIndex={-1} data-illegitimate
+      <input type="checkbox" checked={illegitimate || deadNoteShown} tabIndex={-1} data-illegitimate
              onChange={(e) => setIllegitimate(e.target.checked)} />
       незаконнорожд./прим.
     </label>
@@ -1212,7 +1219,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
                      {...common} extra={deadExtra}
                      // Полное ИОФ младенца по родственнику «отец» — только показ.
                      modernOverride={fullDead ?? fullByMother}
-                     noIof={nameless} titleAfter={<>{illegitBox}{namelessBox}</>} noNoteLink rankAuto={rankCleared} />
+                     noIof={nameless} titleAfter={<>{illegitBox}{namelessBox}</>} noNoteLink rankAuto={rankCleared}
+                     onNoteShown={setDeadNoteShown} noteClose={deadNoteClose} />
         {relFolded && (
           <FoldLine block="death_relative" title="Родственник" summary={foldSummary([rel])} onOpen={() => foldRel(false)} />
         )}

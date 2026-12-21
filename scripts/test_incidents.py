@@ -4261,6 +4261,33 @@ def incident_20261221_primechanie_propadaet():
     check("очистка формы и открытие записи сбрасывают", "setNoteShown(false);" in birth and "setNoteShown(!!e.note);" in birth)
 
 
+def incident_20261221_flazhok_primechaniya():
+    """Роман, ответы 21.12.2026 (п. 208): после п. 207 поле «Прим.» остаётся,
+    когда примечание стёрли, а флажок «незаконнорожд./прим.» снимался —
+    «выглядит нелогичным». Флажок отмечен, пока поле открыто; снятие
+    закрывает пустое поле. И в «Рождениях», и у умершего в «Смертях»."""
+    birth = strip_comments(read("src/BirthForm.tsx"))
+    check("«Рождения»: флажок — пока поле «Прим.» открыто",
+          "checked={illegitimate || noteShown || !!entryNote}" in birth and "if (!on && !rest.length) setNoteShown(false);" in birth)
+    death = strip_comments(read("src/DeathForm.tsx"))
+    pb = strip_comments(read("src/PersonBlock.tsx"))
+    check("«Смерти»: флажок — пока «Прим.» умершего открыто, снятие закрывает пустое",
+          "checked={illegitimate || deadNoteShown}" in death and "onNoteShown={setDeadNoteShown} noteClose={deadNoteClose}" in death
+          and "useEffect(() => { onNoteShown?.(noteVisible); }, [noteVisible]);" in pb
+          and "if (noteClose && !latest.current.note) setNoteOpen(false);" in pb)
+
+
+def incident_20261221_fon_zamka():
+    """Олег, ответы 21.12.2026 (п. 209): у закрытого замка своя голубая
+    подложка, а поле прозрачное — «фон у замка не соответствует фону
+    строки». Подложки у значка нет, затенено всё закрытое поле."""
+    css = read("src/styles.css")
+    on = re.search(r"\.fieldbody \.browse\.lock\.on \{([^}]*)\}", css)
+    locked = re.search(r"\.fieldbody input\.locked \{([^}]*)\}", css)
+    check("у закрытого замка нет своей подложки", bool(on) and "background" not in on.group(1))
+    check("закрытое поле затенено", bool(locked) and "background: rgba(" in locked.group(1))
+
+
 def incident_20261218_maska_v_spiske():
     """Роман, ответы 18.12.2026 (п. 195): «Аверин ***» в ФИО списка —
     «В подсказке нет ничего!», хотя Аверины в списке есть: маска искала
@@ -4423,6 +4450,8 @@ def incident_20261217_zamki_spiska():
     incident_20261221_sverka_ne_snimaet,
     incident_20261221_if_vsegda,
     incident_20261221_primechanie_propadaet,
+    incident_20261221_flazhok_primechaniya,
+    incident_20261221_fon_zamka,
     incident_20261218_kursor_na_spiske,
     incident_20261218_maska_v_spiske,
     incident_20261217_tezka_venchan,

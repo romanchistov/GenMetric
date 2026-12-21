@@ -976,9 +976,10 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
 
 /* Замок поля (вероисповедание): значок в поле, закрытое поле — приглушено. */
 .fieldbody .browse.lock { font-size: 0.72em; padding-top: 0.25em; filter: grayscale(1); opacity: 0.45; }
-/* Закрытый замок — в цвете и на подложке, открытый — серый (п. 201, Нинель
-   21.12.2026: «не различить на глаз»). */
-.fieldbody .browse.lock.on { filter: none; opacity: 1; background: rgba(31, 78, 121, 0.16); border-radius: 0.25em; }
+/* Закрытый замок — в цвете, открытый — серый (п. 201, Нинель 21.12.2026:
+   «не различить на глаз»). Своей подложки у значка нет: затенено всё
+   закрытое поле (п. 209, Олег: «фон у замка не соответствует фону строки»). */
+.fieldbody .browse.lock.on { filter: none; opacity: 1; }
 /* Замок рядом со стрелкой «▾» (родство в списке, п. 183): левее неё. */
 .fieldbody .browse.lock.besidebrowse { right: 1.7em; }
 .fieldbody input.withbrowse.withtwo { padding-right: 3em; }
@@ -986,10 +987,10 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
    поверх поля. */
 .fieldbody.checkbody { display: flex; align-items: center; gap: 0.3em; }
 .fieldbody.checkbody .browse { position: static; }
-.fieldbody input.locked { color: var(--muted); background: transparent; cursor: default; }
+.fieldbody input.locked { color: var(--muted); background: rgba(31, 78, 121, 0.08); cursor: default; }
 /* Закрытое поле щелчком не выглядит открытым: без рамки фокуса и курсора
    (п. 202, Нинель); выделить и скопировать значение можно. */
-.fieldbody input.locked:focus { background: transparent; border-color: var(--line); box-shadow: none; caret-color: transparent; }
+.fieldbody input.locked:focus { background: rgba(31, 78, 121, 0.08); border-color: var(--line); box-shadow: none; caret-color: transparent; }
 
 /* Замок причта — флажок в строке заголовка свёрнутого причта. */
 .clergyline .clergylock { margin-left: auto; }

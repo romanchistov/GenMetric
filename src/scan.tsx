@@ -269,19 +269,19 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     if (!ready) return;
     // Оба значения сразу: иначе окно на миг расширилось бы под блок, который
     // тут же уходит в отдельное окно.
+    // Сторона скана — тем же чтением, что и показ блока: блок не мелькает
+    // справа перед тем, как встать слева (ревьюер 21.12.2026).
     Promise.all([invoke<string | null>("get_setting", { key: "ui_scan_on" }),
-                 invoke<string | null>("get_setting", { key: "ui_scan_detached" })])
+                 invoke<string | null>("get_setting", { key: "ui_scan_detached" }),
+                 invoke<string | null>("get_setting", { key: "ui_scan_left" })])
       // Изначально включён блоком (Роман 19.10.2026: «основной режим работы
       // для большинства пользователей с одним монитором»); выключенный руками
       // — «0» — остаётся выключенным. Окном — если так и вышли (Роман 20.10).
-      .then(([v, d]) => { setDetachedState(d === "1"); if (v !== "0") setOnState(true); })
+      .then(([v, d, l]) => { setScanLeftState(l === "1"); setDetachedState(d === "1"); if (v !== "0") setOnState(true); })
       .catch((e) => report("Не удалось прочитать, показан ли скан", e));
     invoke<string | null>("get_setting", { key: "ui_scan_keep_place" })
       .then((v) => { if (v === "1") setKeepPlaceState(true); })
       .catch((e) => report("Не удалось прочитать, как вести скан при перелистывании", e));
-    invoke<string | null>("get_setting", { key: "ui_scan_left" })
-      .then((v) => { if (v === "1") setScanLeftState(true); })
-      .catch((e) => report("Не удалось прочитать, с какой стороны скан", e));
     invoke<string | null>("get_setting", { key: "ui_scan_form_width" })
       .then((v) => { const n = Number(v); if (Number.isFinite(n) && n >= FORM_MIN) setFormWidthState(n); })
       .catch((e) => report("Не удалось прочитать ширину колонки формы", e));

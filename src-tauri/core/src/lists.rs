@@ -935,8 +935,9 @@ pub fn familio_bytes(conn: &Connection, arch: i64, about: &ListAbout) -> Result<
     for (j, c) in extra.iter().enumerate() {
         cells.push(cell("PEREPIS", format!("{}2", crate::xlsx::col_letters(PEREPIS_LAST + 1 + j as u32)), &c.title));
     }
-    let mut numeric: Vec<u32> = vec![1, 9, 10, 11, 20, 21, 22];
-    numeric.extend(extra.iter().enumerate().filter(|(_, c)| c.kind == "number").map(|(j, _)| PEREPIS_LAST + 1 + j as u32));
+    // Как у метрик: чистое число — числом в любой колонке (фонд, опись,
+    // дело, лист — в образце числа; проверяющий 21.12.2026).
+    let numeric = crate::export::all_columns();
     let bytes = crate::xlsx::fill_template(PEREPIS_TEMPLATE, &[
         crate::xlsx::SheetRows { sheet: "location".into(), first_row: 3, rows: places.rows },
         crate::xlsx::SheetRows { sheet: "PEREPIS".into(), first_row: 5, rows: out },
@@ -1149,7 +1150,7 @@ mod tests {
         assert_eq!((at(2, "AO"), at(2, "AP"), at(2, "AQ")), ("Уезд приписки".into(), "Грамотен".into(), "Звание прежде".into()));
         // Первая строка — по книге (№ 1), реквизиты, разбор ФИО, пол, возраст;
         // «#» — ячейка числом.
-        assert_eq!((at(5, "A"), at(5, "B"), at(5, "C"), at(5, "E"), at(5, "F")), ("#1".into(), "ГА".into(), "9".into(), "99".into(), "3".into()));
+        assert_eq!((at(5, "A"), at(5, "B"), at(5, "C"), at(5, "E"), at(5, "F")), ("#1".into(), "ГА".into(), "#9".into(), "#99".into(), "#3".into()));
         assert_eq!((at(5, "H"), at(5, "I"), at(5, "J"), at(5, "K")), ("Горелое".into(), "#1917".into(), "#1".into(), "#1".into()));
         assert_eq!((at(5, "L"), at(5, "M"), at(5, "O"), at(5, "P")), ("крестьянин".into(), "глава".into(), "Тестов".into(), "Иван".into()));
         assert_eq!((at(5, "S"), at(5, "T"), at(5, "V"), at(5, "Y")), ("муж".into(), "#40".into(), "#1877".into(), "Заречье".into()));

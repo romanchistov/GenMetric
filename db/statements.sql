@@ -1280,6 +1280,13 @@ SELECT EXISTS (SELECT 1 FROM lookup WHERE kind = 'surname' AND value_norm IN (:a
     OR EXISTS (SELECT 1 FROM usage_stat WHERE kind = 'surname' AND scope = 'global' AND scope_key = ''
                                           AND value_norm IN (:a, :b, :c, :a || 'ъ'));
 
+-- @list_surname_counts
+-- Фамилии строк списков с полом и числом строк — в подсказку фамилий метрик
+-- (п. 205, 21.12.2026). Начало набранного сверяет Rust (кириллица).
+SELECT trim(surname), gender, count(*) FROM list_row
+ WHERE trim(coalesce(surname, '')) <> ''
+ GROUP BY trim(surname), gender;
+
 -- @list_surnames
 -- Фамилии строк списков на ту же первую букву (`:firsts`, как у
 -- list_people_suggest) — для отметки «такой фамилии ещё не было» (Роман

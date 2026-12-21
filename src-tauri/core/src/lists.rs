@@ -535,6 +535,33 @@ pub fn value_hints(conn: &Connection, arch: i64, column: &str, prefix: &str) -> 
     }).collect())
 }
 
+/// Фамилии строк списков прихода с началом `prefix` и числом строк (п. 205,
+/// Роман 21.12.2026: «в рамках одного прихода фамилии из мк и списков должны
+/// подсказываться»). Пол строки другой — мимо; без пола — подходит.
+pub fn surname_counts(conn: &Connection, prefix: &str, gender: Option<&str>) -> Result<Vec<(String, i64)>, String> {
+    let want = crate::text::normalize(prefix.trim());
+    let mut st = conn.prepare_cached(&statement("list_surname_counts")?).map_err(e)?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?)))
+        .map_err(e)?;
+    let mut out: Vec<(String, i64)> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for row in rows {
+        let (surname, sex, n) = row.map_err(e)?;
+        let norm = crate::text::normalize(&surname);
+        if !norm.starts_with(&want) || (gender.is_some() && sex.is_some() && sex.as_deref() != gender) {
+            continue;
+        }
+        match at.get(&norm) {
+            Some(&i) => out[i].1 += n,
+            None => {
+                at.insert(norm, out.len());
+                out.push((surname, n));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Разобрать человека всех строк дела заново (сменились колонки).
 fn reparse(conn: &Connection, arch: i64) -> Result<(), String> {
     for row in rows(conn, arch)? {
@@ -774,6 +801,23 @@ mod tests {
         assert_eq!(n, 1);
         // Колонка без подсказки — пусто.
         assert!(value_hints(&conn, a, "s", "").unwrap().is_empty());
+    }
+
+    /// п. 205 (Роман 21.12.2026): фамилии строк списков — в подсказку фамилий.
+    #[test]
+    fn list_surnames_for_suggest() {
+        let conn = base();
+        let a = list_case(&conn, Some(1917));
+        columns_set(&conn, a, &[col("f", "fio", "ФИО"), col("s", "sex", "Пол")]).unwrap();
+        for (fio, sex) in [("Аверин Иван", "м"), ("Аверин Петр", "м"), ("Аверина Анна", "ж"), ("Авдеев", "")] {
+            row_save(&conn, &RowInput { arch: a, vals: vals(&[("f", fio), ("s", sex)]), ..Default::default() }).unwrap();
+        }
+        let mut m = surname_counts(&conn, "ав", Some("М")).unwrap();
+        m.sort();
+        assert_eq!(m, vec![("Авдеев".to_string(), 1), ("Аверин".to_string(), 2)]);
+        let f = surname_counts(&conn, "Авер", Some("Ж")).unwrap();
+        assert_eq!(f, vec![("Аверина".to_string(), 1)]);
+        assert_eq!(surname_counts(&conn, "ав", None).unwrap().len(), 3);
     }
 
     #[test]

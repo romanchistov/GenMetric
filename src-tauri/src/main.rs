@@ -519,6 +519,22 @@ fn suggest(
         if let Some(year) = by_years {
             out = genmetric_core::records::rank_years_first(conn, &kind, year, out, |r| r.value.as_str())?;
         }
+        // Фамилии строк списков прихода — тоже (п. 205, Роман 21.12.2026):
+        // счёт прибавляется к той же фамилии метрик, новая — в ярус «введено».
+        if kind == "surname" {
+            let mut at: std::collections::HashMap<String, usize> = out.iter().enumerate()
+                .map(|(i, r)| (genmetric_core::text::normalize(&r.value), i)).collect();
+            for (value, n) in genmetric_core::lists::surname_counts(conn, &prefix, gender.as_deref())? {
+                match at.get(&genmetric_core::text::normalize(&value)) {
+                    Some(&i) => out[i].count += n,
+                    None => {
+                        at.insert(genmetric_core::text::normalize(&value), out.len());
+                        out.push(Suggestion { value, tier: 1, count: n, area: None });
+                    }
+                }
+            }
+            out.sort_by(|a, b| a.tier.cmp(&b.tier).then(b.count.cmp(&a.count)));
+        }
         // Закрытый перечень — в своём порядке, не по частоте (п. 64).
         out = genmetric_core::records::closed_list_order(conn, &kind, out, |r| r.value.as_str())?;
         out.truncate(limit as usize);

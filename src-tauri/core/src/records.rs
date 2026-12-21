@@ -649,8 +649,6 @@ pub fn wife_rank(husband_rank: Option<&str>) -> &'static str {
     }
 }
 
-/// Похоже ли слово на отчество по окончанию — чтобы не сверять как отчество
-/// фамилию, стоящую второй в записи без отчества.
 /// Второе написание отчества: «‑ьев‑» ↔ «‑иев‑» («Артемьевич» —
 /// «Артемиевич», «Васильевна» — «Василиевна»; п. 198). Слово нормализовано.
 pub fn patr_spelling(w: &str) -> String {
@@ -663,12 +661,15 @@ pub fn patr_spelling(w: &str) -> String {
     w.to_string()
 }
 
-/// После слова на месте отчества есть фамилия — одно слово или несколько,
-/// но не продолжение фамилии скобкой («Иванов (Петров)»): п. 198.
+/// После слова на месте отчества есть фамилия — одно слово или несколько:
+/// с буквы, не продолжение фамилии скобкой («Иванов (Петров)») и не
+/// заглушка («Иван Пискарев ?» — как раньше, фамилия «Пискарев ?»): п. 198.
 fn after_patr_surname(rest: &[&str]) -> bool {
-    rest.len() >= 2 && !rest[1].starts_with('(')
+    rest.len() >= 2 && rest[1].chars().next().is_some_and(char::is_alphabetic) && !is_no_name(rest[1])
 }
 
+/// Похоже ли слово на отчество по окончанию — чтобы не сверять как отчество
+/// фамилию, стоящую второй в записи без отчества.
 pub fn looks_like_patronymic(word: &str) -> bool {
     let w = normalize_name(word);
     ["ов", "ев", "ин", "ова", "ева", "ина", "ич", "на", "ых", "их"]
@@ -996,7 +997,7 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
                 out.gender = Some(sex);
             }
             rest = &rest[1..];
-        } else if !not_patr && !book && (looks_like_patronymic(first_rest) || after_patr_surname(rest)) {
+        } else if !not_patr && !book && looks_like_patronymic(first_rest) {
             // «Иван Пискарев Сидоров» и «Иван Пискарев» без фамилии: второе
             // слово не отчество по словарю, но стоит на месте отчества и
             // выглядит как оно — форма спросит. Без фамилии тоже (Роман
@@ -1006,7 +1007,9 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             // За ним ещё слово — оно и есть фамилия, а это слово — отчество как
             // набрано (п. 198, Роман 21.12.2026: «Двойной фамилией можно считать
             // либо написанное через "-" … либо со скобками»): иначе фамилия
-            // «Артемьевич Тестосумов» уходила ребёнку и жене.
+            // «Артемьевич Тестосумов» уходила ребёнку и жене. Только слово,
+            // похожее на отчество: частица («фон Мекк») и второе имя остаются
+            // в фамилии, как раньше (ревьюер 21.12.2026).
             if after_patr_surname(rest) {
                 out.patronymic = Some(first_rest.to_string());
                 out.patronymic_modern = Some(first_rest.trim_end_matches('ъ').to_string());
@@ -3267,6 +3270,12 @@ mod tests {
         // Два слова — по-прежнему: второе слово — фамилия, окно спрашивает.
         let two = parse_iof_in(&conn, "Иван Пискарев").unwrap();
         assert_eq!((two.patronymic.as_deref(), two.surname.as_deref(), two.patr_unknown.as_deref()), (None, Some("Пискарев"), Some("Пискарев")));
+        // Слово, не похожее на отчество (частица), и заглушка после
+        // отчества — как раньше: в фамилии, без окна (ревьюер 21.12.2026).
+        let von = parse_iof_in(&conn, "Карл фон Мекк").unwrap();
+        assert_eq!((von.patronymic.as_deref(), von.surname.as_deref(), von.patr_unknown.as_deref()), (None, Some("фон Мекк"), None));
+        let stub = parse_iof_in(&conn, "Иван Пискарев ?").unwrap();
+        assert_eq!((stub.patronymic.as_deref(), stub.surname.as_deref()), (None, Some("Пискарев ?")));
         // Скобки и дефис — двойная фамилия.
         let br = parse_iof_in(&conn, "Иван Иванович Иванов (Петров)").unwrap();
         assert_eq!(br.surname.as_deref(), Some("Иванов (Петров)"));

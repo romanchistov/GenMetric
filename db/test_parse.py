@@ -188,7 +188,6 @@ def main() -> int:
     check("main.rs: «Это не отчество» (соответствие без цели) больше не спрашивает",
           # «&& !book» — отчество «как в книге» (п. 116, 14.12.2026) тоже не спрашивается.
           "Some((None, _, _)) => not_patr = true" in rust
-          # «(… || after_patr_surname(rest))» — п. 198, 21.12.2026.
           and re.search(r"!not_patr (&& !book )?&& \(?looks_like_patronymic\(first_rest\)", rust) is not None)
     check("main.rs: отчество без фамилии тоже сверяется («Иван Пискарев»)",
           "rest.len() >= 2 && looks_like_patronymic" not in rust)

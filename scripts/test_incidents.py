@@ -466,7 +466,6 @@ def incident_20260925_otchestvo_bez_familii():
     rust = strip_comments(rust_all())
     check("отчество без фамилии сверяется", "rest.len() >= 2 && looks_like_patronymic" not in rust
           # «&& !book» — отчество «как в книге» (п. 116, 14.12.2026) не спрашивается.
-          # «|| after_patr_surname» — п. 198 (21.12.2026): и незнакомое слово перед фамилией.
           and re.search(r"!not_patr (&& !book )?&& \(?looks_like_patronymic\(first_rest\)", rust) is not None)
     form = strip_comments(read("src/BirthForm.tsx"))
     check("после подстановки жены — к первому восприемнику", "god1Iof.current?.focus()" in form)
@@ -4193,7 +4192,8 @@ def incident_20261221_otchestvo_v_familiyu():
     check("«‑ьевич» = «‑иевич» при разборе отчества",
           "WHERE f.kind LIKE 'patr%' AND f.form_norm IN (?1, ?2)" in rec and "let other = patr_spelling(&w);" in rec)
     check("незнакомое слово перед фамилией — отчество, не фамилия",
-          "if after_patr_surname(rest) {" in rec and "rest.len() >= 2 && !rest[1].starts_with('(')" in rec)
+          "if after_patr_surname(rest) {" in rec
+          and "rest.len() >= 2 && rest[1].chars().next().is_some_and(char::is_alphabetic) && !is_no_name(rest[1])" in rec)
     check("тест крейта", "fn patronymic_never_joins_surname()" in rec
           and '(Some("Артемьевич"), true, Some("Тестосумов"), None), "«‑ьевич» = «‑иевич»"' in rec)
 

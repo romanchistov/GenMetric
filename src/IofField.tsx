@@ -937,7 +937,6 @@ export default function IofField({
   return (
     <div className="field">
       <label>{label}</label>
-      {nameSurnameBox}
       <div className="fieldbody">
         <input
           ref={(el) => {
@@ -1040,6 +1039,9 @@ export default function IofField({
           </ul>
         )}
       </div>
+      {/* После поля, не перед ним: первое поле ввода строки — ИОФ (сквозная
+          проверка и сценарии берут его так; сборка 21.12.2026 упала). */}
+      {nameSurnameBox}
     </div>
   );
 }

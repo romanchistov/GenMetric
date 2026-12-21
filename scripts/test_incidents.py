@@ -4220,6 +4220,10 @@ def incident_20261221_if_vsegda():
     до набора, не должна сниматься набором имени."""
     iof = strip_comments(read("src/IofField.tsx"))
     check("флажок — при любом тексте поля", "const nameSurnameBox = onNameSurname ? (" in iof)
+    # Сборка 21.12.2026: флажок перед полем стал первым input строки — e2e
+    # печатала в него («on» вместо имени). Флажок — после поля.
+    check("флажок «ИФ» — после поля ИОФ в разметке",
+          iof.find('<div className="fieldbody">') < iof.find("{nameSurnameBox}") and iof.count("{nameSurnameBox}") == 1)
     pb = strip_comments(read("src/PersonBlock.tsx"))
     check("набор того же имени отметку не снимает",
           'return now.trim() !== "" && (a === "" || a.startsWith(b) || b.startsWith(a));' in pb)

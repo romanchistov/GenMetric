@@ -921,8 +921,13 @@ def incident_20261006_molcha_i_padenie():
     num = read("src/NumberField.tsx")
     check("поле числа не отбрасывает набранное молча", "reject()" in num and "onBlur" in num)
     check("…и не начинает год заново с одной цифры", "Number(tail) >= Math.max(1, min)" in num)
-    # Третья — выгрузка списка в Excel (схема 18, 09.12.2026).
-    check("выгрузки идут под перехватом паники", read("src-tauri/src/export.rs").count("genmetric_core::guarded(") == 3)
+    # Третья — выгрузка списка в Excel (схема 18, 09.12.2026), четвёртая —
+    # списка в Familio (спринт К, 21.12.2026). Каждая команда выгрузки — своим
+    # перехватом: число команд и перехватов совпадает.
+    exp = read("src-tauri/src/export.rs")
+    check("выгрузки идут под перехватом паники",
+          exp.count("genmetric_core::guarded(") == 4
+          and exp.count("genmetric_core::guarded(") == len(re.findall(r"pub async fn (?:export_familio|export_excel|list_export_\w+)", exp)))
     check("окно списка на сверку не закрывается при занятой форме",
           "dirtyForms().includes(form)" in read("src/CaseHeader.tsx") and "data-review-busy" in read("src/ReviewDialog.tsx"))
     forms = [read(f"src/{f}.tsx") for f in ("BirthForm", "MarriageForm", "DeathForm")]

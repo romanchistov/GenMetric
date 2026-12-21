@@ -71,11 +71,15 @@ function defaultTitle(village: string, years: number[]): string {
     : `Метрическая книга${where} за ${y} год`;
 }
 
-export default function ExportPanel({ mkCase }: { mkCase: Case }) {
+/** Открытый дело-список — выгружается своим файлом (спринт К). */
+export type OpenList = { id: number; title: string; year: number | null };
+
+export default function ExportPanel({ mkCase, list }: { mkCase: Case | null; list?: OpenList | null }) {
   const [years, setYears] = useState<YearCount[]>([]);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<"familio" | "excel" | null>(null);
-  const [done, setDone] = useState<(Exported & { kind: string }) | null>(null);
+  const [listOpen, setListOpen] = useState(false);
+  const [busy, setBusy] = useState<"familio" | "excel" | "list" | null>(null);
+  const [done, setDone] = useState<(Exported & { kind: string; list?: string }) | null>(null);
   const [byBook, setByBook] = useEntryOrder();
 
   async function loadYears(): Promise<YearCount[]> {
@@ -137,33 +141,72 @@ export default function ExportPanel({ mkCase }: { mkCase: Case }) {
     }
   }
 
+  async function exportList(l: OpenList, about: ListAbout) {
+    setBusy("list");
+    setDone(null);
+    try {
+      // Автор и ссылки — общие с карточкой метрик; название и согласие — нет.
+      await invoke<string | null>("get_setting", { key: ABOUT_KEY })
+        .then((v) => {
+          const saved = v ? (JSON.parse(v) as Partial<About>) : {};
+          return invoke("set_setting", { key: ABOUT_KEY, value: JSON.stringify({
+            ...saved, author: about.author, profile: about.profile, telegram: about.telegram }) });
+        })
+        .catch((e) => report("Не удалось запомнить карточку «Для Familio»", e));
+      const r = await invoke<Exported>("list_export_familio", { arch: l.id, about: { ...about, consent: about.consent.every(Boolean) } });
+      setListOpen(false);
+      setDone({ ...r, kind: "Familio", list: l.title });
+    } catch (e) {
+      report("Выгрузка списка в Familio не удалась", e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="exportpanel">
       <h2 className="sub-h2">Выгрузка</h2>
       <p className="hint">
-        Файл сохраняется в папку «Документы/GenMetric». В Familio — по их образцу,
-        весь приход или выбранные годы; в Excel — весь приход, как листы индексатора.
+        Файл сохраняется в папку «Документы/GenMetric».
+        {mkCase && " В Familio — по их образцу, весь приход или выбранные годы; в Excel — весь приход, как листы индексатора."}
       </p>
       {/* Порядок записей в файле — как выбран в «Набрано» (задача 19). */}
-      <p className="exportorder" data-export-order={byBook ? "book" : "input"}>
-        Порядок записей: <b>{byBook ? "по книге" : "по вводу"}</b>
-        <EntryOrderToggle bare byBook={byBook} onChange={setByBook} />
-      </p>
+      {mkCase && (
+        <p className="exportorder" data-export-order={byBook ? "book" : "input"}>
+          Порядок записей: <b>{byBook ? "по книге" : "по вводу"}</b>
+          <EntryOrderToggle bare byBook={byBook} onChange={setByBook} />
+        </p>
+      )}
       <div className="exportbuttons">
-        <button type="button" className="toggle" disabled={busy !== null} onClick={() => void openFamilio()}>
-          {busy === "familio" ? "Выгружаю…" : "Выгрузить в Familio…"}
-        </button>
-        <button type="button" className="toggle" disabled={busy !== null} onClick={() => void exportExcel()}>
-          {busy === "excel" ? "Выгружаю…" : "Выгрузить в Excel"}
-        </button>
+        {mkCase && (
+          <button type="button" className="toggle" disabled={busy !== null} onClick={() => void openFamilio()}>
+            {busy === "familio" ? "Выгружаю…" : "Выгрузить в Familio…"}
+          </button>
+        )}
+        {mkCase && (
+          <button type="button" className="toggle" disabled={busy !== null} onClick={() => void exportExcel()}>
+            {busy === "excel" ? "Выгружаю…" : "Выгрузить в Excel"}
+          </button>
+        )}
+        {/* Открыт дело-список — его выгрузка своим файлом (Роман 21.12.2026:
+            «каждый список отдельным файлом, так как это разные справочники»). */}
+        {list && (
+          <button type="button" className="toggle" data-list-familio={list.id} disabled={busy !== null}
+                  title={`Список «${list.title}» — в шаблон Familio для переписей`}
+                  onClick={() => setListOpen(true)}>
+            {busy === "list" ? "Выгружаю…" : "Список в Familio…"}
+          </button>
+        )}
       </div>
       {/* Итог — отдельным окном: строку под кнопками «легко пропустить, а
           гиперссылка не всегда удобна для нажатия» (Роман 03.10.2026). */}
       {done && (
         <Modal title={`Выгружено в ${done.kind}`} kind="exported" onClose={() => setDone(null)}>
           <p className="exportdone" data-export-path={done.path}>
-            Выгружено в {done.kind}: рождений {done.births}, браков {done.marriages}, смертей {done.deaths}
-            {done.kind === "Familio" ? `, населённых пунктов ${done.places}` : `, персон ${done.persons}`}.
+            {done.list
+              ? <>Выгружен в Familio список «{done.list}»: строк {done.persons}, населённых пунктов {done.places}.</>
+              : <>Выгружено в {done.kind}: рождений {done.births}, браков {done.marriages}, смертей {done.deaths}
+                {done.kind === "Familio" ? `, населённых пунктов ${done.places}` : `, персон ${done.persons}`}.</>}
           </p>
           <p className="hint">Файл:</p>
           <p className="path mono">{done.path}</p>
@@ -179,7 +222,11 @@ export default function ExportPanel({ mkCase }: { mkCase: Case }) {
           </div>
         </Modal>
       )}
-      {open && (
+      {listOpen && list && (
+        <ListFamilioDialog list={list} author={mkCase?.indexer ?? ""} busy={busy === "list"}
+                           onClose={() => setListOpen(false)} onExport={(a) => void exportList(list, a)} />
+      )}
+      {open && mkCase && (
         <FamilioDialog mkCase={mkCase} years={years} busy={busy === "familio"}
                        byBook={byBook} onOrder={setByBook}
                        onClose={() => setOpen(false)} onExport={(ys, a) => void exportFamilio(ys, a)} />
@@ -359,6 +406,107 @@ function FamilioDialog({ mkCase, years, busy, byBook, onOrder, onClose, onExport
       )}
       <div className="modalbar">
         <button type="button" className="primary" disabled={busy || !about.consent.every(Boolean)} onClick={submit}>
+          {busy ? "Выгружаю…" : "Выгрузить"}
+        </button>
+        <button type="button" className="toggle" onClick={onClose}>Отмена (Esc)</button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Карточка «Для Familio» списка — строки листа about шаблона переписей. */
+type ListAbout = {
+  title: string; description: string; author: string; profile: string; telegram: string;
+  consent: [boolean, boolean, boolean];
+};
+
+/** Окно выгрузки списка (спринт К): как у метрик, без годов и «обновления». */
+function ListFamilioDialog({ list, author, busy, onClose, onExport }: {
+  list: OpenList; author: string; busy: boolean; onClose: () => void; onExport: (about: ListAbout) => void;
+}) {
+  const [about, setAbout] = useState<ListAbout>({
+    title: list.title, description: "", author, profile: "", telegram: "", consent: [false, false, false],
+  });
+  const [consentAsk, setConsentAsk] = useState(false);
+  useEffect(() => {
+    invoke<string | null>("get_setting", { key: ABOUT_KEY })
+      .then((v) => {
+        if (!v) return;
+        const saved = JSON.parse(v) as Partial<About>;
+        setAbout((a) => ({ ...a, author: saved.author ?? a.author, profile: saved.profile ?? "", telegram: saved.telegram ?? "" }));
+      })
+      .catch((e) => report("Не удалось прочитать карточку «Для Familio»", e));
+  }, []);
+  function keys(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter" || e.key === "ArrowDown") {
+      e.preventDefault();
+      focusNextField(e.currentTarget, e.shiftKey && e.key === "Enter" ? -1 : 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      focusNextField(e.currentTarget, -1);
+    }
+  }
+  const field = (label: string, k: "title" | "description" | "author" | "profile" | "telegram", hint?: string) => (
+    <div className="field">
+      <label>{label}</label>
+      <div className="fieldbody">
+        <input data-field value={about[k]} autoComplete="off" spellCheck={false} onKeyDown={keys}
+               onChange={(e) => setAbout((a) => ({ ...a, [k]: e.target.value }))} />
+        {hint && <div className="fieldhint">{hint}</div>}
+      </div>
+    </div>
+  );
+  const agreed = about.consent.every(Boolean);
+  function submit() {
+    if (!about.title.trim()) {
+      warn("Нет названия справочника", "оно пойдёт на лист about — без него Familio файл не примет");
+      return;
+    }
+    if (!agreed) {
+      setConsentAsk(true);
+      return;
+    }
+    dismissWarn();
+    onExport({ ...about, description: about.description.trim() || about.title });
+  }
+  return (
+    <Modal title="Список в Familio" kind="list-familio" onClose={onClose}>
+      <p className="hint">
+        Список «{list.title}»{list.year ? `, ${list.year} год` : ""} — отдельным файлом по образцу Familio для
+        переписей. Свои колонки списка — новыми колонками справа.
+      </p>
+      <h3>Для Familio</h3>
+      {field("Название", "title", "кратко, но информативно")}
+      {field("Описание", "description", "под названием на сайте; пусто — как название")}
+      {field("Автор", "author", "кем проведена индексация")}
+      {field("Профиль", "profile", "ссылка на вашу страницу на familio.org")}
+      {field("Telegram", "telegram", "никнейм со знаком @")}
+      <h3>Согласие с документами Familio — обязательно</h3>
+      <div className="consent" data-familio-consent>
+        {CONSENT.map((c, i) => (
+          <label key={c.url} className="consentrow">
+            <input type="checkbox" data-consent={i} checked={about.consent[i]}
+                   onChange={(e) => setAbout((a) => {
+                     const next = [...a.consent] as [boolean, boolean, boolean];
+                     next[i] = e.target.checked;
+                     return { ...a, consent: next };
+                   })} />
+            <span>{c.text}. <a href={`https://${c.url}`} className="mono" data-consent-link={i} tabIndex={-1}
+                               onClick={(e) => {
+                                 e.preventDefault();
+                                 e.stopPropagation();
+                                 invoke("open_familio_doc", { which: i }).catch((err) => report("Не удалось открыть страницу Familio", err));
+                               }}>{c.url}</a></span>
+          </label>
+        ))}
+      </div>
+      {!agreed && (
+        <p className={consentAsk ? "reviewbusy" : "hint"} data-consent-missing>
+          Отметьте все три согласия — без них Familio файл не примет, и кнопка «Выгрузить» недоступна.
+        </p>
+      )}
+      <div className="modalbar">
+        <button type="button" className="primary" disabled={busy || !agreed} onClick={submit}>
           {busy ? "Выгружаю…" : "Выгрузить"}
         </button>
         <button type="button" className="toggle" onClick={onClose}>Отмена (Esc)</button>

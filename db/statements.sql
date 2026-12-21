@@ -3332,6 +3332,17 @@ SELECT m.entry_id, e.section, coalesce(e.rite_year, e.event_year, c.year) AS yea
 --  Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski)
 -- ============================================================================
 
+-- @perepis_places
+-- Выгрузка списка в Familio (спринт К): карточки пунктов списка по ключу
+-- названия (:norms — JSON), лучшая строка — как у метрик (полное место,
+-- тип, не из архива, раньше заведённая).
+SELECT name_norm, name, comment, np_type, guberniya, uyezd, volost, short_location, full_location, familio_url, id
+  FROM (SELECT p.*, row_number() OVER (PARTITION BY p.name_norm
+                                       ORDER BY (p.full_location IS NULL OR trim(p.full_location) = ''),
+                                                (p.np_type IS NULL OR trim(p.np_type) = ''), (p.origin = 'archive'), p.id) AS rn
+          FROM place p WHERE p.name_norm IN (SELECT value FROM json_each(:norms)))
+ WHERE rn = 1;
+
 -- @list_case_get
 -- village — НП первой строки списка (Роман 18.12.2026, п. 196).
 SELECT doc_kind, list_title, list_year, list_columns, village FROM arch_case WHERE id = :arch;

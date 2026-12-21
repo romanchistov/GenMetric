@@ -656,6 +656,242 @@ pub fn excel_bytes(conn: &Connection, arch: i64) -> Result<Vec<u8>, String> {
                                &[], &[("Список", numeric)])
 }
 
+/// Шаблон Familio для переписей и списков (ver.2026-10c, прислал Роман
+/// 09.12.2026: «можно» держать в репозитории): листы about, location,
+/// PEREPIS. Ячейки согласия в образце пустые.
+pub const PEREPIS_TEMPLATE: &[u8] = include_bytes!("../../../db/export/perepis_template.xlsx");
+
+/// Карточка «Для Familio» списка — строки листа about шаблона переписей
+/// (у него свои строки, не как у метрик).
+#[derive(Deserialize, Debug, Default)]
+pub struct ListAbout {
+    pub title: String,
+    pub description: String,
+    pub author: String,
+    pub profile: String,
+    pub telegram: String,
+    /// Три флажка согласия с документами Familio — ставит человек.
+    #[serde(default)]
+    pub consent: bool,
+}
+
+/// Итог выгрузки списка: строк, пунктов, своих колонок справа.
+#[derive(Serialize, Debug, Default, PartialEq)]
+pub struct ListExported {
+    pub rows: usize,
+    pub places: usize,
+    pub extra: usize,
+}
+
+/// Колонка листа PEREPIS для вида колонки списка (спека
+/// 2026-12-21-vygruzka-spiska-v-familio). ФИО, возраст и пол — из разбора
+/// строки; свои колонки и вероисповедание — новыми колонками справа.
+fn perepis_col(kind: &str) -> Option<u32> {
+    Some(match kind {
+        "family_no" => 10,   // J
+        "estate" => 12,      // L
+        "kinship" => 13,     // M
+        "birthplace" => 23,  // W
+        "registry" => 24,    // X
+        "residence" => 25,   // Y
+        "nationality" => 26, // Z
+        "language" => 27,    // AA
+        "citizenship" => 28, // AB
+        "education" => 29,   // AC
+        "occupation" => 33,  // AG
+        "note" => 39,        // AM
+        _ => return None,
+    })
+}
+
+/// Последняя колонка шаблона — AN «Комментарий наборщика»; свои — с AO.
+const PEREPIS_LAST: u32 = 40;
+const PLACE_KINDS: &[&str] = &["residence", "birthplace", "registry"];
+
+/// «Костромская» → «Костромская губерния», как лист location у метрик.
+fn with_word(v: Option<&str>, word: &str) -> Option<String> {
+    let v = v.map(str::trim).filter(|v| !v.is_empty())?;
+    Some(if v.contains(' ') { v.to_string() } else { format!("{v} {word}") })
+}
+
+/// Конец строки в `n` знаков — как RIGHT() формул шаблона.
+fn right(s: &str, n: usize) -> String {
+    let c: Vec<char> = s.chars().collect();
+    c[c.len().saturating_sub(n)..].iter().collect()
+}
+
+/// Чистое название пункта: без комментария тёзки и приставки типа.
+fn clean_place(name: &str, comment: &str) -> String {
+    crate::text::strip_place_type(crate::text::place_clean(name, comment)).trim().to_string()
+}
+
+/// Строки листа location: пункты списка по карточке (лучшая строка по
+/// названию), без карточки — одно название.
+fn perepis_places(conn: &Connection, names: &[String]) -> Result<Vec<Vec<Option<String>>>, String> {
+    let mut order: Vec<(String, String)> = Vec::new();
+    for n in names {
+        let n = n.trim();
+        let key = crate::text::normalize(n);
+        if !n.is_empty() && !key.is_empty() && !order.iter().any(|(k, _)| *k == key) {
+            order.push((key, n.to_string()));
+        }
+    }
+    let norms = serde_json::to_string(&order.iter().map(|(k, _)| k).collect::<Vec<_>>()).map_err(|e| e.to_string())?;
+    type Card = (String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>,
+                 Option<String>, Option<String>, Option<String>, Option<i64>);
+    let mut cards: HashMap<String, Card> = HashMap::new();
+    let mut st = conn.prepare(&statement("perepis_places")?).map_err(e)?;
+    let found = st.query_map(rusqlite::named_params! { ":norms": norms }, |r| Ok((
+        r.get::<_, String>(0)?,
+        (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?),
+    ))).map_err(e)?;
+    for f in found {
+        let (k, card) = f.map_err(e)?;
+        cards.insert(k, card);
+    }
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (key, typed) in order {
+        let line: Vec<Option<String>> = match cards.get(&key) {
+            Some((name, comment, ty, gub, uy, vol, short, full, url, _)) => {
+                let clean = clean_place(name, comment.as_deref().unwrap_or(""));
+                let url = url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(str::to_string);
+                vec![Some(clean.clone()), ty.clone(), with_word(gub.as_deref(), "губерния"),
+                     with_word(uy.as_deref(), "уезд"), with_word(vol.as_deref(), "волость"), None,
+                     nz(short).or(Some(clean.clone())), nz(full).or(Some(clean)),
+                     url.clone(), url.as_deref().map(|u| right(u, 36)), url.as_deref().map(|u| right(u, 49))]
+            }
+            None => vec![Some(clean_place(&typed, ""))],
+        };
+        // «д. Горелое» и «Горелое» — одна строка.
+        if seen.insert(line[0].clone()) {
+            out.push(line);
+        }
+    }
+    Ok(out)
+}
+
+/// Файл Familio для дела-списка: лист PEREPIS (строки по книге), location,
+/// about с согласием. Свои колонки — новыми колонками справа (Роман
+/// 21.12.2026). Отдельно от команды — её проверяет тест крейта.
+pub fn familio_bytes(conn: &Connection, arch: i64, about: &ListAbout) -> Result<(Vec<u8>, ListExported), String> {
+    if !about.consent {
+        return Err("нет согласия с документами Familio: отметьте три флажка — \
+                    без них шаблон Familio не заполняется и файл не примут".into());
+    }
+    let case = case_get(conn, arch)?;
+    if !case.is_list {
+        return Err("Это дело — не список".into());
+    }
+    let row = crate::cases::list(conn)?.into_iter().find(|r| r.case.id == arch).ok_or_else(|| format!("Дела {arch} нет"))?;
+    let reqs = &row.case;
+    let village = reqs.village.as_deref().map(|v| clean_place(v, "")).filter(|v| !v.is_empty());
+
+    // Колонки: первая колонка вида — в колонку шаблона, остальное — справа.
+    let mut placed: HashMap<u32, &Column> = HashMap::new();
+    let mut extra: Vec<&Column> = Vec::new();
+    for c in &case.columns {
+        if matches!(c.kind.as_str(), "fio" | "age" | "sex") {
+            continue;
+        }
+        match perepis_col(&c.kind) {
+            Some(col) if !placed.contains_key(&col) => { placed.insert(col, c); }
+            _ => extra.push(c),
+        }
+    }
+    let family = case.columns.iter().find(|c| c.kind == "family_no").map(|c| c.id.clone());
+
+    let rows = book_sorted(rows(conn, arch)?);
+    let mut names: Vec<String> = village.iter().cloned().collect();
+    let mut in_family: HashMap<String, i64> = HashMap::new();
+    let mut out = Vec::with_capacity(rows.len());
+    for (i, r) in rows.iter().enumerate() {
+        let mut line: Vec<Option<String>> = vec![None; (PEREPIS_LAST as usize) + extra.len()];
+        let mut put = |col: u32, v: Option<String>| {
+            if let Some(v) = v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+                line[col as usize - 1] = Some(v);
+            }
+        };
+        put(1, Some((i + 1).to_string()));
+        put(2, reqs.archive.clone());
+        put(3, reqs.fond.clone());
+        put(4, reqs.opis.clone());
+        put(5, reqs.delo.clone());
+        put(6, r.page.clone());
+        put(7, Some(row.shown.clone()));
+        let place = r.place.as_deref().map(|p| clean_place(p, "")).filter(|p| !p.is_empty()).or_else(|| village.clone());
+        if let Some(p) = &r.place { names.push(p.clone()); }
+        put(8, place);
+        put(9, case.year.map(|y| y.to_string()));
+        if let Some(f) = family.as_ref().and_then(|id| r.vals.get(id)).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+            let n = in_family.entry(f).or_insert(0);
+            *n += 1;
+            put(11, Some(n.to_string()));
+        }
+        for (col, c) in &placed {
+            let v = r.vals.get(&c.id).cloned();
+            if PLACE_KINDS.contains(&c.kind.as_str()) {
+                if let Some(v) = &v { names.push(v.clone()); }
+            }
+            put(*col, v);
+        }
+        // Имя и отчество — современные, как в основных полях Familio у метрик;
+        // написание книги — в авторском комментарии.
+        let modern = |m: &Option<String>, b: &Option<String>| nz(m).or_else(|| nz(b)).filter(|v| v != "***");
+        put(15, nz(&r.surname));
+        put(16, modern(&r.first_name_modern, &r.first_name));
+        put(17, modern(&r.patronymic_modern, &r.patronymic));
+        put(19, match r.gender.as_deref() { Some("М") => Some("муж".into()), Some("Ж") => Some("жен".into()), _ => None });
+        put(20, r.age_years.map(|v| v.to_string()));
+        put(21, r.age_months.map(|v| v.to_string()));
+        put(22, r.birth_year.map(|v| v.to_string()));
+        let mut comment: Vec<String> = Vec::new();
+        if let Some(n) = nz(&r.note) { comment.push(n); }
+        if let Some(b) = nz(&r.block) { comment.push(format!("Блок: {b}")); }
+        let differs = |m: &Option<String>, b: &Option<String>| match (nz(m), nz(b)) {
+            (Some(m), Some(b)) if m != b && b != "***" => Some(b),
+            _ => None,
+        };
+        if let Some(b) = differs(&r.first_name_modern, &r.first_name) { comment.push(format!("Имя в документе: {b}")); }
+        if let Some(b) = differs(&r.patronymic_modern, &r.patronymic) { comment.push(format!("Отчество в документе: {b}")); }
+        put(40, Some(comment.join("; ")));
+        for (j, c) in extra.iter().enumerate() {
+            let v = r.vals.get(&c.id).cloned();
+            let v = if c.kind == "bool" { v.filter(|v| v == "1").map(|_| "да".to_string()) } else { v };
+            if PLACE_KINDS.contains(&c.kind.as_str()) {
+                if let Some(v) = &v { names.push(v.clone()); }
+            }
+            put(PEREPIS_LAST + 1 + j as u32, v);
+        }
+        out.push(line);
+    }
+    let places = perepis_places(conn, &names)?;
+    let counts = ListExported { rows: out.len(), places: places.len(), extra: extra.len() };
+
+    let cell = |sheet: &str, cell: String, value: &str| crate::xlsx::CellValue {
+        sheet: sheet.into(), cell, value: value.trim().to_string(),
+    };
+    let years = case.year.map(|y| y.to_string()).unwrap_or_default();
+    let description = if about.description.trim().is_empty() { &about.title } else { &about.description };
+    let mut cells = vec![
+        cell("about", "B4".into(), &about.title), cell("about", "B5".into(), description),
+        cell("about", "B6".into(), &years), cell("about", "B7".into(), &about.author),
+        cell("about", "B8".into(), &about.profile), cell("about", "B9".into(), &about.telegram),
+    ];
+    cells.extend(crate::export::CONSENT_CELLS.iter().map(|c| cell("about", c.to_string(), crate::export::CONSENT_YES)));
+    // Названия своих колонок — во второй строке шапки, как у колонок шаблона.
+    for (j, c) in extra.iter().enumerate() {
+        cells.push(cell("PEREPIS", format!("{}2", crate::xlsx::col_letters(PEREPIS_LAST + 1 + j as u32)), &c.title));
+    }
+    let mut numeric: Vec<u32> = vec![1, 9, 10, 11, 20, 21, 22];
+    numeric.extend(extra.iter().enumerate().filter(|(_, c)| c.kind == "number").map(|(j, _)| PEREPIS_LAST + 1 + j as u32));
+    let bytes = crate::xlsx::fill_template(PEREPIS_TEMPLATE, &[
+        crate::xlsx::SheetRows { sheet: "location".into(), first_row: 3, rows: places },
+        crate::xlsx::SheetRows { sheet: "PEREPIS".into(), first_row: 5, rows: out },
+    ], &cells, &[("PEREPIS", numeric), ("location", Vec::new())])?;
+    Ok((bytes, counts))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -819,6 +1055,65 @@ mod tests {
         assert_eq!(n, 1);
         // Колонка без подсказки — пусто.
         assert!(value_hints(&conn, a, "s", "").unwrap().is_empty());
+    }
+
+    /// Спринт К (Роман 21.12.2026): список — в шаблон Familio для переписей.
+    #[test]
+    fn familio_perepis_cells() {
+        use crate::xlsx::read_sheet;
+        let conn = base();
+        conn.execute("INSERT INTO place (name, name_norm, np_type, guberniya, uyezd, volost, full_location, familio_url)
+                      VALUES ('Горелое', 'горелое', 'д.', 'Костромская', 'Макарьевский', 'Тестовская', 'д. Горелое, Костромская губ.',
+                              'https://familio.org/settlements/7bf8940e-49b2-4b5a-b02c-4c2e4fee962c')", []).unwrap();
+        let a = list_case(&conn, Some(1917));
+        conn.execute("UPDATE arch_case SET archive = 'ГА', fond = '9', opis = '1', delo = '99' WHERE id = ?1", [a]).unwrap();
+        columns_set(&conn, a, &[col("f", "fio", "ФИО"), col("s", "sex", "Пол"), col("g", "age", "Возраст"),
+                                col("e", "estate", "Сословие"), col("k", "kinship", "Родство"), col("n", "family_no", "№ семьи"),
+                                col("t", "text", "Уезд приписки"), col("b", "bool", "Грамотен"), col("e2", "estate", "Звание прежде"),
+                                col("r", "residence", "Где живёт")]).unwrap();
+        let row = |no: i64, v: &[(&str, &str)], note: Option<&str>| {
+            row_save(&conn, &RowInput { arch: a, no: Some(no), page: Some("3".into()), note: note.map(Into::into),
+                                        vals: vals(v), ..Default::default() }).unwrap();
+        };
+        row(2, &[("f", "Тестова Анна Ивановна"), ("s", "ж"), ("g", "35"), ("k", "жена"), ("n", "1")], None);
+        row(1, &[("f", "Тестов Иван Петров"), ("s", "м"), ("g", "40"), ("e", "крестьянин"), ("k", "глава"), ("n", "1"),
+                 ("t", "Тестовский"), ("b", "1"), ("e2", "солдат"), ("r", "Заречье")], Some("исправлено"));
+        let about = ListAbout { title: "Список избирателей Горелое 1917".into(), author: "Тестов".into(), consent: true, ..Default::default() };
+        let (bytes, n) = familio_bytes(&conn, a, &about).unwrap();
+        assert_eq!(n, ListExported { rows: 2, places: 2, extra: 3 });
+        // Посмотреть файл глазами или валидатором: GENMETRIC_EXPORT_OUT=папка.
+        if let Some(dir) = std::env::var_os("GENMETRIC_EXPORT_OUT") {
+            std::fs::write(std::path::Path::new(&dir).join("perepis.xlsx"), &bytes).unwrap();
+        }
+        let s = read_sheet(&bytes, "PEREPIS").unwrap();
+        let at = |r: u32, c: &str| s.get(&r).and_then(|x| x.get(&crate::xlsx::col_index(c))).cloned().unwrap_or_default();
+        // Шапка образца на месте, свои колонки — справа во второй строке.
+        assert_eq!(at(2, "G"), "Наименование переписи");
+        assert_eq!((at(2, "AO"), at(2, "AP"), at(2, "AQ")), ("Уезд приписки".into(), "Грамотен".into(), "Звание прежде".into()));
+        // Первая строка — по книге (№ 1), реквизиты, разбор ФИО, пол, возраст;
+        // «#» — ячейка числом.
+        assert_eq!((at(5, "A"), at(5, "B"), at(5, "C"), at(5, "E"), at(5, "F")), ("#1".into(), "ГА".into(), "9".into(), "99".into(), "3".into()));
+        assert_eq!((at(5, "H"), at(5, "I"), at(5, "J"), at(5, "K")), ("Горелое".into(), "#1917".into(), "#1".into(), "#1".into()));
+        assert_eq!((at(5, "L"), at(5, "M"), at(5, "O"), at(5, "P")), ("крестьянин".into(), "глава".into(), "Тестов".into(), "Иван".into()));
+        assert_eq!((at(5, "S"), at(5, "T"), at(5, "V"), at(5, "Y")), ("муж".into(), "#40".into(), "#1877".into(), "Заречье".into()));
+        assert_eq!((at(5, "AN"), at(5, "AO"), at(5, "AP"), at(5, "AQ")),
+                   ("исправлено".into(), "Тестовский".into(), "да".into(), "солдат".into()));
+        assert!(!at(5, "G").is_empty(), "наименование — название дела");
+        assert_eq!((at(6, "A"), at(6, "K"), at(6, "S"), at(6, "Q")), ("#2".into(), "#2".into(), "жен".into(), "Ивановна".into()));
+        // about и согласие; location — карточка и пункт без карточки.
+        let ab = read_sheet(&bytes, "about").unwrap();
+        let b = |r: u32| ab.get(&r).and_then(|x| x.get(&2)).cloned().unwrap_or_default();
+        assert_eq!((b(4), b(5), b(6), b(7)), (about.title.clone(), about.title.clone(), "#1917".into(), "Тестов".into()));
+        assert!([29, 30, 31].iter().all(|r| b(*r) == crate::export::CONSENT_YES));
+        let lo = read_sheet(&bytes, "location").unwrap();
+        let l = |r: u32, c: u32| lo.get(&r).and_then(|x| x.get(&c)).cloned().unwrap_or_default();
+        assert_eq!((l(3, 1), l(3, 2), l(3, 3), l(3, 5)), ("Горелое".into(), "д.".into(), "Костромская губерния".into(), "Тестовская волость".into()));
+        assert_eq!((l(3, 10), l(3, 11)), ("7bf8940e-49b2-4b5a-b02c-4c2e4fee962c".into(), "/settlements/7bf8940e-49b2-4b5a-b02c-4c2e4fee962c".into()));
+        assert_eq!(l(4, 1), "Заречье");
+        // Без согласия и для дела-метрики — отказ.
+        assert!(familio_bytes(&conn, a, &ListAbout { consent: false, ..Default::default() }).is_err());
+        let mk = crate::cases::save(&conn, &crate::cases::ArchCase { village: Some("Горелое".into()), ..Default::default() }, false).unwrap().id;
+        assert!(familio_bytes(&conn, mk, &about).unwrap_err().contains("не список"));
     }
 
     /// п. 205 (Роман 21.12.2026): фамилии строк списков — в подсказку фамилий.

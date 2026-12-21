@@ -1836,7 +1836,7 @@ def list_excel(driver):
     """Документ-список (схема 18, 09.12.2026): настоящий Rust заводит
     дело-список, колонки и строку и пишет файл Excel; файл — валидатором.
     Потом строка и дело удаляются: дальше сценарий идёт по метрикам."""
-    print("\n14а. Список: дело, колонки, строка, выгрузка в Excel")
+    print("\n14а. Список: дело, колонки, строка, выгрузка в Excel и в Familio")
     driver.set_script_timeout(60)
     got = driver.execute_async_script(
         "const done = arguments[arguments.length - 1];"
@@ -1851,9 +1851,15 @@ def list_excel(driver):
         "   page: '1', note: null, vals: {f: 'Губарев Петр Сергеевич', a: '43'}}});"
         " const rows = await call('list_rows', {arch: c.id});"
         " const path = await call('list_export_excel', {arch: c.id});"
+        # Спринт К: тот же список — в шаблон Familio для переписей; без согласия — отказ.
+        " let refused = null;"
+        " try { await call('list_export_familio', {arch: c.id, about: {title: 'Список избирателей', description: '',"
+        "   author: 'e2e', profile: '', telegram: '', consent: false}}); } catch (e) { refused = String(e); }"
+        " const fam = await call('list_export_familio', {arch: c.id, about: {title: 'Список избирателей', description: '',"
+        "   author: 'e2e', profile: '', telegram: '', consent: true}});"
         " await call('list_row_delete', {id: row});"
         " const gone = await call('arch_delete', {id: c.id});"
-        " return {path, rows, gone};"
+        " return {path, rows, gone, fam, refused};"
         "})().then(done, (e) => done({error: String(e)}));")
     check("список: команды прошли", isinstance(got, dict) and "error" not in got, str(got)[:300])
     if not isinstance(got, dict) or "error" in got:
@@ -1867,6 +1873,22 @@ def list_excel(driver):
           "Фамилия, имя, отчество" in sheet.get(1, {}).values()
           and "Губарев Петр Сергеевич" in sheet.get(2, {}).values(), str(sheet)[:300])
     validate_xlsx(got["path"], "списка Excel")
+    # Спринт К (Роман 21.12.2026): список — своим файлом в шаблон Familio.
+    check("список в Familio: без согласия — отказ", "согласия" in str(got.get("refused") or ""), str(got.get("refused"))[:200])
+    fam = got.get("fam") or {}
+    check("список в Familio: строк 1", fam.get("persons") == 1, str(fam)[:200])
+    if fam.get("path"):
+        per = xlsx_rows(fam["path"], "PEREPIS")
+        check("список в Familio: шапка образца и строка — фамилия, имя, возраст",
+              "Наименование переписи" in per.get(2, {}).values()
+              and per.get(5, {}).get("O") == "Губарев" and per.get(5, {}).get("P") == "Петр"
+              and per.get(5, {}).get("T") == "43", str(per.get(5))[:300])
+        about = xlsx_rows(fam["path"], "about")
+        check("список в Familio: about — название и согласие",
+              about.get(4, {}).get("B") == "Список избирателей"
+              and all(about.get(r, {}).get("B", "") == "✔ Согласен" for r in (29, 30, 31)),
+              str([about.get(r, {}).get("B") for r in (4, 29, 30, 31)]))
+        validate_xlsx(fam["path"], "списка Familio", REPO / "db" / "export" / "perepis_template.xlsx")
 
 
 def export_copy(driver, wait):

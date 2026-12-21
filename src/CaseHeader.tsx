@@ -244,7 +244,14 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
 
       {viewBlock}
 
-      {rows.length > 0 && exportCase && <ExportPanel mkCase={exportCase} />}
+      {rows.length > 0 && (() => {
+        // Открыт дело-список — у выгрузки своя кнопка для него (спринт К);
+        // в приходе только со списками реквизитов метрик нет, а выгрузка списка есть.
+        const l = rows.find((r) => r.case.id === openId && isList(r.case));
+        return (exportCase || l) && (
+          <ExportPanel mkCase={exportCase} list={l ? { id: l.case.id, title: l.shown, year: l.case.list_year ?? null } : null} />
+        );
+      })()}
       <h2 className="caseyear">Дела прихода</h2>
       {rows.length === 0 && (
         <p className="hint" data-case-empty>

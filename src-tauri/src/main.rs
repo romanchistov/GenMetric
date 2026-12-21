@@ -3794,6 +3794,7 @@ fn main() {
             export::export_familio,
             export::export_excel,
             export::list_export_excel,
+            export::list_export_familio,
             list_case,
             list_columns_set,
             list_columns_used,

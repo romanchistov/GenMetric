@@ -98,6 +98,24 @@ pub async fn list_export_excel(handle: tauri::AppHandle, app: State<'_, App>, ar
     })
 }
 
+/// Выгрузка дела-списка в Familio (спринт К, Роман 21.12.2026): шаблон для
+/// переписей, каждый список — своим файлом. Итог: строк — `persons`.
+#[tauri::command]
+pub async fn list_export_familio(handle: tauri::AppHandle, app: State<'_, App>, arch: i64,
+                                 about: genmetric_core::lists::ListAbout) -> Result<Exported, String> {
+    let dir = export_dir(&handle)?;
+    with_conn(&app, "Выгрузка списка в Familio", |conn| {
+        genmetric_core::guarded("выгрузка списка в Familio", || {
+            let (bytes, n) = genmetric_core::lists::familio_bytes(conn, arch, &about)?;
+            let title = genmetric_core::cases::list(conn)?.into_iter().find(|r| r.case.id == arch)
+                .map(|r| r.shown).unwrap_or_else(|| "список".into());
+            let name = format!("GenMetric_Familio_{}_{}.xlsx", safe_name(&title), file_stamp());
+            let path = write_file(dir, &name, &bytes)?;
+            Ok(Exported { path, persons: n.rows, places: n.places, ..Default::default() })
+        })
+    })
+}
+
 /// «Показать в папке»: проводник Windows или Finder с выделенным файлом.
 #[tauri::command]
 pub fn reveal_path(path: String) -> Result<(), String> {

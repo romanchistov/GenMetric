@@ -7,7 +7,7 @@ import { focusNextField } from "./focus";
 import { report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { SAVE_KEY } from "./keys";
-import { capFirst, genderForm, maskFragment, placeCase, sexWord, showNoNameFio, titleCase } from "./names";
+import { capFirst, genderForm, maskFragment, placeCase, rankListHints, sexWord, showNoNameFio, titleCase, type ListHint } from "./names";
 import { placeTypes } from "./placetypes";
 import { useEntryScan, useScan } from "./scan";
 import { ask } from "./ask";
@@ -54,6 +54,9 @@ const GENDER_KINDS = ["estate", "occupation", "nationality", "citizenship", "edu
 /** Колонки без замка (Олег, п. 183: «у всех полей, кроме ФИО, возраста
  *  нужен замок»). */
 const NO_LOCK = ["fio", "age"];
+/** Колонки с подсказкой значений (спринт И; `lists::VALUE_KINDS` и своя
+ *  текстовая). Примечание — без подсказки (Роман 21.12.2026). */
+const VALUE_KINDS = ["estate", "occupation", "nationality", "language", "citizenship", "education", "text"];
 
 /** Замки колонок строки (Олег, Роман 17.12.2026, п. 183) — как замок
  *  вероисповедания: закрытое поле не правится, клавиши его обходят,
@@ -639,7 +642,16 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
       );
     }
     const lock = { on: locked(c), toggle: () => lockClick(c) };
-    if (c.kind === "estate") return <Suggest label={c.title} kind="rank_m" value={v} onChange={set} lock={lock} />;
+    // Подсказка значений колонки (спринт И, Роман 21.12.2026: «во всех полях
+    // кроме числовых … по частоте … у мужчин только мужские варианты»):
+    // значения прихода с этим ключом, по полу строки (`rankListHints`).
+    if (VALUE_KINDS.includes(c.kind)) {
+      const load = (prefix: string, limit: number) =>
+        invoke<ListHint[]>("list_value_suggest", { arch, column: c.id, prefix })
+          .then((hints) => rankListHints(hints, rowSex, GENDER_KINDS.includes(c.kind), limit));
+      return <Suggest label={c.title} kind={`list:${c.kind}`} value={v} load={load}
+                      onChange={c.kind === "occupation" ? (x) => set(capFirst(x)) : set} lock={lock} />;
+    }
     if (c.kind === "kinship") return <Suggest label={c.title} kind="kinship" browse value={v} onChange={set} lock={lock} />;
     if (CHECK_KINDS.includes(c.kind)) {
       return (

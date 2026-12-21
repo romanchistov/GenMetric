@@ -464,3 +464,40 @@ export function appendNote(note: string, add: string): string {
   }
   return added ? out : note;
 }
+
+/** Кандидат подсказки колонки списка (`lists::ValueHint`): счёт в приходе у
+ *  мужчин, женщин и строк без пола; `sex` — чьё значение без счёта (звания
+ *  метрик). */
+export type ListHint = { value: string; m: number; f: number; u: number; sex?: string | null };
+
+/**
+ * Подсказка колонки списка (спринт И, Роман 21.12.2026): пол строки не
+ * известен — значения как набраны, по общему счёту; известен — в форме
+ * этого пола (`gendered`: колонка, где пол бывает): «крестьянин» женщине —
+ * «крестьянка»; значение только другого пола, которое форма не переводит,
+ * не показывается. Счёт формы — свой пол, без пола и переведённое; одна
+ * форма — одна строка. Порядок — по счёту, потом как пришло.
+ */
+export function rankListHints(hints: ListHint[], sex: "М" | "Ж" | null, gendered: boolean, limit: number)
+  : { value: string; tier: number; count: number }[] {
+  const out = new Map<string, { value: string; count: number; at: number }>();
+  hints.forEach((h, at) => {
+    let value = h.value, count = h.m + h.f + h.u;
+    if (sex && gendered) {
+      const own = sex === "М" ? h.m : h.f, other = sex === "М" ? h.f : h.m;
+      const form = genderForm(h.value, sex);
+      const otherOnly = own + h.u === 0 && (other > 0 || (!!h.sex && h.sex !== sex));
+      if (otherOnly && form === h.value) return;
+      value = form;
+      count = own + h.u + (form !== h.value || other === 0 ? other : 0);
+    }
+    const key = value.toLowerCase().replace(/ё/g, "е");
+    const was = out.get(key);
+    if (was) was.count += count;
+    else out.set(key, { value, count, at });
+  });
+  return [...out.values()]
+    .sort((a, b) => b.count - a.count || a.at - b.at)
+    .slice(0, limit)
+    .map((r) => ({ value: r.value, tier: r.count > 0 ? 1 : 2, count: r.count }));
+}

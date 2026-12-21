@@ -364,6 +364,7 @@ pub fn row_save(conn: &Connection, input: &RowInput) -> Result<i64, String> {
         .map(|(k, v)| (k.clone(), v.trim().to_string()))
         .collect();
     let p = person_of(conn, &case.columns, &vals, case.year)?;
+    remember_values(conn, &case.columns, &vals)?;
     let json = serde_json::to_string(&vals).map_err(|e| e.to_string())?;
     let scan = input.scan_file.clone().flatten().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let params = rusqlite::named_params! {
@@ -390,6 +391,148 @@ pub fn row_save(conn: &Connection, input: &RowInput) -> Result<i64, String> {
             Ok(id)
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Подсказки значений колонок (спринт И, 21.12.2026, Бэклог р. 1 п. 30, спека
+// 2026-12-21-podskazki-v-spiske; Роман: «во всех полях кроме числовых …
+// ранжировались по частоте … у мужчин только мужские варианты»).
+
+/// Виды колонок с подсказкой значений; своя текстовая — по названию.
+const VALUE_KINDS: [&str; 6] = ["estate", "occupation", "nationality", "language", "citizenship", "education"];
+
+/// Ключ значений колонки: колонки с одним ключом во всех списках прихода
+/// подсказывают друг другу. Своя текстовая — по названию (решение 2).
+pub fn value_key(c: &Column) -> Option<String> {
+    if VALUE_KINDS.contains(&c.kind.as_str()) {
+        Some(c.kind.clone())
+    } else if c.kind == "text" && !c.title.trim().is_empty() {
+        Some(format!("text:{}", crate::text::normalize(&c.title)))
+    } else {
+        None
+    }
+}
+
+/// Сохранение строки кладёт её значения в общий перечень `list:<ключ>`
+/// (сверка приходов разносит его по всем приходам — решение 1).
+pub fn remember_values(conn: &Connection, columns: &[Column], vals: &BTreeMap<String, String>) -> Result<(), String> {
+    let mut kind_add = conn.prepare_cached(&statement("list_value_kind_add")?).map_err(e)?;
+    let mut add = conn.prepare_cached(&statement("list_value_add")?).map_err(e)?;
+    for c in columns {
+        let (Some(key), Some(v)) = (value_key(c), vals.get(&c.id)) else { continue };
+        let v = v.trim();
+        if v.is_empty() {
+            continue;
+        }
+        let kind = format!("list:{key}");
+        kind_add.execute(rusqlite::named_params! { ":kind": kind, ":title": c.title.trim() }).map_err(e)?;
+        add.execute(rusqlite::named_params! { ":kind": kind, ":value": v, ":value_norm": crate::text::normalize(v) })
+            .map_err(e)?;
+    }
+    Ok(())
+}
+
+/// Значение для подсказки колонки списка: сколько раз набрано у мужчин, у
+/// женщин и в строках без пола в этом приходе; `sex` — чьё оно, когда
+/// частоты нет (звание метрик `rank_m`/`rank_f`).
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+pub struct ValueHint {
+    pub value: String,
+    pub m: i64,
+    pub f: i64,
+    pub u: i64,
+    pub sex: Option<String>,
+}
+
+/// Подходит ли значение к набранному: с начала или словом с начала
+/// («кр» → «государственный крестьянин»). Ключи нормализованы.
+fn value_matches(norm: &str, prefix: &str) -> bool {
+    prefix.is_empty() || norm.starts_with(prefix) || norm.split([' ', '-']).any(|w| w.starts_with(prefix))
+}
+
+/// Кандидаты подсказки колонки `column` дела `arch`: значения этого ключа
+/// во всех списках прихода со счётом по полу строки, потом общий перечень и
+/// (у звания) звания метрик — без счёта. Одно значение — одна строка (по
+/// нормализованному написанию; написание — самое частое).
+pub fn value_hints(conn: &Connection, arch: i64, column: &str, prefix: &str) -> Result<Vec<ValueHint>, String> {
+    let case = case_get(conn, arch)?;
+    let Some(key) = case.columns.iter().find(|c| c.id == column).and_then(value_key) else { return Ok(Vec::new()) };
+    let want = crate::text::normalize(prefix.trim());
+    let mut by_norm: HashMap<String, (ValueHint, HashMap<String, i64>)> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut put = |value: &str, sex: Option<&str>, counted: bool, of: Option<&str>| {
+        let norm = crate::text::normalize(value);
+        if norm.is_empty() || !value_matches(&norm, &want) {
+            return;
+        }
+        let slot = by_norm.entry(norm.clone()).or_insert_with(|| {
+            order.push(norm.clone());
+            (ValueHint { value: value.to_string(), ..Default::default() }, HashMap::new())
+        });
+        if counted {
+            match sex {
+                Some("М") => slot.0.m += 1,
+                Some("Ж") => slot.0.f += 1,
+                _ => slot.0.u += 1,
+            }
+            *slot.1.entry(value.to_string()).or_default() += 1;
+        } else if slot.0.sex.is_none() && slot.0.m + slot.0.f + slot.0.u == 0 {
+            slot.0.sex = of.map(str::to_string);
+        }
+    };
+    {
+        let mut st = conn.prepare(&statement("list_rows_values")?).map_err(e)?;
+        let mut rows = st.query([]).map_err(e)?;
+        let mut cols_of: HashMap<i64, Vec<String>> = HashMap::new();
+        while let Some(r) = rows.next().map_err(e)? {
+            let arch_id: i64 = r.get(0).map_err(e)?;
+            if !cols_of.contains_key(&arch_id) {
+                let json: Option<String> = r.get(3).map_err(e)?;
+                let ids = parse_columns(json.as_deref()).into_iter()
+                    .filter(|c| value_key(c).as_deref() == Some(key.as_str()))
+                    .map(|c| c.id).collect();
+                cols_of.insert(arch_id, ids);
+            }
+            let ids = &cols_of[&arch_id];
+            if ids.is_empty() {
+                continue;
+            }
+            let vals: Option<String> = r.get(1).map_err(e)?;
+            let gender: Option<String> = r.get(2).map_err(e)?;
+            let vals = parse_vals(vals.as_deref().unwrap_or("{}"));
+            for id in ids {
+                if let Some(v) = vals.get(id).map(|v| v.trim()).filter(|v| !v.is_empty()) {
+                    put(v, gender.as_deref(), true, None);
+                }
+            }
+        }
+    }
+    let mut extra = |kind: &str, of: Option<&str>| -> Result<(), String> {
+        let mut st = conn.prepare_cached(&statement("list_value_lookup")?).map_err(e)?;
+        let vals: Vec<String> = st.query_map(rusqlite::named_params! { ":kind": kind }, |r| r.get(0)).map_err(e)?
+            .collect::<Result<_, _>>().map_err(e)?;
+        for v in vals {
+            put(&v, None, false, of);
+        }
+        Ok(())
+    };
+    extra(&format!("list:{key}"), None)?;
+    if key == "estate" {
+        extra("rank_m", Some("М"))?;
+        extra("rank_f", Some("Ж"))?;
+    }
+    Ok(order.into_iter().map(|n| {
+        let (mut h, spellings) = by_norm.remove(&n).unwrap();
+        // Самое частое написание; при равенстве — то, что было раньше.
+        let mut best = (h.value.clone(), spellings.get(&h.value).copied().unwrap_or(0));
+        for (v, n) in spellings {
+            if n > best.1 {
+                best = (v, n);
+            }
+        }
+        h.value = best.0;
+        h
+    }).collect())
 }
 
 /// Разобрать человека всех строк дела заново (сменились колонки).
@@ -588,6 +731,49 @@ mod tests {
         got.sort();
         assert_eq!(got, vec!["Ивана Иванов", "Петр Сергеев Иванов", "Петр Сергеевич Иванова"], "по фамилии, «ИФ» — с отметкой, без шума из имён и отчеств");
         assert_eq!(fio("иванов", Some("пе%")), vec!["Петр Сергеев Иванов"], "фамилия целиком и начало имени");
+    }
+
+    /// Спринт И (Роман 21.12.2026): значения колонки — со счётом по полу
+    /// строки, своя колонка — по названию в любом списке прихода, общий
+    /// перечень и звания метрик — без счёта.
+    #[test]
+    fn value_hints_by_sex_and_title() {
+        let conn = base();
+        conn.execute_batch("INSERT INTO lookup (kind, value, value_norm) VALUES ('rank_f', 'солдатка', 'солдатка'),
+                                                                              ('rank_m', 'солдат', 'солдат')").unwrap();
+        let a = list_case(&conn, Some(1917));
+        columns_set(&conn, a, &[col("s", "sex", "Пол"), col("e", "estate", "Сословие"), col("t", "text", "Уезд приписки")]).unwrap();
+        let b = list_case(&conn, Some(1918));
+        columns_set(&conn, b, &[col("x", "text", "уезд  приписки"), col("o", "occupation", "Занятие")]).unwrap();
+        let row = |arch: i64, v: &[(&str, &str)]| {
+            row_save(&conn, &RowInput { arch, vals: vals(v), ..Default::default() }).unwrap();
+        };
+        row(a, &[("s", "м"), ("e", "крестьянин"), ("t", "Тестовский")]);
+        row(a, &[("s", "м"), ("e", "Крестьянин")]);
+        row(a, &[("s", "ж"), ("e", "мещанка")]);
+        row(a, &[("e", "государственный крестьянин")]);
+        row(b, &[("x", "Тестовский"), ("o", "пахарь")]);
+        let h = value_hints(&conn, a, "e", "кр").unwrap();
+        let get = |v: &str| h.iter().find(|x| x.value == v).cloned();
+        assert_eq!(get("крестьянин").map(|x| (x.m, x.f, x.u)), Some((2, 0, 0)), "{h:?}");
+        assert_eq!(get("государственный крестьянин").map(|x| x.u), Some(1), "словом с начала: {h:?}");
+        assert!(get("мещанка").is_none());
+        let all = value_hints(&conn, a, "e", "").unwrap();
+        assert_eq!(all.iter().find(|x| x.value == "мещанка").map(|x| x.f), Some(1));
+        assert_eq!(all.iter().find(|x| x.value == "солдатка").and_then(|x| x.sex.clone()).as_deref(), Some("Ж"));
+        // Своя колонка — по названию, из обоих списков; занятие в неё не идёт.
+        let t = value_hints(&conn, b, "x", "те").unwrap();
+        assert_eq!(t.iter().map(|x| (x.value.as_str(), x.u + x.m)).collect::<Vec<_>>(), vec![("Тестовский", 2)]);
+        // Общий перечень: значение пришло из другого прихода — без счёта.
+        conn.execute("INSERT INTO lookup (kind, value, value_norm, origin) VALUES ('list:occupation', 'пастух', 'пастух', 'user')", []).unwrap();
+        let o = value_hints(&conn, b, "o", "па").unwrap();
+        assert_eq!(o.iter().map(|x| (x.value.as_str(), x.u)).collect::<Vec<_>>(), vec![("пахарь", 1), ("пастух", 0)]);
+        // Сохранение пополнило перечень, вид — в lookup_kind (сверка приходов).
+        let n: i64 = conn.query_row("SELECT count(*) FROM lookup l JOIN lookup_kind k ON k.kind = l.kind
+                                      WHERE l.kind = 'list:text:уезд приписки'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        // Колонка без подсказки — пусто.
+        assert!(value_hints(&conn, a, "s", "").unwrap().is_empty());
     }
 
     #[test]

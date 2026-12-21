@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote } from "../src/names.ts";
+import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints } from "../src/names.ts";
 import { staleGuard } from "../src/staleguard.ts";
 
 let ok = 0, fail = 0;
@@ -256,6 +256,32 @@ same("жена «Ольга» одним словом — фамилия муж�
        "грамотен; Имя в документе: Семион ");
   same("в пустое — сама пометка", appendNote("", "Отчество в документе: Галофтифонова"), "Отчество в документе: Галофтифонова");
   same("прочие пометки — как раньше, по вхождению", appendNote("незаконнорожденный младенец", "незаконнорожденный"), "незаконнорожденный младенец");
+}
+
+{
+  // Подсказка колонки списка по полу строки (спринт И, Роман 21.12.2026).
+  const t = (name, got, want) => {
+    const g = JSON.stringify(got), w = JSON.stringify(want);
+    if (g === w) { ok++; console.log(`  [ок]     ${name}`); } else { fail++; console.log(`  [ОШИБКА] ${name}: ${g}, ждали ${w}`); }
+  };
+  const hints = [
+    { value: "крестьянин", m: 5, f: 0, u: 0 },
+    { value: "крестьянка", m: 0, f: 1, u: 0 },
+    { value: "кухарка", m: 0, f: 2, u: 0 },
+    { value: "конюх", m: 1, f: 0, u: 0 },
+    { value: "кустарь", m: 0, f: 0, u: 1 },
+    { value: "казачка", m: 0, f: 0, u: 0, sex: "Ж" },
+  ];
+  const vals = (sex) => rankListHints(hints, sex, true, 8).map((r) => `${r.value}:${r.count}`);
+  t("пол не известен — всё как набрано, по счёту", vals(null),
+    ["крестьянин:5", "кухарка:2", "крестьянка:1", "конюх:1", "кустарь:1", "казачка:0"]);
+  t("мужчине — мужские, без пола и переведённые («казачка» → «казак»); «кухарка» не переводится — нет", vals("М"),
+    ["крестьянин:6", "конюх:1", "кустарь:1", "казак:0"]);
+  t("женщине — «крестьянка» и из мужского, «конюх» не переводится — нет", vals("Ж"),
+    ["крестьянка:6", "кухарка:2", "кустарь:1", "казачка:0"]);
+  t("колонка без пола (язык) — как набрано при любом поле",
+    rankListHints([{ value: "русский", m: 2, f: 1, u: 0 }], "Ж", false, 8).map((r) => r.value), ["русский"]);
+  t("предел", rankListHints(hints, null, true, 2).length, 2);
 }
 
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);

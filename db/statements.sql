@@ -567,6 +567,24 @@ UPDATE list_row SET place = :name WHERE place = :old_name;
 -- Все строки списков с колонками дела — для правки мест в значениях колонок.
 SELECT l.id, l.vals, a.list_columns FROM list_row l JOIN arch_case a ON a.id = l.arch_id;
 
+-- @list_rows_values
+-- Подсказки колонок списка (спринт И, 21.12.2026): значения всех строк
+-- списков прихода с полом строки; колонки — у дела.
+SELECT l.arch_id, l.vals, l.gender, a.list_columns FROM list_row l JOIN arch_case a ON a.id = l.arch_id;
+
+-- @list_value_kind_add
+-- Перечень значений колонки списка (`list:<ключ>`) — общий для приходов:
+-- сверка разносит строки lookup только видов из lookup_kind.
+INSERT OR IGNORE INTO lookup_kind (kind, title) VALUES (:kind, :title);
+
+-- @list_value_add
+INSERT INTO lookup (kind, value, value_norm, origin)
+SELECT :kind, :value, :value_norm, 'user'
+ WHERE NOT EXISTS (SELECT 1 FROM lookup WHERE kind = :kind AND value_norm = :value_norm);
+
+-- @list_value_lookup
+SELECT value FROM lookup WHERE kind = :kind;
+
 -- @list_vals_set
 UPDATE list_row SET vals = :vals WHERE id = :id;
 

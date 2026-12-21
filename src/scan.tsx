@@ -141,6 +141,9 @@ type Scan = {
   /** При перелистывании — то же место листа (true) или верх листа (false). */
   keepPlace: boolean;
   setKeepPlace: (on: boolean) => void;
+  /** Скан слева от формы (Роман 21.12.2026), общая настройка `ui_scan_left`. */
+  scanLeft: boolean;
+  setScanLeft: (on: boolean) => void;
   /** Ширина колонки формы при включённом блоке, px. */
   formWidth: number;
   setFormWidth: (px: number, save: boolean) => void;
@@ -187,6 +190,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   const [index, setIndex] = useState(0);
   const [formWidth, setFormWidthState] = useState(FORM_WIDTH);
   const [keepPlace, setKeepPlaceState] = useState(false);
+  const [scanLeft, setScanLeftState] = useState(false);
   const turnListeners = useRef(new Set<(by: 1 | -1, info: TurnInfo) => void>());
   /** Разворот, на котором шёл набор, пока показан другой: запись на правке
    *  или ссылка «скан». */
@@ -275,6 +279,9 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     invoke<string | null>("get_setting", { key: "ui_scan_keep_place" })
       .then((v) => { if (v === "1") setKeepPlaceState(true); })
       .catch((e) => report("Не удалось прочитать, как вести скан при перелистывании", e));
+    invoke<string | null>("get_setting", { key: "ui_scan_left" })
+      .then((v) => { if (v === "1") setScanLeftState(true); })
+      .catch((e) => report("Не удалось прочитать, с какой стороны скан", e));
     invoke<string | null>("get_setting", { key: "ui_scan_form_width" })
       .then((v) => { const n = Number(v); if (Number.isFinite(n) && n >= FORM_MIN) setFormWidthState(n); })
       .catch((e) => report("Не удалось прочитать ширину колонки формы", e));
@@ -754,6 +761,12 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         invoke("set_setting", { key: "ui_scan_keep_place", value: value ? "1" : "0" })
           .catch((e) => report("Как вести скан при перелистывании — изменено, но не сохранено", e));
       },
+      scanLeft,
+      setScanLeft: (value) => {
+        setScanLeftState(value);
+        invoke("set_setting", { key: "ui_scan_left", value: value ? "1" : "0" })
+          .catch((e) => report("Сторона скана изменена, но не сохранена", e));
+      },
       goTo: (i, typed) => {
         if (placeLoading()) return;
         const wasAway = away !== null;
@@ -878,7 +891,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
           .catch((e) => report("Ширина колонки формы не сохранена", e));
       },
     };
-  }, [on, setOn, detached, showIn, year, state, at, file, count, pickDir, askDir, formWidth, away, keepPlace, apply, visit, visiting, visitLabel, preview, endVisit, fromBase, baseTick, loadedFor]);
+  }, [on, setOn, detached, showIn, year, state, at, file, count, pickDir, askDir, formWidth, away, keepPlace, scanLeft, apply, visit, visiting, visitLabel, preview, endVisit, fromBase, baseTick, loadedFor]);
 
   // Действия человека в окне скана — те же, что кнопками блока.
   const scanRef = useRef(scan);
@@ -1588,6 +1601,13 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
           <button type="button" className="toggle small" data-scan-dir {...keep} onClick={scan.pickDir}
                   title={scan.dir ? `Папка: ${scan.dir}` : "Выбрать папку со сканами дела"}><span className="long">папка…</span><span className="short" aria-hidden>📁</span></button>
           {!windowed && (
+            // Сторона скана (Роман 21.12.2026): форма справа, скан слева — и обратно.
+            <button type="button" className="toggle small" data-scan-side {...keep} onClick={() => scan.setScanLeft(!scan.scanLeft)}
+                    title={scan.scanLeft ? "Скан — справа от формы" : "Скан — слева от формы"}>
+              <span className="long">{scan.scanLeft ? "направо" : "налево"}</span><span className="short" aria-hidden>⇄</span>
+            </button>
+          )}
+          {!windowed && (
             <button type="button" className="toggle small" data-scan-detach {...keep} onClick={() => scan.showIn("window")}
                     title="Скан отдельным окном — например, на второй монитор; форма займёт всё окно программы">
               <span className="long">окном</span><span className="short" aria-hidden>⧉</span>
@@ -1645,7 +1665,9 @@ export function ScanSplitter() {
            el.setPointerCapture(e.pointerId);
            const startX = e.clientX, startWidth = scan.formWidth;
            const limit = () => Math.max(FORM_MIN, window.innerWidth - 260);
-           const width = (ev: PointerEvent) => Math.min(limit(), startWidth + ev.clientX - startX);
+           // Скан слева — форма справа: тянем влево, форма шире.
+           const sign = scan.scanLeft ? -1 : 1;
+           const width = (ev: PointerEvent) => Math.min(limit(), startWidth + sign * (ev.clientX - startX));
            const move = (ev: PointerEvent) => scan.setFormWidth(width(ev), false);
            const up = (ev: PointerEvent) => {
              el.removeEventListener("pointermove", move);
@@ -1739,12 +1761,13 @@ export function ScanShell({ children }: { children: React.ReactNode }) {
   // Окна живут в body, поэтому ширина колонки передаётся ему.
   useEffect(() => {
     document.body.classList.toggle("withscan", block);
+    document.body.classList.toggle("scanleft", block && scan.scanLeft);
     if (block) document.body.style.setProperty("--formw", `${scan.formWidth}px`);
     else document.body.style.removeProperty("--formw");
-    return () => { document.body.classList.remove("withscan"); document.body.style.removeProperty("--formw"); };
-  }, [block, scan.formWidth]);
+    return () => { document.body.classList.remove("withscan", "scanleft"); document.body.style.removeProperty("--formw"); };
+  }, [block, scan.formWidth, scan.scanLeft]);
   return (
-    <div className={block ? "shell withscan" : "shell"}
+    <div className={block ? (scan.scanLeft ? "shell withscan scanleft" : "shell withscan") : "shell"}
          style={block ? ({ "--formw": `${scan.formWidth}px` } as React.CSSProperties) : undefined}>
       {/* Колонка программы — контейнер для правил раскладки по ширине. */}
       <div className="appcol">{children}</div>
@@ -1861,6 +1884,7 @@ export function ScanWindow() {
       show: () => "ok", pickDir: () => act({ kind: "pick" }), askDir: () => undefined, current: () => null,
       peek: () => undefined, preview: () => undefined, back: () => act({ kind: "back" }), away: sync.away, visiting: sync.visiting ?? null, onTurn: () => () => undefined,
       keepPlace: sync.keepPlace, setKeepPlace: (v) => act({ kind: "keep", on: v }),
+      scanLeft: false, setScanLeft: () => undefined,
       formWidth: FORM_WIDTH, setFormWidth: () => undefined,
     };
   }, [sync]);

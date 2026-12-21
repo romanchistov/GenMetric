@@ -1207,6 +1207,8 @@ table.events tr.part b.what, table.events tr.clergy b.what { font-weight: 500; c
   min-width: 0;
 }
 .shell.withscan .app { max-width: none; margin: 0; }
+/* Скан слева, форма справа (Роман 21.12.2026, кнопка «налево» в панели скана). */
+.shell.withscan.scanleft { flex-direction: row-reverse; }
 
 /* Граница между формой и сканом. */
 .scansplit {
@@ -1336,6 +1338,7 @@ button.toggle.scanback { background: var(--accent); border-color: var(--accent);
 /* Окно с вопросом при включённом скане — только над колонкой формы: скан
    рядом виден и доступен мыши (сверить имя по скану — главный случай). */
 body.withscan .overlay { right: auto; width: var(--formw); }
+body.withscan.scanleft .overlay { left: auto; right: 0; }
 .scanpane { min-width: 12em; }
 
 /* Окно скана (спека 2026-10-27-skan-oknom-i-dela): блок во всё окно. */

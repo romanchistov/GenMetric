@@ -1885,9 +1885,9 @@ def list_excel(driver):
               and per.get(5, {}).get("T") == "43", str(per.get(5))[:300])
         about = xlsx_rows(fam["path"], "about")
         check("список в Familio: about — название и согласие",
-              about.get(4, {}).get("B") == "Список избирателей"
-              and all(about.get(r, {}).get("B", "") == "✔ Согласен" for r in (29, 30, 31)),
-              str([about.get(r, {}).get("B") for r in (4, 29, 30, 31)]))
+              about.get(4, {}).get("D") == "Список избирателей"
+              and all(about.get(r, {}).get("D", "") == "✔ Согласен" for r in (29, 30, 31)),
+              str([about.get(r, {}).get("D") for r in (4, 29, 30, 31)]))
         validate_xlsx(fam["path"], "списка Familio", REPO / "db" / "export" / "perepis_template.xlsx")
 
 

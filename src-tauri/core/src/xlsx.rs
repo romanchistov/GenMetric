@@ -356,6 +356,9 @@ fn set_cells(xml: &str, cells: &[&CellValue]) -> Result<String, String> {
         if !cv.value.is_empty() {
             // «1886» в about!B6 — числом, как в образце.
             cells_in.push((col, cell_xml(&cv.cell, style.as_deref(), &cv.value, is_plain_number(&cv.value))));
+        } else if let Some(st) = &style {
+            // Пустое значение стирает пример образца, но не жёлтую заливку поля.
+            cells_in.push((col, format!("<c r=\"{}\" s=\"{st}\"/>", cv.cell)));
         }
         cells_in.sort_by_key(|(c, _)| *c);
         let open = if self_closing { format!("{}>", &tag[..tag.len() - 2]) } else { tag.clone() };
@@ -625,7 +628,8 @@ mod tests {
         assert!(loc.keys().all(|r| *r < 3), "примеры НП удалены");
         let about = read_sheet(&out, "about").unwrap();
         assert_eq!(about[&4][&2], "Метрические книги с. Борисоглебское");
-        assert!(!about[&10].contains_key(&2), "пустое значение — пустая ячейка");
+        // Пустое значение — ячейка без значения (оформление образца остаётся).
+        assert!(about[&10].get(&2).is_none_or(|v| v.is_empty()), "пустое значение — пустая ячейка");
         // Файл снова читается как zip, calcChain нет.
         let mut z = zip::ZipArchive::new(Cursor::new(out.as_slice())).unwrap();
         assert!(z.by_name("xl/calcChain.xml").is_err());

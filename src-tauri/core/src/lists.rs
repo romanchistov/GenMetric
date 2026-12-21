@@ -661,8 +661,10 @@ pub fn excel_bytes(conn: &Connection, arch: i64) -> Result<Vec<u8>, String> {
 /// PEREPIS. Ячейки согласия в образце пустые.
 pub const PEREPIS_TEMPLATE: &[u8] = include_bytes!("../../../db/export/perepis_template.xlsx");
 
-/// Карточка «Для Familio» списка — строки листа about шаблона переписей
-/// (у него свои строки, не как у метрик).
+/// Карточка «Для Familio» списка — строки листа about шаблона переписей.
+/// У него своя раскладка: подпись в A:B, ввод — в колонке D (D4–D9),
+/// согласие — D29–D31 (именованное `CONSENT_OK`), а не B, как у метрик
+/// (проверяющий 21.12.2026: согласие в B файл не открывало).
 #[derive(Deserialize, Debug, Default)]
 pub struct ListAbout {
     pub title: String,
@@ -703,6 +705,9 @@ fn perepis_col(kind: &str) -> Option<u32> {
         _ => return None,
     })
 }
+
+/// Ячейки согласия шаблона переписей — их читает `CONSENT_OK`.
+pub const PEREPIS_CONSENT: [&str; 3] = ["D29", "D30", "D31"];
 
 /// Последняя колонка шаблона — AN «Комментарий наборщика»; свои — с AO.
 const PEREPIS_LAST: u32 = 40;
@@ -873,12 +878,14 @@ pub fn familio_bytes(conn: &Connection, arch: i64, about: &ListAbout) -> Result<
     };
     let years = case.year.map(|y| y.to_string()).unwrap_or_default();
     let description = if about.description.trim().is_empty() { &about.title } else { &about.description };
+    // Пустое поле стирает пример образца (чужой автор, профиль, годы).
     let mut cells = vec![
-        cell("about", "B4".into(), &about.title), cell("about", "B5".into(), description),
-        cell("about", "B6".into(), &years), cell("about", "B7".into(), &about.author),
-        cell("about", "B8".into(), &about.profile), cell("about", "B9".into(), &about.telegram),
+        cell("about", "D4".into(), &about.title), cell("about", "D5".into(), description),
+        cell("about", "E5".into(), &years), cell("about", "F5".into(), &years),
+        cell("about", "D6".into(), &years), cell("about", "D7".into(), &about.author),
+        cell("about", "D8".into(), &about.profile), cell("about", "D9".into(), &about.telegram),
     ];
-    cells.extend(crate::export::CONSENT_CELLS.iter().map(|c| cell("about", c.to_string(), crate::export::CONSENT_YES)));
+    cells.extend(PEREPIS_CONSENT.iter().map(|c| cell("about", c.to_string(), crate::export::CONSENT_YES)));
     // Названия своих колонок — во второй строке шапки, как у колонок шаблона.
     for (j, c) in extra.iter().enumerate() {
         cells.push(cell("PEREPIS", format!("{}2", crate::xlsx::col_letters(PEREPIS_LAST + 1 + j as u32)), &c.title));
@@ -1102,9 +1109,17 @@ mod tests {
         assert_eq!((at(6, "A"), at(6, "K"), at(6, "S"), at(6, "Q")), ("#2".into(), "#2".into(), "жен".into(), "Ивановна".into()));
         // about и согласие; location — карточка и пункт без карточки.
         let ab = read_sheet(&bytes, "about").unwrap();
-        let b = |r: u32| ab.get(&r).and_then(|x| x.get(&2)).cloned().unwrap_or_default();
-        assert_eq!((b(4), b(5), b(6), b(7)), (about.title.clone(), about.title.clone(), "#1917".into(), "Тестов".into()));
-        assert!([29, 30, 31].iter().all(|r| b(*r) == crate::export::CONSENT_YES));
+        // Ввод — в колонке D; пример образца (профиль, Telegram) стёрт.
+        let d = |r: u32, c: u32| ab.get(&r).and_then(|x| x.get(&c)).cloned().unwrap_or_default();
+        assert_eq!((d(4, 4), d(5, 4), d(6, 4), d(7, 4)), (about.title.clone(), about.title.clone(), "#1917".into(), "Тестов".into()));
+        assert_eq!((d(5, 5), d(5, 6), d(8, 4), d(9, 4)), ("#1917".into(), "#1917".into(), String::new(), String::new()));
+        assert!([29, 30, 31].iter().all(|r| d(*r, 4) == crate::export::CONSENT_YES), "согласие — D29–D31");
+        assert!([29, 30, 31].iter().all(|r| d(*r, 2).is_empty()), "в B согласия нет");
+        // Согласие ровно там, где его ищет именованное правило шаблона.
+        let mut wb = String::new();
+        std::io::Read::read_to_string(&mut zip::ZipArchive::new(std::io::Cursor::new(PEREPIS_TEMPLATE)).unwrap()
+            .by_name("xl/workbook.xml").unwrap(), &mut wb).unwrap();
+        assert!(PEREPIS_CONSENT.iter().all(|c| wb.contains(&format!("about!${}${}", &c[..1], &c[1..]))), "CONSENT_OK");
         let lo = read_sheet(&bytes, "location").unwrap();
         let l = |r: u32, c: u32| lo.get(&r).and_then(|x| x.get(&c)).cloned().unwrap_or_default();
         assert_eq!((l(3, 1), l(3, 2), l(3, 3), l(3, 5)), ("Горелое".into(), "д.".into(), "Костромская губерния".into(), "Тестовская волость".into()));

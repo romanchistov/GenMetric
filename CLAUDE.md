@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 63, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 263, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 832, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 833, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -196,7 +196,8 @@ Excel — `excel_bytes` по `db/export/list_template.xlsx`. Стенд s130.
 **Выгрузка списка в Familio** (с 21.12.2026, спринт К, спека
 2026-12-21-vygruzka-spiska-v-familio): шаблон для переписей
 `db/export/perepis_template.xlsx` (листы about, location, PEREPIS; у about
-свои строки — B4–B9), `lists::familio_bytes`, команда
+ввод в колонке D — D4–D9, согласие D29–D31 по `CONSENT_OK` образца, не
+B, как у метрик), `lists::familio_bytes`, команда
 `list_export_familio`; кнопка «Список в Familio…» в блоке «Выгрузка» — только
 при открытом деле-списке (`data-list-familio`), каждый список — своим файлом.
 Колонки шаблона — `perepis_col`; свои колонки, вероисповедание и вторая

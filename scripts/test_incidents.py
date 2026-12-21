@@ -2110,6 +2110,23 @@ def incident_20261113_sprint_139_149():
           'pub const CONSENT_CELLS: [&str; 3] = ["B29", "B30", "B31"];' in exp and "if !about.consent {" in exp
           and "data-familio-consent" in read("src/ExportPanel.tsx")
           and "ver.2026-10c" in zip_text("db/export/familio_template.xlsx", "xl/sharedStrings.xml"))
+    # Спринт К (проверяющий 21.12.2026): у шаблона переписей согласие в
+    # D29–D31, а код писал его в B29–B31, как у метрик, — файл с флажками в
+    # окне оставался заблокированным. Ячейки согласия в коде — те, что
+    # читает именованное CONSENT_OK самого образца, у обоих шаблонов.
+    def consent_ok(template):
+        wb = zip_text(template, "xl/workbook.xml")
+        m = re.search(r'<definedName name="CONSENT_OK"[^>]*>([^<]*)<', wb)
+        return sorted(c.replace("$", "") for c in re.findall(r"about!(\$[A-Z]+\$\d+)", m.group(1))) if m else []
+    lists_rs = read("src-tauri/core/src/lists.rs")
+    def cells_of(src, name):
+        m = re.search(name + r': \[&str; 3\] = \[([^\]]*)\]', src)
+        return sorted(re.findall(r'"([A-Z]+\d+)"', m.group(1))) if m else None
+    check("спринт К: согласие списка — в ячейках CONSENT_OK шаблона переписей, у метрик — своего",
+          cells_of(lists_rs, "PEREPIS_CONSENT") == consent_ok("db/export/perepis_template.xlsx") == ["D29", "D30", "D31"]
+          and cells_of(exp, "CONSENT_CELLS") == consent_ok("db/export/familio_template.xlsx")
+          and "PEREPIS_CONSENT.iter()" in lists_rs and 'cell("about", "D4"' in lists_rs,
+          str((cells_of(lists_rs, "PEREPIS_CONSENT"), consent_ok("db/export/perepis_template.xlsx"))))
     dossier = read("src/dossier.ts")
     check("п. 149: в «Семье» — дети, известные только по записи о смерти",
           "byDeath: true" in dossier and "export function childYear" in dossier

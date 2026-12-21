@@ -701,6 +701,7 @@ fn perepis_col(kind: &str) -> Option<u32> {
         "citizenship" => 28, // AB
         "education" => 29,   // AC
         "occupation" => 33,  // AG
+        "confession" => 38,  // AL «Был у исповеди и святого причастия» — флажок, «да»
         "note" => 39,        // AM
         _ => return None,
     })
@@ -712,6 +713,8 @@ pub const PEREPIS_CONSENT: [&str; 3] = ["D29", "D30", "D31"];
 /// Последняя колонка шаблона — AN «Комментарий наборщика»; свои — с AO.
 const PEREPIS_LAST: u32 = 40;
 const PLACE_KINDS: &[&str] = &["residence", "birthplace", "registry"];
+/// Флажки списка — «1» в базе, «да» в файле.
+const CHECK_KINDS: &[&str] = &["bool", "confession"];
 
 /// «Костромская» → «Костромская губерния», как лист location у метрик.
 fn with_word(v: Option<&str>, word: &str) -> Option<String> {
@@ -730,18 +733,45 @@ fn clean_place(name: &str, comment: &str) -> String {
     crate::text::strip_place_type(crate::text::place_clean(name, comment)).trim().to_string()
 }
 
+/// Пункты списка для выгрузки: строки листа location и чистое название
+/// каждого набранного написания (для H, W, X, Y — то же, что в location).
+struct PerepisPlaces {
+    rows: Vec<Vec<Option<String>>>,
+    clean: HashMap<String, String>,
+}
+
+impl PerepisPlaces {
+    /// Чистое название набранного: по карточке (без пометки тёзки), иначе —
+    /// без приставки типа.
+    fn clean(&self, typed: &str) -> Option<String> {
+        let t = typed.trim();
+        if t.is_empty() {
+            return None;
+        }
+        Some(self.clean.get(t).cloned().unwrap_or_else(|| clean_place(t, "")))
+    }
+}
+
 /// Строки листа location: пункты списка по карточке (лучшая строка по
-/// названию), без карточки — одно название.
-fn perepis_places(conn: &Connection, names: &[String]) -> Result<Vec<Vec<Option<String>>>, String> {
+/// названию), без карточки — одно название. Карточка главнее голого
+/// названия: «д. Горелое» без карточки не вытесняет «Горелое» с карточкой
+/// (ревьюер 21.12.2026). Ключ — один раз на написание.
+fn perepis_places(conn: &Connection, names: &[String]) -> Result<PerepisPlaces, String> {
     let mut order: Vec<(String, String)> = Vec::new();
+    let mut typed_seen = std::collections::HashSet::new();
+    let mut keys_seen = std::collections::HashSet::new();
     for n in names {
         let n = n.trim();
+        if n.is_empty() || !typed_seen.insert(n.to_string()) {
+            continue;
+        }
         let key = crate::text::normalize(n);
-        if !n.is_empty() && !key.is_empty() && !order.iter().any(|(k, _)| *k == key) {
+        if !key.is_empty() {
+            keys_seen.insert(key.clone());
             order.push((key, n.to_string()));
         }
     }
-    let norms = serde_json::to_string(&order.iter().map(|(k, _)| k).collect::<Vec<_>>()).map_err(|e| e.to_string())?;
+    let norms = serde_json::to_string(&keys_seen.iter().collect::<Vec<_>>()).map_err(|e| e.to_string())?;
     type Card = (String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>,
                  Option<String>, Option<String>, Option<String>, Option<i64>);
     let mut cards: HashMap<String, Card> = HashMap::new();
@@ -754,26 +784,38 @@ fn perepis_places(conn: &Connection, names: &[String]) -> Result<Vec<Vec<Option<
         let (k, card) = f.map_err(e)?;
         cards.insert(k, card);
     }
-    let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for (key, typed) in order {
-        let line: Vec<Option<String>> = match cards.get(&key) {
-            Some((name, comment, ty, gub, uy, vol, short, full, url, _)) => {
-                let clean = clean_place(name, comment.as_deref().unwrap_or(""));
-                let url = url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(str::to_string);
-                vec![Some(clean.clone()), ty.clone(), with_word(gub.as_deref(), "губерния"),
-                     with_word(uy.as_deref(), "уезд"), with_word(vol.as_deref(), "волость"), None,
-                     nz(short).or(Some(clean.clone())), nz(full).or(Some(clean)),
-                     url.clone(), url.as_deref().map(|u| right(u, 36)), url.as_deref().map(|u| right(u, 49))]
-            }
-            None => vec![Some(clean_place(&typed, ""))],
+    let mut clean: HashMap<String, String> = HashMap::new();
+    let mut lines: Vec<(bool, Vec<Option<String>>)> = Vec::new();
+    let mut done_keys = std::collections::HashSet::new();
+    for (key, typed) in &order {
+        let card = cards.get(key);
+        let c = match card {
+            Some((name, comment, ..)) => clean_place(name, comment.as_deref().unwrap_or("")),
+            None => clean_place(typed, ""),
         };
-        // «д. Горелое» и «Горелое» — одна строка.
-        if seen.insert(line[0].clone()) {
-            out.push(line);
+        clean.insert(typed.clone(), c.clone());
+        if !done_keys.insert(key.clone()) {
+            continue;
         }
+        lines.push(match card {
+            Some((_, _, ty, gub, uy, vol, short, full, url, _)) => {
+                let url = url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(str::to_string);
+                (true, vec![Some(c.clone()), ty.clone(), with_word(gub.as_deref(), "губерния"),
+                            with_word(uy.as_deref(), "уезд"), with_word(vol.as_deref(), "волость"), None,
+                            nz(short).or(Some(c.clone())), nz(full).or(Some(c)),
+                            url.clone(), url.as_deref().map(|u| right(u, 36)), url.as_deref().map(|u| right(u, 49))])
+            }
+            None => (false, vec![Some(c)]),
+        });
     }
-    Ok(out)
+    // Голое название, которое уже есть с карточкой или раньше, — лишнее;
+    // карточки разных тёзок остаются все.
+    let carded: std::collections::HashSet<Option<String>> = lines.iter().filter(|(c, _)| *c).map(|(_, l)| l[0].clone()).collect();
+    let mut plain_seen = std::collections::HashSet::new();
+    let rows = lines.into_iter()
+        .filter(|(c, l)| *c || (!carded.contains(&l[0]) && plain_seen.insert(l[0].clone())))
+        .map(|(_, l)| l).collect();
+    Ok(PerepisPlaces { rows, clean })
 }
 
 /// Файл Familio для дела-списка: лист PEREPIS (строки по книге), location,
@@ -790,7 +832,6 @@ pub fn familio_bytes(conn: &Connection, arch: i64, about: &ListAbout) -> Result<
     }
     let row = crate::cases::list(conn)?.into_iter().find(|r| r.case.id == arch).ok_or_else(|| format!("Дела {arch} нет"))?;
     let reqs = &row.case;
-    let village = reqs.village.as_deref().map(|v| clean_place(v, "")).filter(|v| !v.is_empty());
 
     // Колонки: первая колонка вида — в колонку шаблона, остальное — справа.
     let mut placed: HashMap<u32, &Column> = HashMap::new();
@@ -807,7 +848,15 @@ pub fn familio_bytes(conn: &Connection, arch: i64, about: &ListAbout) -> Result<
     let family = case.columns.iter().find(|c| c.kind == "family_no").map(|c| c.id.clone());
 
     let rows = book_sorted(rows(conn, arch)?);
-    let mut names: Vec<String> = village.iter().cloned().collect();
+    // Сначала — все пункты списка: чистое название в строках то же, что на location.
+    let place_cols: Vec<&String> = case.columns.iter().filter(|c| PLACE_KINDS.contains(&c.kind.as_str())).map(|c| &c.id).collect();
+    let mut names: Vec<String> = reqs.village.iter().cloned().collect();
+    for r in &rows {
+        names.extend(r.place.iter().cloned());
+        names.extend(place_cols.iter().filter_map(|id| r.vals.get(*id).cloned()));
+    }
+    let places = perepis_places(conn, &names)?;
+    let village = reqs.village.as_deref().and_then(|v| places.clean(v));
     let mut in_family: HashMap<String, i64> = HashMap::new();
     let mut out = Vec::with_capacity(rows.len());
     for (i, r) in rows.iter().enumerate() {
@@ -824,9 +873,7 @@ pub fn familio_bytes(conn: &Connection, arch: i64, about: &ListAbout) -> Result<
         put(5, reqs.delo.clone());
         put(6, r.page.clone());
         put(7, Some(row.shown.clone()));
-        let place = r.place.as_deref().map(|p| clean_place(p, "")).filter(|p| !p.is_empty()).or_else(|| village.clone());
-        if let Some(p) = &r.place { names.push(p.clone()); }
-        put(8, place);
+        put(8, r.place.as_deref().and_then(|p| places.clean(p)).or_else(|| village.clone()));
         put(9, case.year.map(|y| y.to_string()));
         if let Some(f) = family.as_ref().and_then(|id| r.vals.get(id)).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
             let n = in_family.entry(f).or_insert(0);
@@ -835,9 +882,9 @@ pub fn familio_bytes(conn: &Connection, arch: i64, about: &ListAbout) -> Result<
         }
         for (col, c) in &placed {
             let v = r.vals.get(&c.id).cloned();
-            if PLACE_KINDS.contains(&c.kind.as_str()) {
-                if let Some(v) = &v { names.push(v.clone()); }
-            }
+            let v = if PLACE_KINDS.contains(&c.kind.as_str()) { v.and_then(|v| places.clean(&v)) }
+                    else if CHECK_KINDS.contains(&c.kind.as_str()) { v.filter(|v| v == "1").map(|_| "да".to_string()) }
+                    else { v };
             put(*col, v);
         }
         // Имя и отчество — современные, как в основных полях Familio у метрик;
@@ -862,16 +909,14 @@ pub fn familio_bytes(conn: &Connection, arch: i64, about: &ListAbout) -> Result<
         put(40, Some(comment.join("; ")));
         for (j, c) in extra.iter().enumerate() {
             let v = r.vals.get(&c.id).cloned();
-            let v = if c.kind == "bool" { v.filter(|v| v == "1").map(|_| "да".to_string()) } else { v };
-            if PLACE_KINDS.contains(&c.kind.as_str()) {
-                if let Some(v) = &v { names.push(v.clone()); }
-            }
+            let v = if CHECK_KINDS.contains(&c.kind.as_str()) { v.filter(|v| v == "1").map(|_| "да".to_string()) }
+                    else if PLACE_KINDS.contains(&c.kind.as_str()) { v.and_then(|v| places.clean(&v)) }
+                    else { v };
             put(PEREPIS_LAST + 1 + j as u32, v);
         }
         out.push(line);
     }
-    let places = perepis_places(conn, &names)?;
-    let counts = ListExported { rows: out.len(), places: places.len(), extra: extra.len() };
+    let counts = ListExported { rows: out.len(), places: places.rows.len(), extra: extra.len() };
 
     let cell = |sheet: &str, cell: String, value: &str| crate::xlsx::CellValue {
         sheet: sheet.into(), cell, value: value.trim().to_string(),
@@ -893,7 +938,7 @@ pub fn familio_bytes(conn: &Connection, arch: i64, about: &ListAbout) -> Result<
     let mut numeric: Vec<u32> = vec![1, 9, 10, 11, 20, 21, 22];
     numeric.extend(extra.iter().enumerate().filter(|(_, c)| c.kind == "number").map(|(j, _)| PEREPIS_LAST + 1 + j as u32));
     let bytes = crate::xlsx::fill_template(PEREPIS_TEMPLATE, &[
-        crate::xlsx::SheetRows { sheet: "location".into(), first_row: 3, rows: places },
+        crate::xlsx::SheetRows { sheet: "location".into(), first_row: 3, rows: places.rows },
         crate::xlsx::SheetRows { sheet: "PEREPIS".into(), first_row: 5, rows: out },
     ], &cells, &[("PEREPIS", numeric), ("location", Vec::new())])?;
     Ok((bytes, counts))
@@ -1072,22 +1117,27 @@ mod tests {
         conn.execute("INSERT INTO place (name, name_norm, np_type, guberniya, uyezd, volost, full_location, familio_url)
                       VALUES ('Горелое', 'горелое', 'д.', 'Костромская', 'Макарьевский', 'Тестовская', 'д. Горелое, Костромская губ.',
                               'https://familio.org/settlements/7bf8940e-49b2-4b5a-b02c-4c2e4fee962c')", []).unwrap();
+        conn.execute("INSERT INTO place (name, name_norm, comment, np_type) VALUES ('Хмельное (Тестово)', ?1, 'Тестово', 'с.')",
+                     [crate::text::normalize("Хмельное (Тестово)")]).unwrap();
         let a = list_case(&conn, Some(1917));
         conn.execute("UPDATE arch_case SET archive = 'ГА', fond = '9', opis = '1', delo = '99' WHERE id = ?1", [a]).unwrap();
         columns_set(&conn, a, &[col("f", "fio", "ФИО"), col("s", "sex", "Пол"), col("g", "age", "Возраст"),
                                 col("e", "estate", "Сословие"), col("k", "kinship", "Родство"), col("n", "family_no", "№ семьи"),
                                 col("t", "text", "Уезд приписки"), col("b", "bool", "Грамотен"), col("e2", "estate", "Звание прежде"),
-                                col("r", "residence", "Где живёт")]).unwrap();
+                                col("r", "residence", "Где живёт"), col("c", "confession", "Исповедь"),
+                                col("w", "birthplace", "Где родился")]).unwrap();
         let row = |no: i64, v: &[(&str, &str)], note: Option<&str>| {
             row_save(&conn, &RowInput { arch: a, no: Some(no), page: Some("3".into()), note: note.map(Into::into),
                                         vals: vals(v), ..Default::default() }).unwrap();
         };
-        row(2, &[("f", "Тестова Анна Ивановна"), ("s", "ж"), ("g", "35"), ("k", "жена"), ("n", "1")], None);
+        row(2, &[("f", "Тестова Анна Ивановна"), ("s", "ж"), ("g", "35"), ("k", "жена"), ("n", "1"),
+                 ("r", "д. Горелое"), ("w", "Хмельное (Тестово)"), ("c", "1")], None);
         row(1, &[("f", "Тестов Иван Петров"), ("s", "м"), ("g", "40"), ("e", "крестьянин"), ("k", "глава"), ("n", "1"),
                  ("t", "Тестовский"), ("b", "1"), ("e2", "солдат"), ("r", "Заречье")], Some("исправлено"));
         let about = ListAbout { title: "Список избирателей Горелое 1917".into(), author: "Тестов".into(), consent: true, ..Default::default() };
         let (bytes, n) = familio_bytes(&conn, a, &about).unwrap();
-        assert_eq!(n, ListExported { rows: 2, places: 2, extra: 3 });
+        // Пункты: Горелое (карточка; «д. Горелое» — оно же), Заречье, Хмельное.
+        assert_eq!(n, ListExported { rows: 2, places: 3, extra: 3 });
         // Посмотреть файл глазами или валидатором: GENMETRIC_EXPORT_OUT=папка.
         if let Some(dir) = std::env::var_os("GENMETRIC_EXPORT_OUT") {
             std::fs::write(std::path::Path::new(&dir).join("perepis.xlsx"), &bytes).unwrap();
@@ -1107,6 +1157,9 @@ mod tests {
                    ("исправлено".into(), "Тестовский".into(), "да".into(), "солдат".into()));
         assert!(!at(5, "G").is_empty(), "наименование — название дела");
         assert_eq!((at(6, "A"), at(6, "K"), at(6, "S"), at(6, "Q")), ("#2".into(), "#2".into(), "жен".into(), "Ивановна".into()));
+        // Наружу — чистое название (без приставки и пометки тёзки); исповедь — в AL, «да».
+        assert_eq!((at(6, "Y"), at(6, "W"), at(6, "AL")), ("Горелое".into(), "Хмельное".into(), "да".into()));
+        assert_eq!(at(5, "AL"), "");
         // about и согласие; location — карточка и пункт без карточки.
         let ab = read_sheet(&bytes, "about").unwrap();
         // Ввод — в колонке D; пример образца (профиль, Telegram) стёрт.
@@ -1125,6 +1178,8 @@ mod tests {
         assert_eq!((l(3, 1), l(3, 2), l(3, 3), l(3, 5)), ("Горелое".into(), "д.".into(), "Костромская губерния".into(), "Тестовская волость".into()));
         assert_eq!((l(3, 10), l(3, 11)), ("7bf8940e-49b2-4b5a-b02c-4c2e4fee962c".into(), "/settlements/7bf8940e-49b2-4b5a-b02c-4c2e4fee962c".into()));
         assert_eq!(l(4, 1), "Заречье");
+        assert_eq!((l(5, 1), l(5, 2)), ("Хмельное".into(), "с.".into()));
+        assert!(lo.get(&6).is_none_or(|x| x.get(&1).is_none_or(|v| v.is_empty())), "«д. Горелое» — не отдельной строкой");
         // Без согласия и для дела-метрики — отказ.
         assert!(familio_bytes(&conn, a, &ListAbout { consent: false, ..Default::default() }).is_err());
         let mk = crate::cases::save(&conn, &crate::cases::ArchCase { village: Some("Горелое".into()), ..Default::default() }, false).unwrap().id;

@@ -2189,6 +2189,7 @@ struct ReviewItem {
 #[tauri::command(async)]
 fn review_list(app: State<App>, done: bool) -> Result<Vec<ReviewItem>, String> {
     with_conn(&app, "Список на сверку", |conn| {
+        genmetric_core::review::prune_fixed(conn)?;
         let mut stmt = conn.prepare(&statement("review_list")?).map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map(rusqlite::named_params! { ":done": done as i64 }, |r| Ok(ReviewItem {
@@ -2209,6 +2210,7 @@ fn review_list(app: State<App>, done: bool) -> Result<Vec<ReviewItem>, String> {
 #[tauri::command]
 fn review_count(app: State<App>) -> Result<i64, String> {
     with_conn(&app, "Список на сверку", |conn| {
+        genmetric_core::review::prune_fixed(conn)?;
         conn.query_row(&statement("review_count")?, [], |r| r.get(0)).map_err(|e| e.to_string())
     })
 }

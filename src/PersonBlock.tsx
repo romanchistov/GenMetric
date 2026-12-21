@@ -55,7 +55,11 @@ export const docDropped = (p: Person): boolean => {
  *  снова два слова, а она бы сработала (ревьюер и проверяющий 14.10.2026). */
 export const sameHuman = (was: string, now: string): boolean => {
   const first = (t: string) => t.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-  return now.trim() !== "" && first(was) === first(now);
+  // «ИФ» виден и у пустого поля (п. 204, Роман 21.12.2026): отметили до
+  // набора или посреди имени — набор и стирание того же слова человека не
+  // меняют. Другое имя (выбор из подсказки) и пустое поле — меняют.
+  const a = first(was), b = first(now);
+  return now.trim() !== "" && (a === "" || a.startsWith(b) || b.startsWith(a));
 };
 
 /** Отметка «ИФ» действует, только когда в поле ровно два слова. */
@@ -537,6 +541,7 @@ export default function PersonBlock({
           onPickPerson?.(hint);
         }}
         nameSurname={nameSurnameNow(person)}
+        nameSurnameMark={!!person.nameSurname && person.iof.trim().split(/\s+/).filter(Boolean).length <= 2}
         onNameSurname={(on) => set({ nameSurname: on, parsed: null })}
         inputRef={inputRef}
         gender={sex}

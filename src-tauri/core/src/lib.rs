@@ -23,6 +23,7 @@ pub mod places;
 pub mod place_merge;
 pub mod records;
 pub mod replace;
+pub mod review;
 pub mod scans;
 pub mod search;
 pub mod text;

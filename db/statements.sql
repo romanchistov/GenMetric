@@ -2096,6 +2096,24 @@ SELECT r.id, r.kind, r.text, r.sheet, r.row, r.entry_id, r.done,
  WHERE (:done = 1 OR r.done = 0)
  ORDER BY r.done, (r.kind = 'skipped') DESC, e.section, r.row, r.id;
 
+-- @review_open_words
+-- Список на сверку снимает исправленное (п. 200, 21.12.2026, `review::prune_fixed`):
+-- открытые строки имён и отчеств после импорта, у которых есть запись.
+SELECT id, kind, text, entry_id FROM review_item
+ WHERE done = 0 AND kind IN ('name', 'patronymic') AND entry_id IS NOT NULL;
+
+-- @review_entry_words
+SELECT first_name, patronymic FROM person_mention WHERE entry_id = :entry;
+
+-- @review_word_known
+-- Слово известно: словарь (отчество — и во втором написании «ьев»/«иев») или
+-- соответствие окна сверки — любое, и «Это не отчество» / «новое имя».
+SELECT EXISTS (SELECT 1 FROM name_form
+                WHERE (CASE WHEN :kind = 'name' THEN kind IN ('name', 'variant') ELSE kind LIKE 'patr%' END)
+                  AND form_norm IN (:w, :o))
+    OR EXISTS (SELECT 1 FROM name_alias
+                WHERE kind = CASE WHEN :kind = 'name' THEN 'name' ELSE 'patr' END AND form_norm IN (:w, :o));
+
 -- @review_count
 SELECT count(*) FROM review_item WHERE done = 0;
 

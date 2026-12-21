@@ -155,6 +155,9 @@ type Props = {
   /** Отметка «ИФ»: второе слово — фамилия (Роман 14.10.2026). Флажок
    *  показывается, когда в поле два слова; без обработчика — не показывается. */
   nameSurname?: boolean;
+  /** Что показывает флажок «ИФ», если не то же, что `nameSurname`: отметка,
+   *  поставленная до второго слова (п. 204), ещё не действует, но видна. */
+  nameSurnameMark?: boolean;
   onNameSurname?: (on: boolean) => void;
   /** Поле ФИО списка (спека 2026-12-16-fio-v-spiske): фамилия первым словом.
    *  Пословная подсказка — фамилия, имя, отчество; люди — «фамилия первой»,
@@ -186,7 +189,7 @@ export default function IofField({
   infantRows,
   infantYear,
   infantPlace,
-  singleWord, enterToEmpty, onLeave, noSurnameMark, keepWifeRank, withWives, nameSurname, onNameSurname,
+  singleWord, enterToEmpty, onLeave, noSurnameMark, keepWifeRank, withWives, nameSurname, nameSurnameMark, onNameSurname,
   surnameFirst,
 }: Props) {
   const nameSurnameRef = useRef(!!nameSurname);
@@ -855,14 +858,15 @@ export default function IofField({
 
   // Флажок «ИФ» (Роман 14.10.2026, вместе со вторым тестировщиком): «если мы
   // ставим в него галочку, программа жестко фиксирует, что введенные данные —
-  // это именно имя и фамилия». Виден при двух словах в поле; щелчок курсор
-  // из поля не уводит.
-  const twoWords = value.trim().split(/\s+/).length === 2;
-  const nameSurnameBox = onNameSurname && (twoWords || nameSurname) ? (
+  // это именно имя и фамилия». С 21.12.2026 (п. 204, Нинель, Роман: «чекбокс
+  // ИФ был доступен всегда, даже при пустом поле ИОФ») виден всегда — в
+  // колонке подписи, слева от неё: высоты не прибавляет и не прыгает при
+  // наборе. Щелчок курсор из поля не уводит.
+  const nameSurnameBox = onNameSurname ? (
     <label className="tag namesurname" data-name-surname
            title="Имя и фамилия: второе слово — фамилия, а не отчество"
            onMouseDown={(e) => e.preventDefault()}>
-      <input type="checkbox" tabIndex={-1} checked={!!nameSurname}
+      <input type="checkbox" tabIndex={-1} checked={!!(nameSurnameMark ?? nameSurname)}
              onChange={(e) => {
                // Отметили, пока набирают второе слово, — подсказка сразу
                // фамилий (п. 171): список перечитывается как после набора.
@@ -933,6 +937,7 @@ export default function IofField({
   return (
     <div className="field">
       <label>{label}</label>
+      {nameSurnameBox}
       <div className="fieldbody">
         <input
           ref={(el) => {
@@ -1016,11 +1021,7 @@ export default function IofField({
             {value.trim() && !parsed?.known_name && (
               <span className="tag warn">имени нет в словаре</span>
             )}
-            {nameSurnameBox}
           </div>
-        )}
-        {!(modern || parsed?.gender || parsed?.name_missing || surnameOnly || surnameNew) && nameSurnameBox && (
-          <div className="parsedline">{nameSurnameBox}</div>
         )}
         {open && (total > 0 || elsewhere > 0) && (
           <ul className="suggest">

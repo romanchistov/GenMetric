@@ -335,9 +335,11 @@ button.primary:disabled { opacity: 0.6; cursor: default; }
   font-size: 0.74rem;
 }
 .parsedline .modern { color: var(--muted); font-style: italic; }
-/* Флажок «ИФ» (Роман 14.10.2026) — справа в строке разбора, щелчок мышью. */
-.parsedline .namesurname { display: inline-flex; align-items: center; gap: 0.2em; margin-left: auto; cursor: pointer; }
-.parsedline .namesurname input { width: auto; margin: 0; }
+/* Флажок «ИФ» (Роман 14.10.2026) — с 21.12.2026 всегда виден, в колонке
+   подписи слева (п. 204): строку высоты не прибавляет. */
+.field > .namesurname { position: absolute; left: 0; top: 0.12em; display: inline-flex; align-items: center; gap: 0.2em;
+                        font-size: 0.72rem; cursor: pointer; }
+.field > .namesurname input { width: auto; margin: 0; }
 .tag {
   color: var(--muted);
   background: var(--field);
@@ -974,7 +976,9 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
 
 /* Замок поля (вероисповедание): значок в поле, закрытое поле — приглушено. */
 .fieldbody .browse.lock { font-size: 0.72em; padding-top: 0.25em; filter: grayscale(1); opacity: 0.45; }
-.fieldbody .browse.lock.on { opacity: 0.85; }
+/* Закрытый замок — в цвете и на подложке, открытый — серый (п. 201, Нинель
+   21.12.2026: «не различить на глаз»). */
+.fieldbody .browse.lock.on { filter: none; opacity: 1; background: rgba(31, 78, 121, 0.16); border-radius: 0.25em; }
 /* Замок рядом со стрелкой «▾» (родство в списке, п. 183): левее неё. */
 .fieldbody .browse.lock.besidebrowse { right: 1.7em; }
 .fieldbody input.withbrowse.withtwo { padding-right: 3em; }
@@ -983,6 +987,9 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
 .fieldbody.checkbody { display: flex; align-items: center; gap: 0.3em; }
 .fieldbody.checkbody .browse { position: static; }
 .fieldbody input.locked { color: var(--muted); background: transparent; cursor: default; }
+/* Закрытое поле щелчком не выглядит открытым: без рамки фокуса и курсора
+   (п. 202, Нинель); выделить и скопировать значение можно. */
+.fieldbody input.locked:focus { background: transparent; border-color: var(--line); box-shadow: none; caret-color: transparent; }
 
 /* Замок причта — флажок в строке заголовка свёрнутого причта. */
 .clergyline .clergylock { margin-left: auto; }

@@ -4198,6 +4198,29 @@ def incident_20261221_otchestvo_v_familiyu():
           and '(Some("Артемьевич"), true, Some("Тестосумов"), None), "«‑ьевич» = «‑иевич»"' in rec)
 
 
+def incident_20261221_sverka_ne_snimaet():
+    """Олег, Роман 19–21.12.2026 (п. 200): строки сверки имён и отчеств
+    висели после правки через «Поиск» и «Найти и заменить» — «заходишь в
+    них, а там всё исправлено». Роман: «Само при открытии»."""
+    main_rs = read("src-tauri/src/main.rs")
+    check("список и счётчик сначала снимают исправленное",
+          main_rs.count("genmetric_core::review::prune_fixed(conn)?;") == 2)
+    rv = read("src-tauri/core/src/review.rs")
+    check("тест крейта", "fn prunes_only_fixed()" in rv and "assert_eq!(left, vec![1, 5]);" in rv)
+
+
+def incident_20261221_if_vsegda():
+    """Нинель, ответы 21.12.2026 (п. 204): «ИФ» не поставить сразу после
+    «Иван » — флажок появлялся только со вторым словом. Роман: «чекбокс ИФ
+    был доступен всегда, даже при пустом поле ИОФ». Отметка, поставленная
+    до набора, не должна сниматься набором имени."""
+    iof = strip_comments(read("src/IofField.tsx"))
+    check("флажок — при любом тексте поля", "const nameSurnameBox = onNameSurname ? (" in iof)
+    pb = strip_comments(read("src/PersonBlock.tsx"))
+    check("набор того же имени отметку не снимает",
+          'return now.trim() !== "" && (a === "" || a.startsWith(b) || b.startsWith(a));' in pb)
+
+
 def incident_20261221_primechanie_propadaet():
     """Нинель, ответы 21.12.2026 (п. 207): в «Рождениях» поставила флажок
     «незаконнорожд./прим.», стёрла пометку, чтобы написать своё, — поле
@@ -4367,6 +4390,8 @@ def incident_20261217_zamki_spiska():
 
 ИНЦИДЕНТЫ = [
     incident_20261221_otchestvo_v_familiyu,
+    incident_20261221_sverka_ne_snimaet,
+    incident_20261221_if_vsegda,
     incident_20261221_primechanie_propadaet,
     incident_20261218_kursor_na_spiske,
     incident_20261218_maska_v_spiske,

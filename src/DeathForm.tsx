@@ -939,6 +939,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
       clergyState.open([person(by("clergy1"), EMPTY_PERSON), person(by("clergy2"), EMPTY_PERSON),
                         person(by("clergy3"), EMPTY_PERSON)]);
       setEditingId(e.id);
+      // Пустое «Прим.» прошлой записи не остаётся открытым (ревьюер 21.12.2026).
+      setDeadNoteClose((n) => n + 1);
       // После того как запись встала в форму: при ошибке выше «свой» файл
       // остался бы от записи, которая так и не открылась.
       entryScan.opened(e.scan_file ?? null, e.rite_year ?? e.event_year ?? null, e.arch ?? null);
@@ -981,6 +983,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   /** Следующая запись: страница, год, счёт, месяцы и причт остаются. */
   function next() {
     deadGone.arm(latestDead.current.iof);
+    setDeadNoteClose((n) => n + 1);
     pickSeq.current++;
     autoRel.current = null;
     autoPlace.current = null;
@@ -1039,8 +1042,9 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const ILLEGIT = /^незаконнорожденн(ый|ая)$/i;
   const deadNoteParts = (dead.note ?? "").split(";").map((t) => t.trim()).filter(Boolean);
   const illegitimate = deadNoteParts.some((t) => ILLEGIT.test(t));
-  // Флажок отмечен, пока «Прим.» умершего открыто (п. 208, Роман 21.12.2026):
-  // стёрли пометку, чтобы написать своё, — поле осталось, и флажок тоже.
+  // Флажок отмечен и при открытом пустом «Прим.» умершего (п. 208, Роман
+  // 21.12.2026): стёрли пометку, чтобы написать своё, — поле осталось, и
+  // флажок тоже. Своё примечание без пометки — флажок снят (ревьюер).
   const [deadNoteShown, setDeadNoteShown] = useState(false);
   const [deadNoteClose, setDeadNoteClose] = useState(0);
   function setIllegitimate(on: boolean) {
@@ -1060,7 +1064,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   }, [deadSex]);
   const illegitBox = (
     <label className="unknownbox" title="Открывает «Прим.» умершего с пометкой «незаконнорожденный» — её можно стереть и написать своё примечание">
-      <input type="checkbox" checked={illegitimate || deadNoteShown} tabIndex={-1} data-illegitimate
+      <input type="checkbox" checked={illegitimate || (deadNoteShown && !(dead.note ?? "").trim())} tabIndex={-1} data-illegitimate
              onChange={(e) => setIllegitimate(e.target.checked)} />
       незаконнорожд./прим.
     </label>

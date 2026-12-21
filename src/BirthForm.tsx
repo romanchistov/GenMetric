@@ -1369,9 +1369,11 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
         />
         <label className="unknownbox" title="Ставит пометку «незаконнорожденный» в примечание записи">
           {/* Вне обхода клавишами, как «личность не установлена» у умершего. */}
-          {/* Отмечен, пока поле «Прим.» открыто (п. 208, Роман 21.12.2026: стёрли
-              примечание — поле осталось, а флажок снимался, «нелогично»). */}
-          <input type="checkbox" checked={illegitimate || noteShown || !!entryNote} tabIndex={-1} data-illegitimate
+          {/* Отмечен и при открытом пустом «Прим.» (п. 208, Роман 21.12.2026:
+              стёрли примечание — поле осталось, а флажок снимался,
+              «нелогично»). Своё примечание без пометки — флажок снят, щелчок
+              её ставит (ревьюер 21.12.2026). */}
+          <input type="checkbox" checked={illegitimate || (noteShown && !entryNote.trim())} tabIndex={-1} data-illegitimate
                  onChange={(e) => setIllegitimate(e.target.checked)}
                  onKeyDown={(e) => {
                    if (e.key !== "Enter") return;

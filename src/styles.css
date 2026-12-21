@@ -808,6 +808,10 @@ h2.savedhead { display: flex; align-items: baseline; justify-content: space-betw
 .facts.merge tr.dim td { color: #8a97a8; }
 .importnotes { margin: 0 0 0.5em 1.1em; padding: 0; font-size: 0.8rem; max-height: 9em; overflow-y: auto; }
 .modal:focus { outline: none; }
+/* Кнопка окна с курсором видна всегда (Нинель, п. 203): на Mac WebKit не
+   рисует рамку у кнопки, получившей фокус программой, — «Отмена» в вопросе
+   об удалении выглядела невыбранной, хотя Enter нажимал её. */
+.modalbar button:focus { outline: 0.15em solid var(--accent); outline-offset: 0.15em; }
 .parishrow, .parishitem, .modal p { overflow-wrap: anywhere; }
 
 /* Сборка «Скорость набора» (03.10.2026). */

@@ -508,7 +508,7 @@ impl Importer<'_> {
         if let Some(word) = parsed.patr_unknown.as_ref().filter(|_| !w.role.starts_with("clergy")) {
             self.unknown_patr_total += 1;
             self.pending.push(("patronymic", format!(
-                "{}: «{word}» похоже на отчество, но в словаре его нет — записано в фамилию: «{iof}»", role_title(w.role))));
+                "{}: «{word}» похоже на отчество, но в словаре его нет — записано как в файле: «{iof}»", role_title(w.role))));
             *self.unknown_patr.entry(word.clone()).or_default() += 1;
         }
         Ok(PersonInput { doc_dropped: false,

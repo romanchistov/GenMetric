@@ -651,6 +651,24 @@ pub fn wife_rank(husband_rank: Option<&str>) -> &'static str {
 
 /// Похоже ли слово на отчество по окончанию — чтобы не сверять как отчество
 /// фамилию, стоящую второй в записи без отчества.
+/// Второе написание отчества: «‑ьев‑» ↔ «‑иев‑» («Артемьевич» —
+/// «Артемиевич», «Васильевна» — «Василиевна»; п. 198). Слово нормализовано.
+pub fn patr_spelling(w: &str) -> String {
+    if let Some(i) = w.rfind("ьев") {
+        return format!("{}иев{}", &w[..i], &w[i + "ьев".len()..]);
+    }
+    if let Some(i) = w.rfind("иев") {
+        return format!("{}ьев{}", &w[..i], &w[i + "иев".len()..]);
+    }
+    w.to_string()
+}
+
+/// После слова на месте отчества есть фамилия — одно слово или несколько,
+/// но не продолжение фамилии скобкой («Иванов (Петров)»): п. 198.
+fn after_patr_surname(rest: &[&str]) -> bool {
+    rest.len() >= 2 && !rest[1].starts_with('(')
+}
+
 pub fn looks_like_patronymic(word: &str) -> bool {
     let w = normalize_name(word);
     ["ов", "ев", "ин", "ова", "ева", "ина", "ич", "на", "ых", "их"]
@@ -957,9 +975,15 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
                         CASE WHEN f.kind LIKE '%_m' THEN d.patr_m ELSE d.patr_f END,
                         CASE WHEN f.kind LIKE '%_m' THEN 'М' ELSE 'Ж' END
                    FROM name_form f JOIN name_dict d ON d.id = f.name_id
-                  WHERE f.kind LIKE 'patr%' AND f.form_norm = ?1
-                  ORDER BY f.priority LIMIT 1",
-                [normalize_name(&patr_word)],
+                  WHERE f.kind LIKE 'patr%' AND f.form_norm IN (?1, ?2)
+                  ORDER BY f.form_norm = ?1 DESC, f.priority LIMIT 1",
+                {
+                    // «Артемьевич» = «Артемиевич» (Надежда, Роман 21.12.2026, п. 198):
+                    // в словаре одно написание, набирают и другое.
+                    let w = normalize_name(&patr_word);
+                    let other = patr_spelling(&w);
+                    [w, other]
+                },
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
@@ -972,13 +996,22 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
                 out.gender = Some(sex);
             }
             rest = &rest[1..];
-        } else if !not_patr && !book && looks_like_patronymic(first_rest) {
+        } else if !not_patr && !book && (looks_like_patronymic(first_rest) || after_patr_surname(rest)) {
             // «Иван Пискарев Сидоров» и «Иван Пискарев» без фамилии: второе
             // слово не отчество по словарю, но стоит на месте отчества и
             // выглядит как оно — форма спросит. Без фамилии тоже (Роман
             // 25.09.2026: «считает, что это фамилия»); если это правда
             // фамилия — «Это не отчество» запомнит ответ.
             out.patr_unknown = Some(first_rest.to_string());
+            // За ним ещё слово — оно и есть фамилия, а это слово — отчество как
+            // набрано (п. 198, Роман 21.12.2026: «Двойной фамилией можно считать
+            // либо написанное через "-" … либо со скобками»): иначе фамилия
+            // «Артемьевич Тестосумов» уходила ребёнку и жене.
+            if after_patr_surname(rest) {
+                out.patronymic = Some(first_rest.to_string());
+                out.patronymic_modern = Some(first_rest.trim_end_matches('ъ').to_string());
+                rest = &rest[1..];
+            }
         }
     }
     if !rest.is_empty() {
@@ -3205,6 +3238,52 @@ mod tests {
     }
 
     /// «Имя не указано» и фамилии прихода (спека 2026-10-05, часть Б).
+    /// П. 198 (Надежда, Роман 21.12.2026): отчество не из словаря не уходит в
+    /// фамилию — «Артемьевич» узнаётся как «Артемиевич», а незнакомое слово на
+    /// месте отчества перед фамилией — отчество как набрано, фамилия — одно
+    /// слово. Двойная — только через дефис или скобки.
+    #[test]
+    fn patronymic_never_joins_surname() {
+        let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");
+        if !seed.exists() {
+            crate::seed_missing("тест пропущен");
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("genmetric-p198-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::copy(&seed, &path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let p = parse_iof_in(&conn, "Антоний Артемьевич Тестосумов").unwrap();
+        assert_eq!((p.patronymic.as_deref(), p.father_name.is_some(), p.surname.as_deref(), p.patr_unknown.as_deref()),
+                   (Some("Артемьевич"), true, Some("Тестосумов"), None), "«‑ьевич» = «‑иевич»");
+        let w = parse_iof_in(&conn, "Домника Васильевна Тестосумова").unwrap();
+        assert_eq!(w.surname.as_deref(), Some("Тестосумова"));
+        let w2 = parse_iof_in(&conn, "Домника Василиевна Тестосумова").unwrap();
+        assert_eq!((w2.father_name.is_some(), w2.surname.as_deref()), (true, Some("Тестосумова")), "и наоборот");
+        // Отчества нет в словаре — окно спросит, а в фамилию оно не уходит.
+        let u = parse_iof_in(&conn, "Иван Пискарев Сидоров").unwrap();
+        assert_eq!((u.patronymic.as_deref(), u.surname.as_deref(), u.patr_unknown.as_deref()),
+                   (Some("Пискарев"), Some("Сидоров"), Some("Пискарев")));
+        // Два слова — по-прежнему: второе слово — фамилия, окно спрашивает.
+        let two = parse_iof_in(&conn, "Иван Пискарев").unwrap();
+        assert_eq!((two.patronymic.as_deref(), two.surname.as_deref(), two.patr_unknown.as_deref()), (None, Some("Пискарев"), Some("Пискарев")));
+        // Скобки и дефис — двойная фамилия.
+        let br = parse_iof_in(&conn, "Иван Иванович Иванов (Петров)").unwrap();
+        assert_eq!(br.surname.as_deref(), Some("Иванов (Петров)"));
+        let dash = parse_iof_in(&conn, "Иван Иванович Иванов-Петров").unwrap();
+        assert_eq!(dash.surname.as_deref(), Some("Иванов-Петров"));
+        // «Это не отчество» — решение человека: слово остаётся в фамилии.
+        conn.execute(&statement("alias_save").unwrap(), rusqlite::named_params! {
+            ":kind": "patr", ":form": "Пискарев", ":form_norm": "пискарев", ":target": None::<String>, ":gender": None::<String>, ":book": 0 }).unwrap();
+        let np = parse_iof_in(&conn, "Иван Пискарев Сидоров").unwrap();
+        assert_eq!((np.patronymic.as_deref(), np.surname.as_deref(), np.patr_unknown.as_deref()), (None, Some("Пискарев Сидоров"), None));
+        assert_eq!(patr_spelling("артемьевич"), "артемиевич");
+        assert_eq!(patr_spelling("василиевна"), "васильевна");
+        assert_eq!(patr_spelling("иванович"), "иванович");
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn no_name_and_surnames() {
         let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");

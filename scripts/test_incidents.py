@@ -466,7 +466,8 @@ def incident_20260925_otchestvo_bez_familii():
     rust = strip_comments(rust_all())
     check("отчество без фамилии сверяется", "rest.len() >= 2 && looks_like_patronymic" not in rust
           # «&& !book» — отчество «как в книге» (п. 116, 14.12.2026) не спрашивается.
-          and re.search(r"!not_patr (&& !book )?&& looks_like_patronymic\(first_rest\)", rust) is not None)
+          # «|| after_patr_surname» — п. 198 (21.12.2026): и незнакомое слово перед фамилией.
+          and re.search(r"!not_patr (&& !book )?&& \(?looks_like_patronymic\(first_rest\)", rust) is not None)
     form = strip_comments(read("src/BirthForm.tsx"))
     check("после подстановки жены — к первому восприемнику", "god1Iof.current?.focus()" in form)
     css = read("src/styles.css")
@@ -4183,6 +4184,30 @@ def incident_20261218_kursor_na_spiske():
           and "}, [visible, hasCols]);" in lists)
 
 
+def incident_20261221_otchestvo_v_familiyu():
+    """Надежда через Романа, 21.12.2026 (п. 198): «Антоний Артемьевич
+    Тестосумов» — в словаре «Артемиевич», отчество не узнано и ушло в
+    фамилию «Артемьевич Тестосумов»; её получили ребёнок и мать. Роман:
+    двойная фамилия — только через дефис или со скобками."""
+    rec = read("src-tauri/core/src/records.rs")
+    check("«‑ьевич» = «‑иевич» при разборе отчества",
+          "WHERE f.kind LIKE 'patr%' AND f.form_norm IN (?1, ?2)" in rec and "let other = patr_spelling(&w);" in rec)
+    check("незнакомое слово перед фамилией — отчество, не фамилия",
+          "if after_patr_surname(rest) {" in rec and "rest.len() >= 2 && !rest[1].starts_with('(')" in rec)
+    check("тест крейта", "fn patronymic_never_joins_surname()" in rec
+          and '(Some("Артемьевич"), true, Some("Тестосумов"), None), "«‑ьевич» = «‑иевич»"' in rec)
+
+
+def incident_20261221_primechanie_propadaet():
+    """Нинель, ответы 21.12.2026 (п. 207): в «Рождениях» поставила флажок
+    «незаконнорожд./прим.», стёрла пометку, чтобы написать своё, — поле
+    «Прим.» пропало: оно было видно, только пока в нём есть текст."""
+    birth = strip_comments(read("src/BirthForm.tsx"))
+    check("поле держится до очистки формы",
+          "{(entryNote || noteShown) && (" in birth and "useEffect(() => { if (entryNote) setNoteShown(true); }, [entryNote]);" in birth)
+    check("очистка формы и открытие записи сбрасывают", "setNoteShown(false);" in birth and "setNoteShown(!!e.note);" in birth)
+
+
 def incident_20261218_maska_v_spiske():
     """Роман, ответы 18.12.2026 (п. 195): «Аверин ***» в ФИО списка —
     «В подсказке нет ничего!», хотя Аверины в списке есть: маска искала
@@ -4341,6 +4366,8 @@ def incident_20261217_zamki_spiska():
           "if (lock?.on) { closeList(); return; }" in sug and "{browse && !lock?.on && (" in sug)
 
 ИНЦИДЕНТЫ = [
+    incident_20261221_otchestvo_v_familiyu,
+    incident_20261221_primechanie_propadaet,
     incident_20261218_kursor_na_spiske,
     incident_20261218_maska_v_spiske,
     incident_20261217_tezka_venchan,

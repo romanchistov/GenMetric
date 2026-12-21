@@ -642,7 +642,14 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     const girl = ((childParsed?.gender as Sex | null | undefined) ?? childSexManual) === "Ж";
     const rest = noteParts.filter((s) => !ILLEGIT.test(s));
     setEntryNote((on ? [...rest, girl ? "незаконнорожденная" : "незаконнорожденный"] : rest).join("; "));
+    // Сняли флажок, и ничего своего нет — поле уходит вместе с пометкой.
+    if (!on && !rest.length) setNoteShown(false);
   }
+  // Поле «Прим.» остаётся, пока форму не очистили, даже если текст стёрли
+  // до конца (Нинель, п. 207: стёрла пометку флажка, чтобы написать своё, —
+  // и поле пропало). Как у примечания персоны (`noteOpen`, п. 162).
+  const [noteShown, setNoteShown] = useState(false);
+  useEffect(() => { if (entryNote) setNoteShown(true); }, [entryNote]);
 
   // Пометка следует за полом ребёнка: флажок поставили до имени, потом
   // набрали «Мария» — в примечании должно стать «незаконнорожденная»
@@ -1156,6 +1163,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
       setRiteMonth(e.rite_month);
       setRiteNextYear(e.rite_year !== null && e.event_year !== null && e.event_year < e.rite_year);
       setEntryNote(e.note ?? "");
+      setNoteShown(!!e.note);
       setFatherState(person(by("father"), { ...NEW_FATHER }));
       motherGone.disarm();
       setMother(person(by("mother"), { ...NEW_MOTHER }));
@@ -1246,6 +1254,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     setChildIFBox(false);
     setChildParsed(null);
     setEntryNote("");
+    setNoteShown(false);
     setChildSexManual(null);
     setAskSex(false);
     setFatherState({ ...NEW_FATHER });
@@ -1371,7 +1380,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
           незаконнорожд./прим.
         </label>
         </div>
-        {entryNote && (
+        {(entryNote || noteShown) && (
           <div className="field">
             <label>Прим.</label>
             <div className="fieldbody">

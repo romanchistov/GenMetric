@@ -539,7 +539,9 @@ pub fn value_hints(conn: &Connection, arch: i64, column: &str, prefix: &str) -> 
 
 /// Фамилии строк списков прихода с началом `prefix` и числом строк (п. 205,
 /// Роман 21.12.2026: «в рамках одного прихода фамилии из мк и списков должны
-/// подсказываться»). Пол строки другой — мимо; без пола — подходит.
+/// подсказываться»). Пол известен — фамилия в форме этого пола (Роман
+/// 21.12.2026: «Мужчине должен подсказываться мужской вариант»): «Аверина»
+/// мужчине — «Аверин», «Аверин» женщине — «Аверина».
 pub fn surname_counts(conn: &Connection, prefix: &str, gender: Option<&str>) -> Result<Vec<(String, i64)>, String> {
     let want = crate::text::normalize(prefix.trim());
     // Сначала дешёвый отбор по первой букве (в обоих регистрах), потом ключ.
@@ -554,12 +556,17 @@ pub fn surname_counts(conn: &Connection, prefix: &str, gender: Option<&str>) -> 
     let mut out: Vec<(String, i64)> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
     for row in rows {
-        let (surname, sex, n) = row.map_err(e)?;
+        let (surname, _sex, n) = row.map_err(e)?;
         if !first.is_empty() && !surname.chars().next().is_some_and(|c| first.contains(c)) {
             continue;
         }
+        let surname = match gender {
+            Some("М") => crate::records::masculine_surname(&surname),
+            Some("Ж") => crate::wife_surnames::feminine(&surname),
+            _ => surname,
+        };
         let norm = crate::text::normalize(&surname);
-        if !norm.starts_with(&want) || (gender.is_some() && sex.is_some() && sex.as_deref() != gender) {
+        if !norm.starts_with(&want) {
             continue;
         }
         match at.get(&norm) {
@@ -820,14 +827,18 @@ mod tests {
         let conn = base();
         let a = list_case(&conn, Some(1917));
         columns_set(&conn, a, &[col("f", "fio", "ФИО"), col("s", "sex", "Пол")]).unwrap();
-        for (fio, sex) in [("Аверин Иван", "м"), ("Аверин Петр", "м"), ("Аверина Анна", "ж"), ("Авдеев", "")] {
+        for (fio, sex) in [("Аверин Иван", "м"), ("Аверин Петр", "м"), ("Аверина Анна", "ж"), ("Авдеев", ""),
+                           ("Тестова Ольга", "ж")] {
             row_save(&conn, &RowInput { arch: a, vals: vals(&[("f", fio), ("s", sex)]), ..Default::default() }).unwrap();
         }
+        // Форма нужного пола: «Аверина» мужчине — «Аверин» (счёт вместе),
+        // фамилия только женщин — мужчине мужской формой (Роман 21.12.2026).
         let mut m = surname_counts(&conn, "ав", Some("М")).unwrap();
         m.sort();
-        assert_eq!(m, vec![("Авдеев".to_string(), 1), ("Аверин".to_string(), 2)]);
+        assert_eq!(m, vec![("Авдеев".to_string(), 1), ("Аверин".to_string(), 3)]);
+        assert_eq!(surname_counts(&conn, "тестов", Some("М")).unwrap(), vec![("Тестов".to_string(), 1)]);
         let f = surname_counts(&conn, "Авер", Some("Ж")).unwrap();
-        assert_eq!(f, vec![("Аверина".to_string(), 1)]);
+        assert_eq!(f, vec![("Аверина".to_string(), 3)]);
         assert_eq!(surname_counts(&conn, "ав", None).unwrap().len(), 3);
     }
 

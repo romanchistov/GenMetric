@@ -21,6 +21,7 @@ import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { editEnded, notFromReview } from "./reviewback";
 import { useEscCancel } from "./editesc";
+import { ask } from "./ask";
 import { feminineSurname, husbandSurnameUsable, masculineSurname, maskFragment, wifeWithHusbandSurname, nameLost, rankForRole, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
@@ -638,12 +639,20 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
   const ILLEGIT = /^незаконнорожденн(ый|ая)$/i;
   const noteParts = entryNote.split(";").map((s) => s.trim()).filter(Boolean);
   const illegitimate = noteParts.some((s) => ILLEGIT.test(s));
-  function setIllegitimate(on: boolean) {
+  // Флажок = поле «Прим.» открыто (Роман 21.12.2026, п. 208: «пока есть
+  // поле, неважно пустое оно или в нем что-то написано, флажок … должен
+  // быть, если флажка … нет, значит и поля нет»). Снятие закрывает поле;
+  // своё примечание — после вопроса, чтобы щелчок не стёр набранное.
+  async function setIllegitimate(on: boolean) {
     const girl = ((childParsed?.gender as Sex | null | undefined) ?? childSexManual) === "Ж";
     const rest = noteParts.filter((s) => !ILLEGIT.test(s));
-    setEntryNote((on ? [...rest, girl ? "незаконнорожденная" : "незаконнорожденный"] : rest).join("; "));
-    // Сняли флажок, и ничего своего нет — поле уходит вместе с пометкой.
-    if (!on && !rest.length) setNoteShown(false);
+    if (on) {
+      setEntryNote([...rest, girl ? "незаконнорожденная" : "незаконнорожденный"].join("; "));
+      return;
+    }
+    if (rest.length && !(await ask(`Убрать примечание «${rest.join("; ")}»?`, { yes: "Убрать" }))) return;
+    setEntryNote("");
+    setNoteShown(false);
   }
   // Поле «Прим.» остаётся, пока форму не очистили, даже если текст стёрли
   // до конца (Нинель, п. 207: стёрла пометку флажка, чтобы написать своё, —
@@ -665,7 +674,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     ? `${childParsed?.first_name_modern ?? childWord} ${childSex === "Ж" ? feminineSurname(motherSurnameOf) : masculineSurname(motherSurnameOf)}`
     : null;
   useEffect(() => {
-    if (editingId === null && illegitimate && childSex) setIllegitimate(true);
+    if (editingId === null && illegitimate && childSex) void setIllegitimate(true);
   }, [childSex]);
 
   // --- Счёт сам, по полу (Роман 07.10 и 08.10.2026) ---
@@ -1373,8 +1382,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
               стёрли примечание — поле осталось, а флажок снимался,
               «нелогично»). Своё примечание без пометки — флажок снят, щелчок
               её ставит (ревьюер 21.12.2026). */}
-          <input type="checkbox" checked={illegitimate || (noteShown && !entryNote.trim())} tabIndex={-1} data-illegitimate
-                 onChange={(e) => setIllegitimate(e.target.checked)}
+          <input type="checkbox" checked={noteShown || !!entryNote} tabIndex={-1} data-illegitimate
+                 onChange={(e) => void setIllegitimate(e.target.checked)}
                  onKeyDown={(e) => {
                    if (e.key !== "Enter") return;
                    e.preventDefault();

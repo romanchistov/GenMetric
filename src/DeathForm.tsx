@@ -24,6 +24,7 @@ import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { editEnded, notFromReview } from "./reviewback";
 import { useEscCancel } from "./editesc";
+import { ask } from "./ask";
 import { feminineSurname, husbandSurnameUsable, masculineSurname, maskFragment, nameLost, titleCase, dayMonth } from "./names";
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
@@ -1047,25 +1048,30 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onNewYea
   // флажок тоже. Своё примечание без пометки — флажок снят (ревьюер).
   const [deadNoteShown, setDeadNoteShown] = useState(false);
   const [deadNoteClose, setDeadNoteClose] = useState(0);
-  function setIllegitimate(on: boolean) {
+  // Флажок = «Прим.» умершего открыто (Роман 21.12.2026, п. 208); снятие
+  // закрывает поле, своё примечание — после вопроса.
+  async function setIllegitimate(on: boolean) {
+    if (on) {
+      setDead((d) => {
+        const rest = (d.note ?? "").split(";").map((t) => t.trim()).filter((t) => t && !ILLEGIT.test(t));
+        return { ...d, note: [...rest, deadSex === "Ж" ? "незаконнорожденная" : "незаконнорожденный"].join("; ") };
+      });
+      return;
+    }
     const rest = deadNoteParts.filter((t) => !ILLEGIT.test(t));
-    setDead((d) => {
-      const rest = (d.note ?? "").split(";").map((t) => t.trim()).filter((t) => t && !ILLEGIT.test(t));
-      const mark = deadSex === "Ж" ? "незаконнорожденная" : "незаконнорожденный";
-      return { ...d, note: (on ? [...rest, mark] : rest).join("; ") };
-    });
-    // Сняли флажок, своего нет — поле уходит вместе с пометкой.
-    if (!on && !rest.length) setDeadNoteClose((n) => n + 1);
+    if (rest.length && !(await ask(`Убрать примечание «${rest.join("; ")}»?`, { yes: "Убрать" }))) return;
+    setDead((d) => ({ ...d, note: "" }));
+    setDeadNoteClose((n) => n + 1);
   }
   // Пометка следует за полом: флажок поставили до имени, потом набрали
   // «Мария» — «незаконнорожденная». Запись на правке не трогаем.
   useEffect(() => {
-    if (editingId === null && illegitimate && deadSex) setIllegitimate(true);
+    if (editingId === null && illegitimate && deadSex) void setIllegitimate(true);
   }, [deadSex]);
   const illegitBox = (
     <label className="unknownbox" title="Открывает «Прим.» умершего с пометкой «незаконнорожденный» — её можно стереть и написать своё примечание">
-      <input type="checkbox" checked={illegitimate || (deadNoteShown && !(dead.note ?? "").trim())} tabIndex={-1} data-illegitimate
-             onChange={(e) => setIllegitimate(e.target.checked)} />
+      <input type="checkbox" checked={illegitimate || deadNoteShown} tabIndex={-1} data-illegitimate
+             onChange={(e) => void setIllegitimate(e.target.checked)} />
       незаконнорожд./прим.
     </label>
   );

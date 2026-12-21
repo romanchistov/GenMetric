@@ -4264,19 +4264,20 @@ def incident_20261221_primechanie_propadaet():
 def incident_20261221_flazhok_primechaniya():
     """Роман, ответы 21.12.2026 (п. 208): после п. 207 поле «Прим.» остаётся,
     когда примечание стёрли, а флажок «незаконнорожд./прим.» снимался —
-    «выглядит нелогичным». Флажок отмечен, пока поле открыто; снятие
-    закрывает пустое поле. И в «Рождениях», и у умершего в «Смертях»."""
+    «выглядит нелогичным». Роман уточнил: «пока есть поле, неважно пустое
+    оно или в нем что-то написано, флажок … должен быть, если флажка …
+    нет, значит и поля нет». Флажок = поле открыто; снятие закрывает поле,
+    своё примечание — после вопроса. И в «Рождениях», и у умершего."""
     birth = strip_comments(read("src/BirthForm.tsx"))
     check("«Рождения»: флажок — пока поле «Прим.» открыто",
-          "checked={illegitimate || (noteShown && !entryNote.trim())}" in birth and "if (!on && !rest.length) setNoteShown(false);" in birth)
-    # Ревьюер 21.12.2026: «отмечен при любом примечании» не давал поставить
-    # пометку к своему примечанию — отмечен только при пустом открытом поле.
-    check("своё примечание без пометки — флажок снят (пометку можно поставить)",
-          "noteShown || !!entryNote" not in birth and "|| deadNoteShown}" not in strip_comments(read("src/DeathForm.tsx")))
+          "checked={noteShown || !!entryNote}" in birth)
+    check("«Рождения»: снятие закрывает поле, своё — после вопроса",
+          'if (rest.length && !(await ask(`Убрать примечание «${rest.join("; ")}»?`, { yes: "Убрать" }))) return;\n    setEntryNote("");\n    setNoteShown(false);' in birth)
     death = strip_comments(read("src/DeathForm.tsx"))
     pb = strip_comments(read("src/PersonBlock.tsx"))
-    check("«Смерти»: флажок — пока «Прим.» умершего открыто, снятие закрывает пустое",
-          'checked={illegitimate || (deadNoteShown && !(dead.note ?? "").trim())}' in death
+    check("«Смерти»: флажок — пока «Прим.» умершего открыто, снятие закрывает поле",
+          "checked={illegitimate || deadNoteShown}" in death
+          and 'setDead((d) => ({ ...d, note: "" }));\n    setDeadNoteClose((n) => n + 1);' in death
           and death.count("setDeadNoteClose((n) => n + 1);") == 3 and "onNoteShown={setDeadNoteShown} noteClose={deadNoteClose}" in death
           and "useEffect(() => { onNoteShown?.(noteVisible); }, [noteVisible]);" in pb
           and "if (noteClose && !latest.current.note) setNoteOpen(false);" in pb)

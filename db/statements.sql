@@ -2103,7 +2103,7 @@ SELECT id, kind, text, entry_id FROM review_item
  WHERE done = 0 AND kind IN ('name', 'patronymic') AND entry_id IS NOT NULL;
 
 -- @review_entry_words
-SELECT first_name, patronymic FROM person_mention WHERE entry_id = :entry;
+SELECT first_name, patronymic, surname FROM person_mention WHERE entry_id = :entry;
 
 -- @review_word_known
 -- Слово известно: словарь (отчество — и во втором написании «ьев»/«иев») или

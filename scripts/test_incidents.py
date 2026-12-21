@@ -4206,7 +4206,11 @@ def incident_20261221_sverka_ne_snimaet():
     check("список и счётчик сначала снимают исправленное",
           main_rs.count("genmetric_core::review::prune_fixed(conn)?;") == 2)
     rv = read("src-tauri/core/src/review.rs")
-    check("тест крейта", "fn prunes_only_fixed()" in rv and "assert_eq!(left, vec![1, 5]);" in rv)
+    check("тест крейта", "fn prunes_only_fixed()" in rv and "assert_eq!(left, vec![1, 5, 7, 8]);" in rv)
+    # Ревьюер 21.12.2026: отчество импорта Excel «записано в фамилию» и имя с
+    # «(?)» не снимаются — слово ищется во всех полях записи, по словам.
+    check("слово — во всех полях записи", "present.extend(words_of(&v));" in rv
+          and "SELECT first_name, patronymic, surname FROM person_mention WHERE entry_id = :entry;" in read("db/statements.sql"))
 
 
 def incident_20261221_if_vsegda():

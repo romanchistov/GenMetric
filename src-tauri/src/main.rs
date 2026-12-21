@@ -2207,7 +2207,9 @@ fn review_list(app: State<App>, done: bool) -> Result<Vec<ReviewItem>, String> {
     })
 }
 
-#[tauri::command]
+/// `async`: сначала снимает исправленное (`review::prune_fixed`, п. 200) —
+/// главный поток окна этого не ждёт (ревьюер 21.12.2026).
+#[tauri::command(async)]
 fn review_count(app: State<App>) -> Result<i64, String> {
     with_conn(&app, "Список на сверку", |conn| {
         genmetric_core::review::prune_fixed(conn)?;

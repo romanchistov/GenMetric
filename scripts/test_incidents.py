@@ -4316,7 +4316,21 @@ def incident_20261222_nesohranennoe_zalipaet():
               re.search(r"function cancelEdit\(\) \{\s*dismissWarn\(\);\s*restoreAfterEdit\(\);", src) is not None
               and "onClick={cancelEdit}" in src and "useEscCancel(root, editingId, cancelEdit)" in src)
     body = app[app.find("function openCase("):]
+    lists = strip_comments(read("src/lists.tsx"))
+    check("«Список»: сохранение и «Отменить» снимают жёлтый отказ",
+          re.search(r"function clear\(keep: boolean\) \{\s*dismissWarn\(\);", lists) is not None)
     check("удачное «Открыть» снимает прежний отказ", "dismissWarn();" in body[:body.find("return true;")])
+
+
+def incident_20261222_otkryt_to_zhe_delo():
+    """Проверяющий 22.12.2026: год выбран в строке «Дело:», в форме набрано
+    несохранённое, «Открыть» у того же дела на «Делах» — форма создавалась
+    заново, набранное пропадало молча. Стенд s172."""
+    app = strip_comments(read("src/App.tsx"))
+    body = app[app.find("function openCase("):]
+    body = body[:body.find("return true;")]
+    check("«Открыть» у того же дела форму с несохранённым не пересоздаёт",
+          "const keep = tabArch[s] === id && dirtyForms().includes(" in body and "if (!keep) chooseArch(s, id);" in body)
 
 
 def incident_20261222_poisk_iz_spiska():
@@ -4491,6 +4505,7 @@ def incident_20261217_zamki_spiska():
     incident_20261221_primechanie_propadaet,
     incident_20261221_flazhok_primechaniya,
     incident_20261222_nesohranennoe_zalipaet,
+    incident_20261222_otkryt_to_zhe_delo,
     incident_20261222_poisk_iz_spiska,
     incident_20261221_fon_zamka,
     incident_20261218_kursor_na_spiske,

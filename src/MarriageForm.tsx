@@ -506,7 +506,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
   // «Очистить» в окне «Приходы» (Роман 03.11.2026): правка — как «Отменить»,
   // новая запись — как «следующая».
   useEffect(() => {
-    setClearer("Браки", () => { notFromReview(); if (editingId !== null) restoreAfterEdit(); else next(); });
+    setClearer("Браки", () => { notFromReview(); if (editingId !== null) cancelEdit(); else next(); });
     return () => setClearer("Браки", null);
   });
 

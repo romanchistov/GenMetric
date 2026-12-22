@@ -85,7 +85,7 @@ export default function Modal({ title, onClose, children, kind }: Props) {
             // Tab не выходит из окна: с последней кнопки — на первое поле,
             // Shift+Tab с первого — на последнюю (ревьюер 23.09.2026).
             const items = Array.from(box.current?.querySelectorAll<HTMLElement>(
-              "input:not([disabled]), button:not([disabled]), [tabindex='0']") ?? [])
+              "input:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex='0']") ?? [])
               .filter((el) => el.offsetParent !== null);
             if (!items.length) return;
             const i = items.indexOf(document.activeElement as HTMLElement);

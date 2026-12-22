@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import Modal from "./Modal";
 import Suggest from "./Suggest";
 import { focusNextField } from "./focus";
-import { report, warn } from "./errors";
+import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { SAVE_KEY } from "./keys";
 import { capFirst, genderForm, maskFragment, placeCase, rankListHints, sexWord, showNoNameFio, titleCase, type ListHint } from "./names";
@@ -419,6 +419,8 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
 
   /** Новая строка: значения «повторять» остаются (`keep`), прочее — пусто. */
   function clear(keep: boolean) {
+    // Прежний жёлтый отказ («Несохранённое…») больше не нужен (п. 210).
+    dismissWarn();
     autoForm.current = {};
     if (editing !== null) {
       started.current = carried.current;

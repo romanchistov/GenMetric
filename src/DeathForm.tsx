@@ -883,7 +883,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   // «Очистить» в окне «Приходы» (Роман 03.11.2026): правка — как «Отменить»,
   // новая запись — как «следующая».
   useEffect(() => {
-    setClearer("Смерти", () => { notFromReview(); if (editingId !== null) restoreAfterEdit(); else next(); });
+    setClearer("Смерти", () => { notFromReview(); if (editingId !== null) cancelEdit(); else next(); });
     return () => setClearer("Смерти", null);
   });
 

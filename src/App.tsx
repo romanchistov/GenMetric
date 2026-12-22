@@ -182,7 +182,12 @@ export default function App() {
     }
     // Прежний отказ («Несохранённое…») устарел — дело открывается (п. 210).
     dismissWarn();
-    chooseArch(s, id); chooseKind(list ? "list" : "mk");
+    // Это дело у формы уже открыто и в ней несохранённое — форму не трогать:
+    // `chooseArch` сбрасывает выбранный год, форма создалась бы заново, и
+    // набранное пропало бы молча (проверяющий 22.12.2026).
+    const keep = tabArch[s] === id && dirtyForms().includes(["", "Рождения", "Браки", "Смерти", "Список"][s]);
+    if (!keep) chooseArch(s, id);
+    chooseKind(list ? "list" : "mk");
     setScreen(s === 4 ? "list" : s === 1 ? "births" : s === 2 ? "marriages" : "deaths");
     return true;
   }

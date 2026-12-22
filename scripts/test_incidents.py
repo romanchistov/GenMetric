@@ -4286,12 +4286,17 @@ def incident_20261221_flazhok_primechaniya():
 def incident_20261221_fon_zamka():
     """Олег, ответы 21.12.2026 (п. 209): у закрытого замка своя голубая
     подложка, а поле прозрачное — «фон у замка не соответствует фону
-    строки». Подложки у значка нет, затенено всё закрытое поле."""
+    строки». Подложки у значка нет. Затенение всего поля Роман отменил
+    22.12.2026: закрытое поле — белое, как было раньше, открытое — как поле
+    для набора."""
     css = read("src/styles.css")
     on = re.search(r"\.fieldbody \.browse\.lock\.on \{([^}]*)\}", css)
     locked = re.search(r"\.fieldbody input\.locked \{([^}]*)\}", css)
     check("у закрытого замка нет своей подложки", bool(on) and "background" not in on.group(1))
-    check("закрытое поле затенено", bool(locked) and "background: rgba(" in locked.group(1))
+    check("закрытое поле — белое, без затенения",
+          bool(locked) and "background: var(--field-focus);" in locked.group(1))
+    check("открытое поле с замком своего фона не имеет",
+          not re.search(r"input\.with(browse|two)[^{]*\{[^}]*background", css))
 
 
 def incident_20261218_maska_v_spiske():

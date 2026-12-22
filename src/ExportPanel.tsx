@@ -16,8 +16,9 @@ import { EntryOrderToggle, useEntryOrder } from "./entryorder";
  * которая «автоматически переносится на вкладку about». Карточка
  * запоминается — в следующий раз заполнять заново не надо.
  *
- * В EXCEL — для себя, «всегда для прихода целиком (без диалоговых окон)»:
- * четыре листа МК, Рождения, Браки, Смерти, колонки как в индексаторе.
+ * СПИСОК — своим файлом в шаблон Familio для переписей; какой — выбирают в
+ * окне, открытый выбран заранее. Кнопки метрик и списка видны всегда, кнопки
+ * Excel нет (Роман 22.12.2026, п. 212; команда `export_excel` осталась).
  *
  * Файл кладётся в папку «Документы/GenMetric» — без окна выбора места:
  * так выгрузку проверяет и сквозная проверка на Windows. Рядом с путём —
@@ -71,15 +72,15 @@ function defaultTitle(village: string, years: number[]): string {
     : `Метрическая книга${where} за ${y} год`;
 }
 
-/** Открытый дело-список — выгружается своим файлом (спринт К). */
-export type OpenList = { id: number; title: string; year: number | null };
+/** Дело-список — выгружается своим файлом (спринт К). */
+export type OpenList = { id: number; title: string; year: number | null; rows: number };
 
-export default function ExportPanel({ mkCase, list }: { mkCase: Case | null; list?: OpenList | null }) {
+export default function ExportPanel({ mkCase, lists, openId }: { mkCase: Case | null; lists: OpenList[]; openId: number | null }) {
   const [years, setYears] = useState<YearCount[]>([]);
   const [open, setOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
-  const [busy, setBusy] = useState<"familio" | "excel" | "list" | null>(null);
-  const [done, setDone] = useState<(Exported & { kind: string; list?: string }) | null>(null);
+  const [busy, setBusy] = useState<"familio" | "list" | null>(null);
+  const [done, setDone] = useState<(Exported & { list?: string }) | null>(null);
   const [byBook, setByBook] = useEntryOrder();
 
   async function loadYears(): Promise<YearCount[]> {
@@ -92,26 +93,25 @@ export default function ExportPanel({ mkCase, list }: { mkCase: Case | null; lis
     try {
       const ys = await loadYears();
       if (!ys.some((y) => y.births + y.marriages + y.deaths > 0)) {
-        warn("Выгружать нечего", "в базе ещё нет ни одной записи");
+        warn("Выгружать нечего", "в приходе ещё нет ни одной записи метрических книг");
         return;
       }
+      dismissWarn();
       setOpen(true);
     } catch (e) {
       report("Не удалось узнать, какие годы набраны", e);
     }
   }
 
-  async function exportExcel() {
-    setBusy("excel");
-    setDone(null);
-    try {
-      const r = await invoke<Exported>("export_excel");
-      setDone({ ...r, kind: "Excel" });
-    } catch (e) {
-      report("Выгрузка в Excel не удалась", e);
-    } finally {
-      setBusy(null);
+  /** Выгружаются списки, где есть строки; пустой файл Familio ни к чему. */
+  const filled = lists.filter((l) => l.rows > 0);
+  function openLists() {
+    if (!filled.length) {
+      warn("Выгружать нечего", lists.length ? "в списках прихода ещё нет ни одной строки" : "в приходе ещё нет ни одного списка");
+      return;
     }
+    dismissWarn();
+    setListOpen(true);
   }
 
   async function exportFamilio(chosen: number[], about: About) {
@@ -133,7 +133,7 @@ export default function ExportPanel({ mkCase, list }: { mkCase: Case | null; lis
         },
       });
       setOpen(false);
-      setDone({ ...r, kind: "Familio" });
+      setDone(r);
     } catch (e) {
       report("Выгрузка в Familio не удалась", e);
     } finally {
@@ -155,7 +155,7 @@ export default function ExportPanel({ mkCase, list }: { mkCase: Case | null; lis
         .catch((e) => report("Не удалось запомнить карточку «Для Familio»", e));
       const r = await invoke<Exported>("list_export_familio", { arch: l.id, about: { ...about, consent: about.consent.every(Boolean) } });
       setListOpen(false);
-      setDone({ ...r, kind: "Familio", list: l.title });
+      setDone({ ...r, list: l.title });
     } catch (e) {
       report("Выгрузка списка в Familio не удалась", e);
     } finally {
@@ -168,7 +168,6 @@ export default function ExportPanel({ mkCase, list }: { mkCase: Case | null; lis
       <h2 className="sub-h2">Выгрузка</h2>
       <p className="hint">
         Файл сохраняется в папку «Документы/GenMetric».
-        {mkCase && " В Familio — по их образцу, весь приход или выбранные годы; в Excel — весь приход, как листы индексатора."}
       </p>
       {/* Порядок записей в файле — как выбран в «Набрано» (задача 19). */}
       {mkCase && (
@@ -178,35 +177,23 @@ export default function ExportPanel({ mkCase, list }: { mkCase: Case | null; lis
         </p>
       )}
       <div className="exportbuttons">
-        {mkCase && (
-          <button type="button" className="toggle" disabled={busy !== null} onClick={() => void openFamilio()}>
-            {busy === "familio" ? "Выгружаю…" : "Выгрузить в Familio…"}
-          </button>
-        )}
-        {mkCase && (
-          <button type="button" className="toggle" disabled={busy !== null} onClick={() => void exportExcel()}>
-            {busy === "excel" ? "Выгружаю…" : "Выгрузить в Excel"}
-          </button>
-        )}
-        {/* Открыт дело-список — его выгрузка своим файлом (Роман 21.12.2026:
-            «каждый список отдельным файлом, так как это разные справочники»). */}
-        {list && (
-          <button type="button" className="toggle" data-list-familio={list.id} disabled={busy !== null}
-                  title={`Список «${list.title}» — в шаблон Familio для переписей`}
-                  onClick={() => setListOpen(true)}>
-            {busy === "list" ? "Выгружаю…" : "Список в Familio…"}
-          </button>
-        )}
+        <button type="button" className="toggle" data-mk-familio disabled={busy !== null} onClick={() => void openFamilio()}>
+          {busy === "familio" ? "Выгружаю…" : "Выгрузить МК в Familio"}
+        </button>
+        {/* Каждый список — своим файлом (Роман 21.12.2026: «это разные справочники»). */}
+        <button type="button" className="toggle" data-list-familio disabled={busy !== null} onClick={openLists}>
+          {busy === "list" ? "Выгружаю…" : "Выгрузить список в Familio"}
+        </button>
       </div>
       {/* Итог — отдельным окном: строку под кнопками «легко пропустить, а
           гиперссылка не всегда удобна для нажатия» (Роман 03.10.2026). */}
       {done && (
-        <Modal title={`Выгружено в ${done.kind}`} kind="exported" onClose={() => setDone(null)}>
+        <Modal title="Выгружено в Familio" kind="exported" onClose={() => setDone(null)}>
           <p className="exportdone" data-export-path={done.path}>
             {done.list
               ? <>Выгружен в Familio список «{done.list}»: строк {done.persons}, населённых пунктов {done.places}.</>
-              : <>Выгружено в {done.kind}: рождений {done.births}, браков {done.marriages}, смертей {done.deaths}
-                {done.kind === "Familio" ? `, населённых пунктов ${done.places}` : `, персон ${done.persons}`}.</>}
+              : <>Выгружено в Familio: рождений {done.births}, браков {done.marriages}, смертей {done.deaths},
+                населённых пунктов {done.places}.</>}
           </p>
           <p className="hint">Файл:</p>
           <p className="path mono">{done.path}</p>
@@ -222,11 +209,11 @@ export default function ExportPanel({ mkCase, list }: { mkCase: Case | null; lis
           </div>
         </Modal>
       )}
-      {listOpen && list && (
-        <ListFamilioDialog list={list} author={mkCase?.indexer ?? ""} busy={busy === "list"}
-                           onClose={() => setListOpen(false)} onExport={(a) => void exportList(list, a)} />
+      {listOpen && filled.length > 0 && (
+        <ListFamilioDialog lists={filled} openId={openId} author={mkCase?.indexer ?? ""} busy={busy === "list"}
+                           onClose={() => setListOpen(false)} onExport={(l, a) => void exportList(l, a)} />
       )}
-      {open && mkCase && (
+      {open && (
         <FamilioDialog mkCase={mkCase} years={years} busy={busy === "familio"}
                        byBook={byBook} onOrder={setByBook}
                        onClose={() => setOpen(false)} onExport={(ys, a) => void exportFamilio(ys, a)} />
@@ -236,7 +223,7 @@ export default function ExportPanel({ mkCase, list }: { mkCase: Case | null; lis
 }
 
 function FamilioDialog({ mkCase, years, busy, byBook, onOrder, onClose, onExport }: {
-  mkCase: Case; years: YearCount[]; busy: boolean;
+  mkCase: Case | null; years: YearCount[]; busy: boolean;
   /** Порядок записей — и в самом окне (Роман 27.11.2026, Бэклог р. 3 п. 38:
    *  «Не вижу в окне где написано «Порядок записей: по книге»»). */
   byBook: boolean; onOrder: (on: boolean) => void;
@@ -246,9 +233,9 @@ function FamilioDialog({ mkCase, years, busy, byBook, onOrder, onClose, onExport
   const undated = years.find((y) => y.year === null);
   const all = dated.map((y) => y.year);
   const [chosen, setChosen] = useState<number[]>(all);
-  const village = mkCase.village ?? "";
+  const village = mkCase?.village ?? "";
   const [about, setAbout] = useState<About>({
-    title: defaultTitle(village, all), description: "", author: mkCase.indexer ?? "",
+    title: defaultTitle(village, all), description: "", author: mkCase?.indexer ?? "",
     profile: "", telegram: "", isNew: true, previous: "", consent: [false, false, false],
   });
   // Отказ без согласия — внутри окна, у флажков: полоса над формой под окном
@@ -421,9 +408,20 @@ type ListAbout = {
 };
 
 /** Окно выгрузки списка (спринт К): как у метрик, без годов и «обновления». */
-function ListFamilioDialog({ list, author, busy, onClose, onExport }: {
-  list: OpenList; author: string; busy: boolean; onClose: () => void; onExport: (about: ListAbout) => void;
+function ListFamilioDialog({ lists, openId, author, busy, onClose, onExport }: {
+  lists: OpenList[]; openId: number | null; author: string; busy: boolean; onClose: () => void;
+  onExport: (list: OpenList, about: ListAbout) => void;
 }) {
+  // Открытый список выбран заранее; открыт другой вид дела — первый.
+  const [id, setId] = useState((lists.find((l) => l.id === openId) ?? lists[0]).id);
+  const list = lists.find((l) => l.id === id) ?? lists[0];
+  /** Другой список — и название справочника его, пока не поправили руками. */
+  function choose(next: number) {
+    const to = lists.find((l) => l.id === next);
+    if (!to) return;
+    setAbout((a) => ({ ...a, title: a.title === list.title ? to.title : a.title }));
+    setId(next);
+  }
   const [about, setAbout] = useState<ListAbout>({
     title: list.title, description: "", author, profile: "", telegram: "", consent: [false, false, false],
   });
@@ -467,14 +465,25 @@ function ListFamilioDialog({ list, author, busy, onClose, onExport }: {
       return;
     }
     dismissWarn();
-    onExport({ ...about, description: about.description.trim() || about.title });
+    onExport(list, { ...about, description: about.description.trim() || about.title });
   }
   return (
     <Modal title="Список в Familio" kind="list-familio" onClose={onClose}>
       <p className="hint">
-        Список «{list.title}»{list.year ? `, ${list.year} год` : ""} — отдельным файлом по образцу Familio для
-        переписей. Свои колонки списка — новыми колонками справа.
+        Отдельным файлом по образцу Familio для переписей. Свои колонки списка — новыми колонками справа.
       </p>
+      <div className="field">
+        <label>Список</label>
+        <div className="fieldbody">
+          <select data-field data-list-pick value={id} onChange={(e) => choose(Number(e.target.value))}>
+            {lists.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.title}{l.year && !l.title.includes(String(l.year)) ? `, ${l.year} год` : ""} — строк {l.rows}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
       <h3>Для Familio</h3>
       {field("Название", "title", "кратко, но информативно")}
       {field("Описание", "description", "под названием на сайте; пусто — как название")}

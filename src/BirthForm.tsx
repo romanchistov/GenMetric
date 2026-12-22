@@ -115,7 +115,7 @@ type PersonPayload = {
   kin_of?: string | null;
 };
 
-export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYear, onYear }: FormProps) {
+export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened, onNewYear, onYear }: FormProps) {
   // Год на форме сменили на год без записей — форма встаёт на него с
   // (с 24.11.2026 — только эта форма, другие стоят, где были; Роман)
   // чистого листа, а если у года нет папки сканов — окно выбора папки
@@ -1072,7 +1072,11 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
     }
   }, [workYear?.n]);
   useEffect(() => {
-    if (openReq && openReq.section === 1) void openEntry(openReq.id);
+    if (!openReq || openReq.section !== 1) return;
+    void openEntry(openReq.id);
+    // Запрос исполнен — снять: форма, созданная заново при смене дела, не
+    // открывала бы эту запись снова (Олег 22.12.2026, п. 210).
+    onOpened?.();
   }, [openReq?.n]);
 
   // Несохранённое — для смены прихода: окно «Приходы» не даст потерять молча.
@@ -1235,6 +1239,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onNewYea
 
   /** Отменить правку: форма пустая, запись в базе не тронута. */
   function cancelEdit() {
+    // И жёлтый отказ, просивший закончить правку, больше не нужен (п. 210).
+    dismissWarn();
     restoreAfterEdit();
   }
   useEscCancel(root, editingId, cancelEdit);

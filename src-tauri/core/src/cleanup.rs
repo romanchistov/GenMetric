@@ -72,10 +72,21 @@ fn kind_groups(kind: &str) -> Option<(&'static str, &'static str, &'static str)>
     })
 }
 
+/// Значения колонок списков (`list:<ключ>`, `lists::remember_values`) — своя
+/// группа окна: опечатка, исправленная в строке, оставалась в подсказке
+/// колонки навсегда (22.12.2026).
+const LIST_KIND: &str = "list:";
+const LIST_GROUP: &str = "Колонки списков";
+
+/// Группа «занятости» вида: у колонки списка — сам вид (ключ колонки).
+fn used_group(kind: &str) -> Option<&str> {
+    if kind.starts_with(LIST_KIND) { Some(kind) } else { kind_groups(kind).map(|(_, group, _)| group) }
+}
+
 /// Что занято в приходе: значения по группам и память людей.
 #[derive(Default)]
 struct Used {
-    values: HashMap<&'static str, HashSet<String>>,
+    values: HashMap<String, HashSet<String>>,
     /// ИОФ → (НП, звание) его упоминаний.
     persons: HashMap<String, HashSet<(String, String)>>,
     clergy: HashSet<(String, String)>,
@@ -86,9 +97,12 @@ struct Used {
 }
 
 impl Used {
-    fn add(&mut self, group: &'static str, v: Option<&str>) {
+    fn add(&mut self, group: &str, v: Option<&str>) {
         if let Some(v) = v.map(str::trim).filter(|v| !v.is_empty()) {
-            self.values.entry(group).or_default().insert(normalize_words(v));
+            if !self.values.contains_key(group) {
+                self.values.insert(group.to_string(), HashSet::new());
+            }
+            self.values.get_mut(group).expect("только что заведена").insert(normalize_words(v));
         }
     }
     fn has(&self, group: &str, v: &str) -> bool {
@@ -206,9 +220,12 @@ fn used(conn: &Connection) -> Result<Used, String> {
             while let Some(r) = rows.next().map_err(s)? {
                 let place: Option<String> = r.get(0).map_err(s)?;
                 u.add("place", place.as_deref());
-                let vals: std::collections::HashMap<String, String> =
-                    serde_json::from_str(&r.get::<_, String>(1).map_err(s)?).unwrap_or_default();
+                let vals = crate::lists::parse_vals(&r.get::<_, String>(1).map_err(s)?);
                 for c in crate::lists::parse_columns(r.get::<_, Option<String>>(2).map_err(s)?.as_deref()) {
+                    // Подсказка самой колонки — тем же ключом, каким её пополняет сохранение.
+                    if let Some(key) = crate::lists::value_key(&c) {
+                        u.add(&format!("{LIST_KIND}{key}"), vals.get(&c.id).map(String::as_str));
+                    }
                     let group = match c.kind.as_str() {
                         "residence" | "birthplace" | "registry" => "place",
                         "estate" => "rank",
@@ -355,7 +372,7 @@ fn scan(conn: &Connection, others: Option<&[PathBuf]>) -> Result<Vec<(Unused, Pa
             let (kind, value, uses, last, global, parish): (String, String, i64, Option<String>, i64, i64) =
                 (r.get(0).map_err(s)?, r.get(1).map_err(s)?, r.get(2).map_err(s)?, r.get(3).map_err(s)?,
                  r.get(4).map_err(s)?, r.get(5).map_err(s)?);
-            let Some((_, group, _)) = kind_groups(&kind) else { continue };
+            let Some(group) = used_group(&kind) else { continue };
             if own.has(group, &value) {
                 continue;
             }
@@ -388,7 +405,7 @@ fn scan(conn: &Connection, others: Option<&[PathBuf]>) -> Result<Vec<(Unused, Pa
         while let Some(r) = rows.next().map_err(s)? {
             let (id, kind, value, norm, seed): (i64, String, String, String, bool) =
                 (r.get(0).map_err(s)?, r.get(1).map_err(s)?, r.get(2).map_err(s)?, r.get(3).map_err(s)?, r.get(4).map_err(s)?);
-            let Some((_, group, _)) = kind_groups(&kind) else { continue };
+            let Some(group) = used_group(&kind) else { continue };
             if own.has(group, &value) || elsewhere.iter().any(|u| u.has(group, &value)) {
                 continue;
             }
@@ -406,8 +423,15 @@ fn scan(conn: &Connection, others: Option<&[PathBuf]>) -> Result<Vec<(Unused, Pa
         if v.archive {
             continue;
         }
-        let (group, _, title) = kind_groups(&kind).expect("вид проверен выше");
-        let mut detail = if group == "Прочие перечни" || group == "Звания" { title.to_string() } else { String::new() };
+        let (group, mut detail) = if kind.starts_with(LIST_KIND) {
+            // Подробность — заголовок колонки.
+            let title: Option<String> = conn.query_row("SELECT title FROM main.lookup_kind WHERE kind = ?1", [&kind], |r| r.get(0))
+                .optional().map_err(s)?;
+            (LIST_GROUP, title.unwrap_or_default())
+        } else {
+            let (group, _, title) = kind_groups(&kind).expect("вид проверен выше");
+            (group, if group == "Прочие перечни" || group == "Звания" { title.to_string() } else { String::new() })
+        };
         // Из поставки (ваш справочник из Excel) — не отмечено заранее: таких
         // значений десятки, отмечает человек сам.
         if v.seed {
@@ -710,6 +734,48 @@ mod tests {
         let shown: Vec<String> = find(&conn, Some(&[])).unwrap().into_iter().map(|u| u.value).collect();
         assert!(shown.iter().any(|v| v == "однодворец"), "{shown:?}");
         assert!(!shown.iter().any(|v| v == "мещанин"), "звание из списка предложено: {shown:?}");
+    }
+
+    /// Опечатка в колонке списка (22.12.2026): строку исправили, а значение
+    /// осталось в общем перечне подсказки. Занятое в строках (и в списке
+    /// другого прихода) не предлагается; убранное не возвращается.
+    #[test]
+    fn list_column_typo_goes() {
+        let conn = base();
+        let cols = "[{\"id\":\"o\",\"kind\":\"occupation\",\"title\":\"Занятие\"},{\"id\":\"t\",\"kind\":\"text\",\"title\":\"Двор\"}]";
+        conn.execute("INSERT INTO arch_case (id, village, doc_kind, list_columns) VALUES (5, 'Бухарино', 'list', ?1)", [cols]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO list_row (arch_id, vals) VALUES (5, '{\"o\":\"пастухъ\",\"t\":7}');
+             INSERT INTO lookup_kind (kind, title) VALUES ('list:occupation', 'Занятие'), ('list:text:двор', 'Двор');
+             INSERT INTO lookup (kind, value, value_norm, origin) VALUES
+               ('list:occupation', 'пастух', 'пастух', 'user'), ('list:occupation', 'пастцх', 'пастцх', 'user'),
+               ('list:occupation', 'кузнец', 'кузнец', 'user'),
+               ('list:text:двор', '7', '7', 'user'), ('list:text:двор', 'пастух', 'пастух', 'user');").unwrap();
+        // Другой приход: «кузнец» стоит в его списке.
+        let path = std::env::temp_dir().join(format!("genmetric-list-typo-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let o = Connection::open(&path).unwrap();
+            o.execute_batch(include_str!("../../../db/schema.sql")).unwrap();
+            o.execute("INSERT INTO arch_case (id, village, doc_kind, list_columns) VALUES (1, 'Горелое', 'list', ?1)", [cols]).unwrap();
+            o.execute_batch(
+                "INSERT INTO list_row (arch_id, vals) VALUES (1, '{\"o\":\"кузнец\"}');
+                 INSERT INTO lookup (kind, value, value_norm, origin) VALUES ('list:occupation', 'пастцх', 'пастцх', 'user');").unwrap();
+        }
+        let others = [path.clone()];
+        let found: Vec<Unused> = find(&conn, Some(&others)).unwrap().into_iter().filter(|u| u.group == LIST_GROUP).collect();
+        let shown: Vec<(&str, &str)> = found.iter().map(|u| (u.value.as_str(), u.detail.as_str())).collect();
+        assert_eq!(shown, vec![("пастцх", "Занятие"), ("пастух", "Двор")]);
+        // Другие приходы неизвестны — перечни не предлагаются.
+        assert!(find(&conn, None).unwrap().iter().all(|u| u.group != LIST_GROUP));
+        let keys = vec![found[0].key.clone()];
+        assert_eq!(remove(&conn, &keys, Some(&others)).unwrap(), (1, vec![]));
+        assert_eq!(num(&conn, "SELECT count(*) FROM lookup WHERE value = 'пастцх'"), 0);
+        assert_eq!(num(&conn, "SELECT count(*) FROM lookup WHERE kind LIKE 'list:%'"), 4, "остальное на месте");
+        assert_eq!(num(&conn, "SELECT count(*) FROM lookup_dropped WHERE kind = 'list:occupation' AND value_norm = 'пастцх'"), 1,
+                   "сверка уберёт из общего");
+        assert_eq!(num(&Connection::open(&path).unwrap(), "SELECT count(*) FROM lookup WHERE value = 'пастцх'"), 0, "и у соседа");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

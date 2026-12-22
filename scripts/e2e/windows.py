@@ -1776,7 +1776,7 @@ def resumed(driver, wait):
 
     print("\n14. Выгрузка в Familio и в Excel (Роман 30.09.2026)")
     tab(driver, 'Дело')
-    click(driver, "//button[normalize-space()='Выгрузить в Familio…']")
+    click(driver, "//button[normalize-space()='Выгрузить МК в Familio']")
     modal = "//div[@data-modal='familio']"
     wait.until(EC.visibility_of_element_located((By.XPATH, modal)))
     years = driver.find_element(By.XPATH, modal).text
@@ -1793,7 +1793,10 @@ def resumed(driver, wait):
     for i in range(3):
         click(driver, modal + f"//input[@data-consent='{i}']")
     click(driver, modal + "//button[normalize-space()='Выгрузить']")
-    path = exported_path(driver, wait, "Familio")
+    # «Показать в папке»: ветка для Windows (explorer /select) на Mac не
+    # компилируется — проверяем, что команда проходит без полосы ошибок
+    # (ревьюер #39). С 03.10.2026 кнопка — в окне итога выгрузки.
+    path = exported_path(driver, wait, "Familio", reveal=True)
     if path:
         birth = xlsx_rows(path, "РОЖДЕНИЕ")
         data = {r: v for r, v in birth.items() if r >= 4}
@@ -1812,11 +1815,9 @@ def resumed(driver, wait):
               all(about.get(r, {}).get("B", "") == "✔ Согласен" for r in (29, 30, 31)),
               str([about.get(r, {}).get("B") for r in (29, 30, 31)]))
         validate_xlsx(path, "Familio", REPO / "db" / "export" / "familio_template.xlsx")
-    click(driver, "//button[normalize-space()='Выгрузить в Excel']")
-    # «Показать в папке»: ветка для Windows (explorer /select) на Mac не
-    # компилируется — проверяем, что команда проходит без полосы ошибок
-    # (ревьюер #39). С 03.10.2026 кнопка — в окне итога выгрузки.
-    path = exported_path(driver, wait, "Excel", reveal=True)
+    check("кнопки «Выгрузить в Excel» нет (Роман 22.12.2026, п. 212)",
+          not driver.find_elements(By.XPATH, "//button[normalize-space()='Выгрузить в Excel']"))
+    path = excel_path(driver)
     if path:
         for sheet, what in (("Рождения", "Мария"), ("Браки", "Михаил Дмитриев"), ("Смерти", "утонул в Волге")):
             rows = xlsx_rows(path, sheet)
@@ -2402,8 +2403,7 @@ def parishes(driver, wait):
     check("персона из импорта подсказывается", "Иван Семенов" in hints, hints[:300].replace("\n", " | "))
     field(driver, "ИОФ", father).send_keys(Keys.ESCAPE)
     fresh_window(driver, wait)  # набранное для подсказки — не запись, убрать
-    click(driver, "//button[normalize-space()='Выгрузить в Excel']")
-    path = exported_path(driver, wait, "Excel")
+    path = excel_path(driver)
     if path:
         rows = xlsx_rows(path, "Рождения")
         check("выгрузка — весь импортированный приход: 4 рождения, «Татьяна» 1889 года с делом 11 фонда 1",
@@ -2590,6 +2590,17 @@ def exported_path(driver, wait, kind, reveal=False):
             check("«Показать в папке» отработала без ошибки", not bars, " | ".join(bars))
         click(driver, box + "//button[normalize-space()='ОК']")
         check("окно итога выгрузки закрылось", wait_until(lambda: not driver.find_elements(By.XPATH, box), 5))
+    return path if path and Path(path).is_file() else None
+
+
+def excel_path(driver):
+    """Выгрузка в Excel — командой: кнопки у неё с 22.12.2026 нет (п. 212)."""
+    driver.set_script_timeout(60)
+    got = driver.execute_async_script(
+        "const done = arguments[arguments.length - 1];"
+        "window.__TAURI_INTERNALS__.invoke('export_excel').then(done, (e) => done({error: String(e)}));")
+    path = got.get("path") if isinstance(got, dict) else None
+    check("выгрузка в Excel прошла, файл на диске", bool(path) and Path(path).is_file(), str(got)[:300])
     return path if path and Path(path).is_file() else None
 
 

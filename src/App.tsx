@@ -11,7 +11,8 @@ import BirthForm from "./BirthForm";
 import MarriageForm from "./MarriageForm";
 import DeathForm from "./DeathForm";
 import { ClergyProvider } from "./clergy";
-import { report, warn } from "./errors";
+import { dismissWarn, report, warn } from "./errors";
+import { fioToIof } from "./IofField";
 import { dirtyForms } from "./dirty";
 import { listenNewEntry } from "./newentry";
 import { FIELDS } from "./focus";
@@ -179,6 +180,8 @@ export default function App() {
            "сохраните или очистите набранное (или закончите правку открытой записи) — и откройте дело снова");
       return false;
     }
+    // Прежний отказ («Несохранённое…») устарел — дело открывается (п. 210).
+    dismissWarn();
     chooseArch(s, id); chooseKind(list ? "list" : "mk");
     setScreen(s === 4 ? "list" : s === 1 ? "births" : s === 2 ? "marriages" : "deaths");
     return true;
@@ -198,6 +201,10 @@ export default function App() {
   // n — счётчик: то же значение второй раз тоже должно сработать.
   const [workYear, setWorkYear] = useState<{ year: number; n: number; fresh?: boolean; freshSections?: number[]; section: 1 | 2 | 3 } | null>(null);
   const [openReq, setOpenReq] = useState<{ section: number; id: number; n: number } | null>(null);
+  /** Форма взяла запрос «Открыть запись» — он исполняется один раз (п. 210):
+   *  иначе форма другого дела открывала бы ту же запись снова, и «Открыть» у
+   *  дел отказывало бы «Несохранённым» до смены прихода. */
+  const entryOpened = useCallback(() => setOpenReq(null), []);
   // Строка списка из «Поиска» (этап 2а): форма «Список» откроет её, когда
   // прочитает строки своего дела.
   const [listOpen, setListOpen] = useState<{ id: number; n: number } | null>(null);
@@ -303,11 +310,16 @@ export default function App() {
   const screenRef = useRef<Screen>(screen);
   screenRef.current = screen;
   function openSearch(from?: HTMLElement | null) {
-    const block = from?.closest<HTMLElement>(".formroot .person");
+    // У «Списка» блока персоны нет: человек — вся строка, ФИО — фамилией
+    // вперёд, НП — над строкой (Олег 22.12.2026, п. 211).
+    const list = from?.closest<HTMLElement>("[data-list-form]");
+    const block = list ? null : from?.closest<HTMLElement>(".formroot .person");
     const value = (label: string) => Array.from(block?.querySelectorAll<HTMLElement>(".field") ?? [])
       .find((f) => f.querySelector("label")?.textContent?.trim() === label)?.querySelector("input")?.value ?? "";
     if (screenRef.current !== "search") cameFrom.current = { screen: screenRef.current, el: from ?? null };
-    setSearchReq((prev) => ({ iof: value("ИОФ"), place: value("НП"), clergy: !!block?.closest(".clergyslot"),
+    const input = (at: string) => list?.querySelector<HTMLInputElement>(`${at} input:not([type=checkbox])`)?.value ?? "";
+    setSearchReq((prev) => ({ iof: list ? fioToIof(input('[data-list-value="fio"]')) : value("ИОФ"),
+                              place: list ? input(".listhead .field") : value("НП"), clergy: !!block?.closest(".clergyslot"),
                               n: (prev?.n ?? 0) + 1 }));
     setScreen("search");
   }
@@ -607,19 +619,19 @@ export default function App() {
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
             {caseFor(1) && <CaseLine section={1} rows={mkRows} value={tabArch[1]!} year={formYears[1] ?? null} onChange={(id, y) => chooseArch(1, id, y)} />}
-            {caseFor(1) && <BirthForm key={`b${tabArch[1]}-${tabYear[1]?.n ?? 0}`} mkCase={caseFor(1)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 1)} onYear={formYear} />}
+            {caseFor(1) && <BirthForm key={`b${tabArch[1]}-${tabYear[1]?.n ?? 0}`} mkCase={caseFor(1)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onOpened={entryOpened} onNewYear={(y, f) => newYear(y, f, 1)} onYear={formYear} />}
           </div>
           <div hidden={screen !== "marriages"}>
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
             {caseFor(2) && <CaseLine section={2} rows={mkRows} value={tabArch[2]!} year={formYears[2] ?? null} onChange={(id, y) => chooseArch(2, id, y)} />}
-            {caseFor(2) && <MarriageForm key={`m${tabArch[2]}-${tabYear[2]?.n ?? 0}`} mkCase={caseFor(2)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 2)} onYear={formYear} />}
+            {caseFor(2) && <MarriageForm key={`m${tabArch[2]}-${tabYear[2]?.n ?? 0}`} mkCase={caseFor(2)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onOpened={entryOpened} onNewYear={(y, f) => newYear(y, f, 2)} onYear={formYear} />}
           </div>
           <div hidden={screen !== "deaths"}>
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
             {caseFor(3) && <CaseLine section={3} rows={mkRows} value={tabArch[3]!} year={formYears[3] ?? null} onChange={(id, y) => chooseArch(3, id, y)} />}
-            {caseFor(3) && <DeathForm key={`d${tabArch[3]}-${tabYear[3]?.n ?? 0}`} mkCase={caseFor(3)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onNewYear={(y, f) => newYear(y, f, 3)} onYear={formYear} />}
+            {caseFor(3) && <DeathForm key={`d${tabArch[3]}-${tabYear[3]?.n ?? 0}`} mkCase={caseFor(3)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onOpened={entryOpened} onNewYear={(y, f) => newYear(y, f, 3)} onYear={formYear} />}
           </div>
         </ClergyProvider>
       )}

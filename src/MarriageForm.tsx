@@ -140,7 +140,7 @@ function kinGender(k: string): "М" | "Ж" | undefined {
   return undefined;
 }
 
-export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNewYear, onYear }: FormProps) {
+export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpened, onNewYear, onYear }: FormProps) {
   // Год на форме сменили на год без записей — форма встаёт на него с
   // (с 24.11.2026 — только эта форма, другие стоят, где были; Роман)
   // чистого листа, а если у года нет папки сканов — окно выбора папки
@@ -491,7 +491,11 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
     }
   }, [workYear?.n]);
   useEffect(() => {
-    if (openReq && openReq.section === 2) void openEntry(openReq.id);
+    if (!openReq || openReq.section !== 2) return;
+    void openEntry(openReq.id);
+    // Запрос исполнен — снять: форма, созданная заново при смене дела, не
+    // открывала бы эту запись снова (Олег 22.12.2026, п. 210).
+    onOpened?.();
   }, [openReq?.n]);
 
   // Несохранённое — для смены прихода: окно «Приходы» не даст потерять молча.
@@ -588,7 +592,12 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
     return ["брак", e.page ? `стр. ${e.page}` : "", no !== null ? `№ ${no}` : "", ([e.groom, e.bride].filter(Boolean).join(" и ")) || ""].filter(Boolean).join(", ");
   }
 
-  useEscCancel(root, editingId, () => restoreAfterEdit());
+  /** «Отменить» правку: и жёлтый отказ, просивший её закончить, больше не нужен (п. 210). */
+  function cancelEdit() {
+    dismissWarn();
+    restoreAfterEdit();
+  }
+  useEscCancel(root, editingId, cancelEdit);
   function restoreAfterEdit() {
     const ended = editingId;
     const b = beforeEdit.current;
@@ -696,7 +705,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onNew
           изменения» перепишет её; «Отменить» оставит как была.
           {entryScan.bar}
           {editingId !== null && <EntryCase entryId={editingId} value={reqsEdit} onChange={setReqsEdit} />}
-          <button type="button" className="toggle" onClick={restoreAfterEdit}>Отменить (Esc)</button>
+          <button type="button" className="toggle" onClick={cancelEdit}>Отменить (Esc)</button>
         </div>
       )}
       <section>

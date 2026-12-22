@@ -4299,6 +4299,34 @@ def incident_20261221_fon_zamka():
           not re.search(r"input\.with(browse|two)[^{]*\{[^}]*background", css))
 
 
+def incident_20261222_nesohranennoe_zalipaet():
+    """Олег 22.12.2026 (п. 210): запись, открытая из сверки, после правки или
+    «Отменить» открывалась сама при смене дела, и «Открыть» у дел отказывало
+    «Несохранённое: „Смерти“» до смены прихода. Запрос на открытие
+    исполняется один раз. Стенд s172."""
+    app = strip_comments(read("src/App.tsx"))
+    check("запрос «Открыть запись» снимается, когда форма его взяла",
+          "const entryOpened = useCallback(() => setOpenReq(null), []);" in app
+          and app.count("openReq={openReq} onOpened={entryOpened}") == 3)
+    for f, n in (("BirthForm", 1), ("MarriageForm", 2), ("DeathForm", 3)):
+        src = strip_comments(read(f"src/{f}.tsx"))
+        check(f"{f}: взяла запрос — сообщила",
+              re.search(r"openReq\.section !== %d\) return;\s*void openEntry\(openReq\.id\);\s*onOpened\?\.\(\);" % n, src) is not None)
+        check(f"{f}: «Отменить» снимает жёлтый отказ",
+              re.search(r"function cancelEdit\(\) \{\s*dismissWarn\(\);\s*restoreAfterEdit\(\);", src) is not None
+              and "onClick={cancelEdit}" in src and "useEscCancel(root, editingId, cancelEdit)" in src)
+    body = app[app.find("function openCase("):]
+    check("удачное «Открыть» снимает прежний отказ", "dismissWarn();" in body[:body.find("return true;")])
+
+
+def incident_20261222_poisk_iz_spiska():
+    """Олег 22.12.2026 (п. 211): Ctrl+F в ФИО «Списка» открывал пустой
+    «Поиск» — у списка нет блока персоны с полем «ИОФ». Стенд s172."""
+    app = strip_comments(read("src/App.tsx"))
+    check("из списка в «Поиск» идёт ФИО именем вперёд",
+          "fioToIof(input('[data-list-value=\"fio\"]'))" in app and 'closest<HTMLElement>("[data-list-form]")' in app)
+
+
 def incident_20261218_maska_v_spiske():
     """Роман, ответы 18.12.2026 (п. 195): «Аверин ***» в ФИО списка —
     «В подсказке нет ничего!», хотя Аверины в списке есть: маска искала
@@ -4462,6 +4490,8 @@ def incident_20261217_zamki_spiska():
     incident_20261221_if_vsegda,
     incident_20261221_primechanie_propadaet,
     incident_20261221_flazhok_primechaniya,
+    incident_20261222_nesohranennoe_zalipaet,
+    incident_20261222_poisk_iz_spiska,
     incident_20261221_fon_zamka,
     incident_20261218_kursor_na_spiske,
     incident_20261218_maska_v_spiske,

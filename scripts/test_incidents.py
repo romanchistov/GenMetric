@@ -4333,6 +4333,25 @@ def incident_20261222_otkryt_to_zhe_delo():
           "const keep = tabArch[s] === id && dirtyForms().includes(" in body and "if (!keep) chooseArch(s, id);" in body)
 
 
+def incident_20261222_mat_ot_prezhnego_otca():
+    """Надежда 22.12.2026 (п. 215): отца, выбранного из подсказки, сменили на
+    другого, а подставленная по нему мать осталась и сохранялась женой
+    нового. Стенд s173."""
+    src = strip_comments(read("src/BirthForm.tsx"))
+    father = src[src.find("function setFather("):src.find("function pickFather(")]
+    check("смена ИОФ отца доходит до подставленной матери",
+          "if (next.iof !== prev.iof) motherFollowsFather(next);" in father)
+    rule = src[src.find("function motherFollowsFather("):src.find("function setFather(")]
+    check("мать, набранная руками, и запись на правке не трогаются",
+          "editingId !== null) return;" in rule and "if (latestMother.current.iof.trim() !== auto.iof)" in rule)
+    check("подставленная мать уходит, запоздавший разбор её не возвращает",
+          'iof: "", parsed: null' in rule and "motherGone.arm(auto.iof)" in rule)
+    pick = src[src.find("function pickFather("):src.find("const latestMother = useRef(")]
+    check("подстановка матери запоминает отца", "autoMother.current = { father: hint.iof.trim()," in pick)
+    reset = src[src.find("function next() {"):]
+    check("очистка формы забывает подставленную мать", "autoMother.current = null;" in reset[:reset.find("setMother(")])
+
+
 def incident_20261222_poisk_iz_spiska():
     """Олег 22.12.2026 (п. 211): Ctrl+F в ФИО «Списка» открывал пустой
     «Поиск» — у списка нет блока персоны с полем «ИОФ». Стенд s172."""
@@ -4506,6 +4525,7 @@ def incident_20261217_zamki_spiska():
     incident_20261221_flazhok_primechaniya,
     incident_20261222_nesohranennoe_zalipaet,
     incident_20261222_otkryt_to_zhe_delo,
+    incident_20261222_mat_ot_prezhnego_otca,
     incident_20261222_poisk_iz_spiska,
     incident_20261221_fon_zamka,
     incident_20261218_kursor_na_spiske,

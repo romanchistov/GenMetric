@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 63, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 263, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 850, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 855, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -278,6 +278,14 @@ cargo test -p genmetric-core cleanup_real -- --ignored --nocapture`.
 форма взяла `openReq` — `onOpened` его снимает. Формы создаются заново при
 смене дела (`key`), и оставшийся запрос открывал бы запись снова. Новый
 запрос к форме через свойство — снимать так же. Стенд s172.
+
+**Мать, подставленная по отцу, уходит вместе с ним** (с 22.12.2026, Надежда,
+п. 215, спека 2026-12-22-mat-ot-prezhnego-otca): `autoMother` в
+`BirthForm.tsx` помнит отца и его жену; ИОФ отца сменилось — мать убирается,
+вернулось — возвращается (`motherFollowsFather`, зовётся из `setFather`).
+Набранная руками и запись на правке не трогаются. Программа сама меняет ИОФ
+матери — поправить и `autoMother.iof`, иначе мать сочтут набранной руками.
+Стенд s173.
 
 **Слияние приходов** (с 10.11.2026, схема 13, спека
 2026-10-17-sliyanie-prihodov; `src-tauri/core/src/merge.rs`, окно —

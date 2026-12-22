@@ -73,6 +73,14 @@ const NEW_FATHER = { ...EMPTY_PERSON, confession: CONFESSION };
 // (Роман, приоритет № 3 от 23.09.2026). Подстановка — в setFather.
 const NEW_MOTHER = { ...EMPTY_PERSON, confession: CONFESSION };
 
+/** Тот же отец в поле: регистр, конечный «ъ» и пробелы не в счёт; к прежнему
+ *  ИОФ дописали слово (фамилию) — тоже он (п. 215). */
+const sameFather = (was: string, now: string): boolean => {
+  const plain = (s: string) => s.trim().toLowerCase().split(/\s+/).map((w) => w.replace(/ъ$/, "")).join(" ");
+  const a = plain(was), b = plain(now);
+  return b === a || b.startsWith(`${a} `);
+};
+
 type Brief = {
   scan_file?: string | null;
   /** Место в порядке книги (задача 19, `book_order`). */
@@ -455,6 +463,43 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
   // НП матери, совпадающий с отцовским, и при перенаборе не возвращался).
   const copiedPlace = useRef<string | null>(null);
 
+  /** Мать, подставленная по отцу, и сам этот отец (п. 215, 22.12.2026): отца
+   *  сменили — его жена уходит, иначе она сохранялась женой нового. `out` —
+   *  убрана, вернётся, если ИОФ отца снова станет прежним. */
+  const autoMother = useRef<{ father: string; iof: string; nameSurname: boolean; place: string; rank: string;
+                              confession: string; confessionBefore: string; out: boolean } | null>(null);
+  /** Отец другой — подставленную мать убрать; прежний вернулся — вернуть. */
+  function motherFollowsFather(next: Person) {
+    const auto = autoMother.current;
+    if (!auto || editingId !== null) return;
+    const now = next.iof.trim();
+    // Окно сверки заменило написание — человек тот же.
+    if (now && !auto.out && document.querySelector(".modal")) { auto.father = now; return; }
+    const same = sameFather(auto.father, now);
+    if (!same && !auto.out) {
+      // Мать набрали или поправили руками — она уже не наша.
+      if (latestMother.current.iof.trim() !== auto.iof) { autoMother.current = null; return; }
+      auto.out = true;
+      motherGone.arm(auto.iof);
+      setMother((m) => {
+        const ours = m.place === auto.place;
+        if (ours) copiedPlace.current = now ? next.place || null : null;
+        return {
+          ...m, iof: "", parsed: null, nameSurname: false, docPicked: undefined,
+          place: ours ? (now ? next.place : "") : m.place,
+          rank: m.rank === auto.rank ? (now ? MOTHER_RANK : "") : m.rank,
+          confession: m.confession === auto.confession ? auto.confessionBefore : m.confession,
+        };
+      });
+    } else if (same && auto.out) {
+      if (latestMother.current.iof.trim()) { autoMother.current = null; return; }
+      auto.out = false;
+      motherGone.disarm();
+      setMother((m) => ({ ...m, iof: auto.iof, parsed: null, nameSurname: auto.nameSurname,
+                          place: auto.place, rank: auto.rank, confession: auto.confession }));
+    }
+  }
+
   function setFather(next: Person) {
     const prev = father;
     const hadFather = prev.iof.trim().length > 0;
@@ -490,6 +535,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
         };
       });
     }
+    if (next.iof !== prev.iof) motherFollowsFather(next);
     setFatherState(next);
   }
 
@@ -533,23 +579,32 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
         const named = wifeWithHusbandSurname(wife.iof, hint.iof,
           { wifeIF: !!wife.name_surname, husbandIF: !!hint.name_surname });
         wife = { ...wife, iof: named.iof, name_surname: named.nameSurname };
-        setMother((m) => ({
-          ...m,
-          iof: chosen ? wife.iof : m.iof || wife.iof,
-          // «ИФ» жены — из памяти, если подставили её (Роман 15.10.2026).
-          nameSurname: chosen || !m.iof ? !!wife.name_surname : m.nameSurname,
-          place: wife.place ?? m.place,
-          rank: wife.rank ?? m.rank,
-          // Вероисповедание жены — из памяти, если подставили её (Олег, Роман
-          // 02.12.2026, п. 69: католичка у второго ребёнка пары снова
-          // становилась «православного»). Замок поля этому не мешает: он
-          // защищает от случайного набора, а не от памяти.
-          // В записи на правке — только если строку «жена …» выбрали сами.
-          confession: (editingId === null ? chosen || !m.iof : chosen) && wife.confession?.trim() ? wife.confession.trim() : m.confession,
-          // Пометка из памяти прежней матери новой не принадлежит (п. 115,
-          // ревьюер 16.12.2026): стереть её — не значит забыть у новой.
-          docPicked: chosen || !m.iof ? undefined : m.docPicked,
-        }));
+        setMother((m) => {
+          const put: Person = {
+            ...m,
+            iof: chosen ? wife.iof : m.iof || wife.iof,
+            // «ИФ» жены — из памяти, если подставили её (Роман 15.10.2026).
+            nameSurname: chosen || !m.iof ? !!wife.name_surname : m.nameSurname,
+            place: wife.place ?? m.place,
+            rank: wife.rank ?? m.rank,
+            // Вероисповедание жены — из памяти, если подставили её (Олег, Роман
+            // 02.12.2026, п. 69: католичка у второго ребёнка пары снова
+            // становилась «православного»). Замок поля этому не мешает: он
+            // защищает от случайного набора, а не от памяти.
+            // В записи на правке — только если строку «жена …» выбрали сами.
+            confession: (editingId === null ? chosen || !m.iof : chosen) && wife.confession?.trim() ? wife.confession.trim() : m.confession,
+            // Пометка из памяти прежней матери новой не принадлежит (п. 115,
+            // ревьюер 16.12.2026): стереть её — не значит забыть у новой.
+            docPicked: chosen || !m.iof ? undefined : m.docPicked,
+          };
+          // Подставленная мать уйдёт вместе с этим отцом (п. 215).
+          if (editingId === null && (chosen || !m.iof)) {
+            autoMother.current = { father: hint.iof.trim(), iof: put.iof.trim(), nameSurname: !!put.nameSurname,
+                                   place: put.place, rank: put.rank, confession: put.confession,
+                                   confessionBefore: m.confession, out: false };
+          }
+          return put;
+        });
         // Мать подставилась — курсор сразу к первому восприемнику (Роман
         // 25.09.2026). После выбора отца он уходит к первому пустому полю —
         // это ИОФ матери, пока жена ещё не пришла; если он там и остался,
@@ -599,6 +654,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     surnameDoneFor.current = text;
     const full = `${text} ${feminineSurname(fathers)}`;
     const asSurname = soleName(p);
+    // Фамилию дописала программа — мать всё ещё подставленная (п. 215).
+    if (autoMother.current?.iof === text) autoMother.current = { ...autoMother.current, iof: full, nameSurname: asSurname || autoMother.current.nameSurname };
     surnamePin.current = { from: text, to: full, nameSurname: asSurname };
     setMother((m) => (m.iof.trim() === text
       ? { ...m, iof: full, parsed: null, nameSurname: asSurname || m.nameSurname } : m));
@@ -1179,6 +1236,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
       setNoteShown(!!e.note);
       setFatherState(person(by("father"), { ...NEW_FATHER }));
       motherGone.disarm();
+      autoMother.current = null;
       setMother(person(by("mother"), { ...NEW_MOTHER }));
       copiedPlace.current = null;
       childDocFor.current = {};
@@ -1262,6 +1320,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     godPicked.current = [false, false, false, false];
     setRiteNextYear(false);
     copiedPlace.current = null;
+    autoMother.current = null;
     surnameDoneFor.current = null;
     childDocFor.current = {};
     setChild("");

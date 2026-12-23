@@ -490,7 +490,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
       // Новая строка — лист, открытый в скане; правка свой лист не меняет.
       if (editing === null) row.scan_file = scan.current(null);
       await invoke<number>("list_row_save", { row });
-      if (editing === null) scan.rowSaved();
+      if (editing === null) scan.rowSaved(4);
       clear(true);
       const fioCol = cols.find((c) => c.kind === "fio");
       if (fioCol) fioGone.arm(rowVals[fioCol.id] ?? "");
@@ -517,7 +517,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
     setVals(r.vals); setNote(r.note ?? "");
     const fioCol = cols.find((c) => c.kind === "fio");
     openedFio.current = fioCol ? (r.vals[fioCol.id] ?? "").trim() : "";
-    if (r.scan_file) scan.peek(r.scan_file, null, arch);
+    scan.peek(r.scan_file ?? null, null, arch);
     firstField();
   }
   // «Открыть» у строки в «Поиске» (этап 2а): строка — когда строки дела

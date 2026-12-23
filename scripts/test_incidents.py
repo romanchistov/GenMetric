@@ -4586,21 +4586,32 @@ def incident_20261216_ramka_stroki() -> None:
     Лист сдвигает только новая запись; клавиши — только при включённой рамке;
     место строки пишется своему делу и память «Поиска» не сбрасывает.
     Счёт — scripts/test_scanrow.mjs, вид — стенды s176, s177."""
-    for f in ("BirthForm", "MarriageForm", "DeathForm"):
+    for section, f in enumerate(("BirthForm", "MarriageForm", "DeathForm"), 1):
         t = strip_comments(read(f"src/{f}.tsx"))
         check(f"{f}: строку сдвигает только сохранённая новая запись",
-              t.count("rowSaved()") == 1 and "onSaved(done.case_id);\n      if (editingId === null) scanCtx.rowSaved();" in t)
+              t.count("rowSaved(") == 1 and f"onSaved(done.case_id);\n      if (editingId === null) scanCtx.rowSaved({section});" in t)
     lists = strip_comments(read("src/lists.tsx"))
     check("список: строку сдвигает только сохранённая новая строка",
-          lists.count("rowSaved()") == 1 and 'await invoke<number>("list_row_save", { row });\n      if (editing === null) scan.rowSaved();' in lists)
+          lists.count("rowSaved(") == 1 and 'await invoke<number>("list_row_save", { row });\n      if (editing === null) scan.rowSaved(4);' in lists)
     scan = strip_comments(read("src/scan.tsx"))
     check("Ctrl+стрелки — полю, пока рамки нет (и в окне скана)",
-          "const line = rowShownRef.current ? rowStep(e) : 0;" in scan and "if (line !== 0 && rowShown.current)" in scan
+          "const line = rowShownRef.current ? rowStep(e) : 0;" in scan and "if (line !== 0 && rowShown.current && liveRow.ready?.())" in scan
+          and "if (line !== 0 && (remote || liveRow.ready?.()))" in scan
           and "rowShownRef.current = scan.row.on && !scan.row.hidden;" in scan)
     check("рамка изначально выключена, настройка — общая",
           "const [rowOn, setRowOnState] = useState(false);" in scan and '"ui_scan_row"' in read("src-tauri/core/src/parish.rs"))
     check("место строки — делу, чья рамка прочитана, а не вкладке, на которую перешли",
           "if (!rowSlot.current) return;" in scan and "rowSlot.current = null;" in scan)
+    check("после чужого листа рамка появляется вместе с просьбой вернуть строку",
+          "hidden: rowHidden || !rowReady," in scan and "setRowReady(!rowHidden);" in scan)
+    check("сдвиги, накопленные без рамки, — своему делу и разделу",
+          "rowOwed.current.set(slotKey()," in scan and "owed.current++" not in read("src/RowFrame.tsx"))
+    check("вернулись на рабочий лист — та же строка, а не первая запись",
+          "if (back ?? next) { putPlace((back ?? next)!);" in read("src/RowFrame.tsx"))
+    check("лист не уезжает из блока: удержание Ctrl+↓ держат пределы",
+          "applyConstraints(instant)" in read("src/RowFrame.tsx"))
+    check("строка списка без скана на правке рамку тоже прячет",
+          "scan.peek(r.scan_file ?? null, null, arch);" in lists)
     rust = read("src-tauri/src/main.rs")
     body = rust[rust.find("fn scan_row_remember("):]
     check("запись места строки память «Поиска» не сбрасывает",

@@ -13,8 +13,10 @@ type Osd = typeof import("openseadragon");
 
 /** Рамка открытого блока — для клавиш и сохранения записи (слушает всё окно). */
 export const liveRow: { nudge: ((by: number, now: boolean) => void) | null; saved: (() => void) | null;
+                        /** Рамка на экране: лист открыт. */
+                        ready: (() => boolean) | null;
                         /** Масштаб с клавиатуры — вокруг строки в рамке; false — рамки нет. */
-                        zoom: ((factor: number, now: boolean) => boolean) | null } = { nudge: null, saved: null, zoom: null };
+                        zoom: ((factor: number, now: boolean) => boolean) | null } = { nudge: null, saved: null, ready: null, zoom: null };
 
 /** Верх листа и его высота в блоке, px — с поворотом. `current` — как на
  *  экране сейчас, иначе — куда лист едет. */
@@ -41,11 +43,16 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
   const now = useRef({ frame, shown, loaded, row, onPlace, onFrame });
   now.current = { frame, shown, loaded, row, onPlace, onFrame };
   const learn = useRef(LEARN_0);
-  /** Место первой записи листа. */
-  const first = useRef<RowPlace | null>(null);
-  /** Какая просьба «вернуть строку» выполнена; сохранённые, пока рамки нет. */
+  /** Место первой записи листа — для следующего («то же место»). */
+  const first = useRef<{ slot: string; place: RowPlace } | null>(null);
+  /** Листы, где в этом сеансе набирали, и строка, на которой с них ушли:
+   *  заглянули на следующий и вернулись — строка та же. */
+  const worked = useRef(new Map<string, RowPlace>());
+  /** Какая страница просмотрщика — `loaded`: новая открывается раньше, чем
+   *  об этом узнаёт блок. */
+  const page = useRef(-1);
+  /** Какая просьба «вернуть строку» выполнена. */
   const applied = useRef(-1);
-  const owed = useRef(0);
 
   // Отпустили край — новая рамка пришла из окна программы: черновик не нужен.
   useEffect(() => { setDraft(null); }, [row.frame]);
@@ -58,14 +65,17 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
   };
   const placeNow = (): RowPlace | null => {
     const v = viewer.current, o = osd(), file = now.current.loaded;
-    if (!v || !o || !file) return null;
+    if (!v || !o || !file || v.currentPage() !== page.current) return null;
     const at = v.viewport.pointFromPixel(mid(v, o), false);
     return { file, x: at.x, y: at.y, zoom: v.viewport.getZoom(false), rot: v.viewport.getRotation() };
   };
   const report = () => {
     if (!now.current.shown || applied.current !== now.current.row.restore.n) return;
     const p = placeNow();
-    if (p) now.current.onPlace(p, applied.current);
+    if (!p) return;
+    const key = `${now.current.row.slot}|${p.file}`;
+    if (worked.current.has(key)) worked.current.set(key, p);
+    now.current.onPlace(p, applied.current);
   };
   const putPlace = (p: RowPlace) => {
     const v = viewer.current, o = osd();
@@ -81,14 +91,18 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
     const v = viewer.current, o = osd(), span = v && o ? sheetSpan(v, o, false) : null;
     if (!v || !o || !span) return;
     v.viewport.panBy(v.viewport.deltaPointsFromPixels(new o.Point(0, by * span.height)), instant);
+    // Лист не уезжает из блока целиком: удержание клавиши, лишние записи.
+    v.viewport.applyConstraints(instant);
   };
   const saved = () => {
     const v = viewer.current, o = osd();
-    if (!now.current.row.on) return;
-    if (!now.current.shown) { owed.current++; return; }
+    if (!now.current.shown) return;
     const span = v && o ? sheetSpan(v, o, false) : null;
     if (!v || !o || !span || span.height <= 0) return;
-    if (first.current?.file !== now.current.loaded) { first.current = placeNow(); learn.current = LEARN_0; }
+    const slot = now.current.row.slot, was = placeNow();
+    if (!was) return;
+    if (first.current?.slot !== slot || first.current.place.file !== was.file) { first.current = { slot, place: was }; learn.current = LEARN_0; }
+    worked.current.set(`${slot}|${was.file}`, was);
     const r = nextRow(now.current.frame, (mid(v, o).y - span.top) / span.height, learn.current);
     learn.current = r.learn;
     lift(r.by, false);
@@ -100,6 +114,7 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
   useEffect(() => {
     if (!row.on) return;
     liveRow.saved = saved;
+    liveRow.ready = () => now.current.shown;
     liveRow.nudge = (by, instant) => {
       if (!now.current.shown) return;
       applied.current = now.current.row.restore.n;
@@ -112,13 +127,14 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
       v.viewport.zoomBy(factor, v.viewport.pointFromPixel(mid(v, o), false), instant);
       return true;
     };
-    return () => { liveRow.saved = null; liveRow.nudge = null; liveRow.zoom = null; };
+    return () => { liveRow.saved = null; liveRow.nudge = null; liveRow.ready = null; liveRow.zoom = null; };
   });
 
   // Размеры — за листом: масштаб, поворот, размер блока.
   useEffect(() => {
     const v = viewer.current;
     if (!row.on || !v || !loaded) return;
+    page.current = v.currentPage();
     // Первая и последняя строка листа доходят до рамки: лист уходит из блока
     // дальше обычного.
     const port = v.viewport as unknown as { visibilityRatio: number };
@@ -133,11 +149,17 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
     const events = ["animation", "animation-finish", "resize", "rotate", "open"] as const;
     events.forEach((e) => v.addHandler(e as "animation", measure));
     v.addHandler("animation-finish", report);
+    // Колесо и двойной щелчок уводят строку из рамки — это не поправка шага.
+    const zoomed = () => { learn.current = LEARN_0; };
     v.addHandler("canvas-drag", dragged);
+    v.addHandler("canvas-scroll", zoomed);
+    v.addHandler("canvas-double-click", zoomed);
     return () => {
       events.forEach((e) => v.removeHandler(e as "animation", measure));
       v.removeHandler("animation-finish", report);
       v.removeHandler("canvas-drag", dragged);
+      v.removeHandler("canvas-scroll", zoomed);
+      v.removeHandler("canvas-double-click", zoomed);
       port.visibilityRatio = 0.3;
     };
   }, [row.on, loaded]);
@@ -145,18 +167,19 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
   // Вернуть строку в рамку: запуск, другая вкладка, конец правки записи.
   useEffect(() => {
     if (!shown || !loaded) return;
-    const { n, place } = row.restore;
+    const { n, place, owed } = row.restore;
     if (applied.current !== n) {
       // Лист места ещё не открылся — ждём его.
       if (place && place.file !== loaded) return;
       applied.current = n;
       if (place) putPlace(place);
-      for (; owed.current > 0; owed.current--) saved();
+      for (let i = 0; i < owed; i++) saved();
       report();
-    } else if (keepPlace && first.current && first.current.file !== loaded) {
-      putPlace(first.current);
-      report();
+      return;
     }
+    const back = worked.current.get(`${row.slot}|${loaded}`);
+    const next = keepPlace && first.current?.slot === row.slot && first.current.place.file !== loaded ? first.current.place : null;
+    if (back ?? next) { putPlace((back ?? next)!); report(); }
   }, [shown, loaded, row.restore.n]);
 
   if (!shown || !box || box.hgt <= 0) return null;

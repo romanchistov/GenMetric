@@ -148,8 +148,9 @@ type Scan = {
   setRowOn: (on: boolean) => void;
   setRowFrame: (f: RowFrame) => void;
   setRowPlace: (p: RowPlace, n: number) => void;
-  /** Сохранена новая запись или строка — следующая строка скана в рамку. */
-  rowSaved: () => void;
+  /** Сохранена новая запись или строка — следующая строка скана в рамку.
+   *  `section` — чья форма: ответ базы мог прийти уже на другой вкладке. */
+  rowSaved: (section: number) => void;
   /** Скан слева от формы (Роман 21.12.2026), общая настройка `ui_scan_left`. */
   scanLeft: boolean;
   setScanLeft: (on: boolean) => void;
@@ -204,7 +205,12 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   // дела и раздела вкладки (у метрик и списков высота разная).
   const [rowOn, setRowOnState] = useState(false);
   const [rowFrame, setRowFrameState] = useState<RowFrame>(() => defaultFrame(false));
-  const [rowRestore, setRowRestore] = useState<{ n: number; place: RowPlace | null }>({ n: 0, place: null });
+  const [rowRestore, setRowRestore] = useState<ScanRow["restore"]>({ n: 0, place: null, owed: 0 });
+  /** Сохранённые, пока показан чужой лист или скан скрыт, — у каждого дела и
+   *  раздела свои: сдвиги «Смертей» уезжали в «Рождения» (проверяющий
+   *  23.12.2026). Списываются, когда рамка ответила на просьбу. */
+  const rowOwed = useRef(new Map<string, number>());
+  const rowAcked = useRef(-1);
   /** Запись открыта на правку на том же листе (`away` при этом нет). */
   const [rowHeld, setRowHeld] = useState(false);
   const rowPlace = useRef<RowPlace | null>(null);
@@ -701,9 +707,13 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     rowPending.current = { arch, section, value: JSON.stringify({ frame: rowFrameRef.current, place: rowPlace.current }),
                            timer: window.setTimeout(flushRow, 600) };
   }, [flushRow]);
-  const restoreRow = useCallback(() => setRowRestore((r) => ({ n: r.n + 1, place: rowPlace.current })), []);
   const rowSeq = useRef(0);
   const rowSlot = useRef<{ arch: number; section: number } | null>(null);
+  const slotKey = () => (rowSlot.current ? `${rowSlot.current.arch}_${rowSlot.current.section}` : "");
+  const restoreRow = useCallback(() => {
+    const place = rowPlace.current, owed = rowOwed.current.get(slotKey()) ?? 0;
+    setRowRestore((r) => ({ n: r.n + 1, place, owed }));
+  }, []);
   useEffect(() => {
     const mine = ++rowSeq.current;
     rowSlot.current = null;
@@ -725,10 +735,17 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   // Чужой лист или правка кончились, блок стал окном и обратно — прежняя
   // строка снова в рамке.
   const rowHidden = away !== null || visiting !== null || rowHeld || arch === null || !section;
-  useEffect(() => { if (!rowHidden) restoreRow(); }, [rowHidden, detached, on, restoreRow]);
+  // Рамка появляется вместе с просьбой вернуть строку, а не раньше: иначе
+  // чужой лист, ещё не сменившийся, принимался за перелистнутый, и «то же
+  // место» ставило первую запись вместо текущей (ревьюер 23.12.2026).
+  const [rowReady, setRowReady] = useState(false);
+  useEffect(() => {
+    if (!rowHidden) restoreRow();
+    setRowReady(!rowHidden);
+  }, [rowHidden, detached, on, restoreRow]);
   const rowOnRef = useRef(rowOn);
   rowOnRef.current = rowOn;
-  const row = useMemo<ScanRow>(() => ({ on: rowOn, hidden: rowHidden, frame: rowFrame, restore: rowRestore }), [rowOn, rowHidden, rowFrame, rowRestore]);
+  const row = useMemo<ScanRow>(() => ({ on: rowOn, hidden: rowHidden || !rowReady, slot: `${arch}_${section}`, frame: rowFrame, restore: rowRestore }), [arch, section, rowOn, rowHidden, rowReady, rowFrame, rowRestore]);
 
   // Окну скана — всё, что показать, при каждой перемене.
   const sync: ScanSync = { on, year, visiting, dir: state.dir, sep: state.sep, files: state.files, missing: state.missing,
@@ -810,7 +827,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         // набора теперь тут. При правке записи место набора ждёт её конца.
         const wasAway = away !== null;
         // Ушли с листа руками — прежнюю строку в рамку уже не возвращать.
-        if (away !== "edit" && !rowHeld && !visitBase.current) rowPlace.current = null;
+        if (away !== "edit" && !rowHeld && !visitBase.current) { rowPlace.current = null; restoreRow(); }
         // Скан другого года — только посмотреть: место набора не переезжает.
         if (away === "link" && !visitBase.current) settle();
         const to = Math.min(Math.max(0, count - 1), Math.max(0, at + by));
@@ -847,12 +864,18 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       setRowPlace: (p, n) => {
         // Ответ на прежнюю просьбу — от листа прошлой вкладки.
         if (n !== rowRestore.n) return;
+        if (rowAcked.current !== n) {
+          rowAcked.current = n;
+          const left = (rowOwed.current.get(slotKey()) ?? 0) - rowRestore.owed;
+          if (rowRestore.owed > 0) rowOwed.current.set(slotKey(), Math.max(0, left));
+        }
         rowPlace.current = p;
         rememberRow();
       },
-      rowSaved: () => {
-        if (!on || !rowOnRef.current) return;
-        if (detached) send("scan", "scan-row", { saved: true });
+      rowSaved: (section) => {
+        if (!rowOnRef.current || section !== sectionRef.current || !rowSlot.current) return;
+        if (!on || rowHidden) rowOwed.current.set(slotKey(), (rowOwed.current.get(slotKey()) ?? 0) + 1);
+        else if (detached) send("scan", "scan-row", { saved: true });
         else liveRow.saved?.();
       },
       scanLeft,
@@ -864,7 +887,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       goTo: (i, typed) => {
         if (placeLoading()) return;
         const wasAway = away !== null;
-        if (away !== "edit" && !rowHeld && !visitBase.current) rowPlace.current = null;
+        if (away !== "edit" && !rowHeld && !visitBase.current) { rowPlace.current = null; restoreRow(); }
         if (away === "link" && !visitBase.current) settle();
         // Номер из окна скана посчитан по его списку — обрезаем по своему
         // (ревьюер 26.11.2026: иначе «Стр.» ушла бы дальше кадра).
@@ -988,7 +1011,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
           .catch((e) => report("Ширина колонки формы не сохранена", e));
       },
     };
-  }, [on, setOn, detached, showIn, year, state, at, file, count, pickDir, askDir, formWidth, away, keepPlace, scanLeft, row, rowHeld, restoreRow, rememberRow, apply, visit, visiting, visitLabel, preview, endVisit, fromBase, baseTick, loadedFor]);
+  }, [on, setOn, detached, showIn, year, state, at, file, count, pickDir, askDir, formWidth, away, keepPlace, scanLeft, row, rowHeld, rowHidden, rowRestore, restoreRow, rememberRow, apply, visit, visiting, visitLabel, preview, endVisit, fromBase, baseTick, loadedFor]);
 
   // Действия человека в окне скана — те же, что кнопками блока.
   const scanRef = useRef(scan);
@@ -1684,7 +1707,7 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
                   onClick={view((v) => v.viewport.setRotation((v.viewport.getRotation() + 90) % 360))} title="Повернуть на 90° по часовой стрелке"><span className="long">повернуть</span><span className="short" aria-hidden>⟳</span></button>
           <button type="button" className={scan.row.on ? "toggle small on" : "toggle small"} data-scan-row
                   aria-pressed={scan.row.on} {...keep} onClick={() => scan.setRowOn(!scan.row.on)}
-                  title={scan.row.on ? `Убрать рамку. Подправить строку — ${ROW_KEY}` : `Рамка строки: после сохранения скан сам сдвинется на следующую. Подправить — ${ROW_KEY}`}>
+                  title={`Рамка строки. Подвиньте скан мышью, чтобы строка встала в рамку; после сохранения скан сам сдвинется на следующую. Подправить — ${ROW_KEY}. Высота и наклон — мышью за края рамки`}>
             <span className="long">строка</span><span className="short" aria-hidden>▭</span>
           </button>
           <button type="button" className={scan.keepPlace ? "toggle small on" : "toggle small"} data-scan-keep
@@ -1845,7 +1868,7 @@ export function ScanShell({ children }: { children: React.ReactNode }) {
       }
       // Ctrl+↑ / Ctrl+↓ — подправить строку в рамке; рамки нет — клавиша полю.
       const line = rowShownRef.current ? rowStep(e) : 0;
-      if (line !== 0) {
+      if (line !== 0 && (remote || liveRow.ready?.())) {
         e.preventDefault();
         e.stopPropagation();
         if (remote) send("scan", "scan-row", { by: line / 8, now: e.repeat });
@@ -1982,7 +2005,7 @@ export function ScanWindow() {
         return;
       }
       const line = rowStep(e);
-      if (line !== 0 && rowShown.current) {
+      if (line !== 0 && rowShown.current && liveRow.ready?.()) {
         e.preventDefault();
         liveRow.nudge?.(line / 8, e.repeat);
         return;

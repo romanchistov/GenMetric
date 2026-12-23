@@ -296,7 +296,7 @@ fn merge_scans(conn: &Connection, from: i64, keep: i64) -> Result<Option<String>
     match kept {
         None => {
             setting_set(conn, &format!("scan_dir_case_{keep}"), &mine)?;
-            for base in ["scan_kind_case_", "scan_last_case_", "scan_last_pdf_case_"] {
+            for base in ["scan_kind_case_", "scan_last_case_", "scan_last_pdf_case_", "scan_row_case_"] {
                 for tail in ["", "_1", "_2", "_3"] {
                     if base == "scan_kind_case_" && !tail.is_empty() {
                         continue;

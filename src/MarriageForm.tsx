@@ -444,7 +444,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
              `дела, с которым работала форма, больше нет — запись легла в дело ${
                done.fallback_year !== null ? `${done.fallback_year} года` : "без года"}; поставьте ей год, и она перейдёт в своё`);
       onSaved(done.case_id);
-      if (editingId === null) scanCtx.rowSaved();
+      if (editingId === null) scanCtx.rowSaved(2);
       if (editingId !== null) restoreAfterEdit();
       else {
         next();

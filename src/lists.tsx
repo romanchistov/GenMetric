@@ -19,6 +19,7 @@ import { useEscCancel } from "./editesc";
 import IofField, { pickedNote } from "./IofField";
 import { useFillDown } from "./fill";
 import { staleGuard } from "./staleguard";
+import LockIcon from "./LockIcon";
 import { appendNote } from "./PersonBlock";
 
 /**
@@ -308,6 +309,9 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
   const placed = useRef(false);
   /** Значения «повторять», с которыми началась новая строка. */
   const started = useRef<Record<string, string>>({});
+  /** НП и «Стр.» новой строки, пока открыта другая (Олег 23.12.2026, п. 216):
+   *  без этого следующая строка сохранялась на страницу открытой. */
+  const placeBefore = useRef<{ place: string; page: string } | null>(null);
   /** Что поставлено формой пола (п. 169): такое значение — ещё не набрано
    *  руками, его можно перевести обратно, если пол сменят снова. */
   const autoForm = useRef<Record<string, string>>({});
@@ -425,6 +429,8 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
     if (editing !== null) {
       started.current = carried.current;
       setVals(carried.current);
+      if (placeBefore.current) { setPlace(placeBefore.current.place); setPage(placeBefore.current.page); }
+      placeBefore.current = null;
       setEditing(null);
       scan.back();
     } else {
@@ -502,7 +508,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
       warn("В форме есть несохранённое", "сохраните или очистите набранное — и откройте строку снова");
       return;
     }
-    if (editing === null) carried.current = keepOf(vals);
+    if (editing === null) { carried.current = keepOf(vals); placeBefore.current = { place, page }; }
     setEditing(r.id);
     fioGone.disarm();
     setPlace(r.place ?? ""); setPage(r.page ?? "");
@@ -577,7 +583,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
               : "Закрыть поле: значение останется, клавиши будут его обходить"}
             aria-label={locked(c) ? "Открыть поле" : "Закрыть поле"}
             onMouseDown={(e) => { e.preventDefault(); lockClick(c); }}>
-      {locked(c) ? "🔒" : "🔓"}
+      <LockIcon on={locked(c)} />
     </button>
   );
   const plain = (value: string, onChange: (v: string) => void, attrs: Record<string, string> = {}, c?: Column) => {

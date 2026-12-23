@@ -244,10 +244,11 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
 
       {viewBlock}
 
-      {/* Обе кнопки — всегда (Роман 22.12.2026, п. 212): нечего выгружать —
-          кнопка скажет. */}
+      {/* Обе кнопки — всегда (Роман 22.12.2026, п. 212); нечего выгружать —
+          неактивна (п. 218). */}
       {rows.length > 0 && (
         <ExportPanel mkCase={exportCase} openId={openId ?? null}
+                     mkEmpty={!rows.some((r) => !isList(r.case) && r.entries > 0)}
                      lists={rows.filter((r) => isList(r.case))
                        .map((r) => ({ id: r.case.id, title: r.shown, year: r.case.list_year ?? null, rows: r.entries }))} />
       )}

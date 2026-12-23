@@ -420,9 +420,20 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     // от выбранного из подсказки ребёнка (у него отец в записи) остаётся.
     return ours && Object.values(BABY).includes(d.rank as never) && !oneWord && autoRel.current === null ? "" : null;
   }
+  /** Имя умершего стёрли — уходит и то, что программа подставила по нему
+   *  (Нинель 23.12.2026, п. 217): одно «дочь младенец» в пустой форме не
+   *  давало открыть другое дело. Набранное руками остаётся. */
+  function deadErased() {
+    if (editingId !== null) return;
+    const rank = autoRank.current, place = autoPlace.current, parent = autoRel.current;
+    autoRank.current = autoPlace.current = autoRel.current = null;
+    setDead((s) => ({ ...s, rank: rank !== null && s.rank === rank ? "" : s.rank,
+                      place: place !== null && s.place === place ? "" : s.place }));
+    if (parent !== null) setRel((r) => (r.iof === parent ? { ...NEW_RELATIVE } : r));
+  }
   async function deadLeft() {
     const text = latestDead.current.iof.trim();
-    if (!text) return;
+    if (!text) { deadErased(); return; }
     let sex: Sex | null = sexManual;
     try {
       const p = await invoke<Parsed>("parse_iof", { text, nameSurname: nameSurnameNow(latestDead.current) });

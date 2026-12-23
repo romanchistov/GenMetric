@@ -1780,7 +1780,7 @@ def resumed(driver, wait):
 
     print("\n14. Выгрузка в Familio и в Excel (Роман 30.09.2026)")
     tab(driver, 'Дело')
-    click(driver, "//button[normalize-space()='Выгрузить МК в Familio']")
+    click(driver, "//button[normalize-space()='Выгрузить МК в файл для Familio']")
     modal = "//div[@data-modal='familio']"
     wait.until(EC.visibility_of_element_located((By.XPATH, modal)))
     years = driver.find_element(By.XPATH, modal).text
@@ -2576,13 +2576,13 @@ def exported_path(driver, wait, kind, reveal=False):
     """
     box = "//div[@data-modal='exported']"
     try:
-        wait.until(EC.text_to_be_present_in_element((By.CSS_SELECTOR, ".exportdone"), f"Выгружено в {kind}"))
+        wait.until(EC.text_to_be_present_in_element((By.CSS_SELECTOR, ".exportdone"), f"Файл для {kind} готов"))
     except TimeoutException:
         pass
     done = driver.find_elements(By.CSS_SELECTOR, ".exportdone")
     errorbar = [e.text for e in driver.find_elements(By.CSS_SELECTOR, ".errorbar")]
     path = done[0].get_attribute("data-export-path") if done else None
-    check(f"выгрузка в {kind} прошла", bool(path) and f"Выгружено в {kind}" in done[0].text,
+    check(f"выгрузка в {kind} прошла", bool(path) and f"Файл для {kind} готов" in done[0].text,
           " | ".join(errorbar))
     if path:
         check(f"файл {kind} лежит на диске", Path(path).is_file(), path)

@@ -1,7 +1,7 @@
 {
   "name": "genmetric",
   "private": true,
-  "version": "1.0.9",
+  "version": "1.1.0",
   "type": "module",
   "description": "Индексатор метрических книг",
   "license": "GPL-3.0-or-later",

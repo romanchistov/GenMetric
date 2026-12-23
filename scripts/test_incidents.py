@@ -4333,6 +4333,29 @@ def incident_20261222_otkryt_to_zhe_delo():
           "const keep = tabArch[s] === id && dirtyForms().includes(" in body and "if (!keep) chooseArch(s, id);" in body)
 
 
+def incident_20261223_pravki_pered_1_1():
+    """Ответы на сборку 6700702 (23.12.2026). П. 216, Олег: после «Отменить»
+    «Стр.» новой строки списка оставалась от открытой — следующая строка
+    сохранялась на чужую страницу. П. 217, Нинель: имя умершего стёрли, а
+    «дочь младенец» осталось и не давало открыть другое дело. П. 220, Нинель,
+    Mac: замок из шрифта системы выглядел закрытым всегда. Стенд s174."""
+    lists = strip_comments(read("src/lists.tsx"))
+    check("«Открыть» строку списка запоминает место новой",
+          "if (editing === null) { carried.current = keepOf(vals); placeBefore.current = { place, page }; }" in lists)
+    clear = lists[lists.find("function clear(keep: boolean)"):]
+    clear = clear[:clear.find("} else {")]
+    check("конец правки строки возвращает НП и «Стр.»",
+          "setPlace(placeBefore.current.place); setPage(placeBefore.current.page);" in clear)
+    death = strip_comments(read("src/DeathForm.tsx"))
+    check("имя умершего стёрли — подставленное по нему уходит",
+          "if (!text) { deadErased(); return; }" in death
+          and 'rank: rank !== null && s.rank === rank ? "" : s.rank' in death)
+    check("замок — свой рисунок, а не символ шрифта системы",
+          not [f.name for f in sorted((REPO / "src").glob("*.ts*"))
+               if any(c in f.read_text(encoding="utf-8") for c in "\U0001F512\U0001F513")]
+          and "<LockIcon on=" in lists and "<LockIcon on=" in read("src/Suggest.tsx"))
+
+
 def incident_20261222_mat_ot_prezhnego_otca():
     """Надежда 22.12.2026 (п. 215): отца, выбранного из подсказки, сменили на
     другого, а подставленная по нему мать осталась и сохранялась женой
@@ -4525,6 +4548,7 @@ def incident_20261217_zamki_spiska():
     incident_20261221_flazhok_primechaniya,
     incident_20261222_nesohranennoe_zalipaet,
     incident_20261222_otkryt_to_zhe_delo,
+    incident_20261223_pravki_pered_1_1,
     incident_20261222_mat_ot_prezhnego_otca,
     incident_20261222_poisk_iz_spiska,
     incident_20261221_fon_zamka,

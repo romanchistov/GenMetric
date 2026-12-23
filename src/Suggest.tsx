@@ -1,3 +1,4 @@
+import LockIcon from "./LockIcon";
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { focusNextField, scrollInList, toScanNo } from "./focus";
@@ -321,7 +322,7 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
           aria-label={lock.on ? "Открыть поле" : "Закрыть поле"}
           onMouseDown={(e) => { e.preventDefault(); lock.toggle(); }}
         >
-          {lock.on ? "🔒" : "🔓"}
+          <LockIcon on={lock.on} />
         </button>
       )}
       {action && value.trim() && (

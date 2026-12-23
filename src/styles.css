@@ -689,7 +689,10 @@ h2 .linkish.side, h3 .linkish.side { margin-left: 0.6em; font-weight: normal; }
   border-top: 1px solid var(--line);
 }
 .exportbuttons { display: flex; gap: 0.6em; flex-wrap: wrap; }
-.exportbuttons button { width: auto; flex: 1 1 auto; }
+.exportbuttons button { width: auto; flex: 1 1 auto; min-width: 0; }
+/* Длинная надпись на узкой панели — в две строки (п. 219). */
+.exportbuttons button.toggle { white-space: normal; overflow-wrap: anywhere; }
+.exportbuttons button.toggle:disabled { opacity: 0.5; cursor: default; }
 .exportdone .mono { word-break: break-all; }
 .exportyears { display: flex; align-items: center; gap: 0.3em 0.8em; flex-wrap: wrap; }
 .exportlabel { color: var(--muted); font-size: 0.85rem; }
@@ -975,11 +978,12 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
    ========================================================================== */
 
 /* Замок поля (вероисповедание): значок в поле, закрытое поле — приглушено. */
-.fieldbody .browse.lock { font-size: 0.72em; padding-top: 0.25em; filter: grayscale(1); opacity: 0.45; }
+.fieldbody .browse.lock { font-size: 0.72em; padding-top: 0.25em; opacity: 0.6; }
+.lockicon { display: block; width: 1.5em; height: 1.5em; }
 /* Вид замка — прежний, по снимку Романа (22.12.2026, п. 209): закрытое поле
    белое, с серым замком; открытое — точно как поле для набора. Своей
    подложки у значка нет (Олег: «фон у замка не соответствует фону строки»). */
-.fieldbody .browse.lock.on { opacity: 0.85; }
+.fieldbody .browse.lock.on { opacity: 1; }
 /* Замок рядом со стрелкой «▾» (родство в списке, п. 183): левее неё. */
 .fieldbody .browse.lock.besidebrowse { right: 1.7em; }
 .fieldbody input.withbrowse.withtwo { padding-right: 3em; }

@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 63, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 263, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 855, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 859, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -286,6 +286,14 @@ cargo test -p genmetric-core cleanup_real -- --ignored --nocapture`.
 Набранная руками и запись на правке не трогаются. Программа сама меняет ИОФ
 матери — поправить и `autoMother.iof`, иначе мать сочтут набранной руками.
 Стенд s173.
+
+**Правки перед 1.1** (23.12.2026, пп. 216–220, спека
+2026-12-23-pravki-pered-1.1, стенд s174): «Открыть» строку списка запоминает
+НП и «Стр.» новой (`placeBefore` в `lists.tsx`), `clear` их возвращает; имя
+умершего стёрли — подставленное по нему уходит (`deadErased` в
+`DeathForm.tsx`); значок замка — `src/LockIcon.tsx`, символов-эмодзи в
+интерфейсе не ставить: их рисует шрифт системы, на Mac они другие. Кнопки
+выгрузки неактивны, когда выгружать нечего (`mkEmpty`, `filled`).
 
 **Слияние приходов** (с 10.11.2026, схема 13, спека
 2026-10-17-sliyanie-prihodov; `src-tauri/core/src/merge.rs`, окно —

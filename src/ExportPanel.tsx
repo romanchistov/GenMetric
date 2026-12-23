@@ -75,7 +75,9 @@ function defaultTitle(village: string, years: number[]): string {
 /** Дело-список — выгружается своим файлом (спринт К). */
 export type OpenList = { id: number; title: string; year: number | null; rows: number };
 
-export default function ExportPanel({ mkCase, lists, openId }: { mkCase: Case | null; lists: OpenList[]; openId: number | null }) {
+export default function ExportPanel({ mkCase, lists, openId, mkEmpty }: {
+  mkCase: Case | null; lists: OpenList[]; openId: number | null; /** В приходе нет ни одной записи метрических книг. */ mkEmpty: boolean;
+}) {
   const [years, setYears] = useState<YearCount[]>([]);
   const [open, setOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -105,6 +107,10 @@ export default function ExportPanel({ mkCase, lists, openId }: { mkCase: Case | 
 
   /** Выгружаются списки, где есть строки; пустой файл Familio ни к чему. */
   const filled = lists.filter((l) => l.rows > 0);
+  /** Выгружать нечего — кнопка неактивна и говорит почему (Олег 23.12.2026, п. 218). */
+  const mkWhy = mkEmpty ? "Выгружать нечего: в приходе ещё нет ни одной записи метрических книг" : undefined;
+  const listWhy = filled.length ? undefined
+    : `Выгружать нечего: ${lists.length ? "в списках прихода ещё нет ни одной строки" : "в приходе ещё нет ни одного списка"}`;
   function openLists() {
     if (!filled.length) {
       warn("Выгружать нечего", lists.length ? "в списках прихода ещё нет ни одной строки" : "в приходе ещё нет ни одного списка");
@@ -177,22 +183,26 @@ export default function ExportPanel({ mkCase, lists, openId }: { mkCase: Case | 
         </p>
       )}
       <div className="exportbuttons">
-        <button type="button" className="toggle" data-mk-familio disabled={busy !== null} onClick={() => void openFamilio()}>
-          {busy === "familio" ? "Выгружаю…" : "Выгрузить МК в Familio"}
+        {/* «В файл» (Нинель, слова Романа 23.12.2026, п. 219): «в Familio»
+            читалось как отправка на сайт. */}
+        <button type="button" className="toggle" data-mk-familio title={mkWhy} disabled={busy !== null || mkEmpty}
+                onClick={() => void openFamilio()}>
+          {busy === "familio" ? "Выгружаю…" : "Выгрузить МК в файл для Familio"}
         </button>
         {/* Каждый список — своим файлом (Роман 21.12.2026: «это разные справочники»). */}
-        <button type="button" className="toggle" data-list-familio disabled={busy !== null} onClick={openLists}>
-          {busy === "list" ? "Выгружаю…" : "Выгрузить список в Familio"}
+        <button type="button" className="toggle" data-list-familio title={listWhy}
+                disabled={busy !== null || !filled.length} onClick={openLists}>
+          {busy === "list" ? "Выгружаю…" : "Выгрузить список в файл для Familio"}
         </button>
       </div>
       {/* Итог — отдельным окном: строку под кнопками «легко пропустить, а
           гиперссылка не всегда удобна для нажатия» (Роман 03.10.2026). */}
       {done && (
-        <Modal title="Выгружено в Familio" kind="exported" onClose={() => setDone(null)}>
+        <Modal title="Файл для Familio готов" kind="exported" onClose={() => setDone(null)}>
           <p className="exportdone" data-export-path={done.path}>
             {done.list
-              ? <>Выгружен в Familio список «{done.list}»: строк {done.persons}, населённых пунктов {done.places}.</>
-              : <>Выгружено в Familio: рождений {done.births}, браков {done.marriages}, смертей {done.deaths},
+              ? <>Файл для Familio готов. Список «{done.list}»: строк {done.persons}, населённых пунктов {done.places}.</>
+              : <>Файл для Familio готов: рождений {done.births}, браков {done.marriages}, смертей {done.deaths},
                 населённых пунктов {done.places}.</>}
           </p>
           <p className="hint">Файл:</p>
@@ -314,7 +324,7 @@ function FamilioDialog({ mkCase, years, busy, byBook, onOrder, onClose, onExport
   }
 
   return (
-    <Modal title="Выгрузка в Familio" kind="familio" onClose={onClose}>
+    <Modal title="Файл МК для Familio" kind="familio" onClose={onClose}>
       <div className="exportyears">
         <span className="exportlabel">Годы:</span>
         {dated.map((y) => (
@@ -468,7 +478,7 @@ function ListFamilioDialog({ lists, openId, author, busy, onClose, onExport }: {
     onExport(list, { ...about, description: about.description.trim() || about.title });
   }
   return (
-    <Modal title="Список в Familio" kind="list-familio" onClose={onClose}>
+    <Modal title="Файл списка для Familio" kind="list-familio" onClose={onClose}>
       <p className="hint">
         Отдельным файлом по образцу Familio для переписей. Свои колонки списка — новыми колонками справа.
       </p>

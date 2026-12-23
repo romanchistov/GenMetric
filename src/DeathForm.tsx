@@ -581,8 +581,9 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
 
   function pickDeceased(hint: PersonHint) {
     picked.current = hint.infant ? null : {
-      place: hint.place && hint.place !== dead.place ? hint.place : null,
-      rank: hint.rank && hint.rank !== dead.rank ? hint.rank : null,
+      // Стояло то же самое — наше, только если его и поставил прошлый выбор.
+      place: hint.place && (hint.place !== dead.place || hint.place === picked.current?.place) ? hint.place : null,
+      rank: hint.rank && (hint.rank !== dead.rank || hint.rank === picked.current?.rank) ? hint.rank : null,
     };
     pickInto(setDead)(hint);
     const mine = ++pickSeq.current;

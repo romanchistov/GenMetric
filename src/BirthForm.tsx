@@ -488,10 +488,12 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
       if (latestMother.current.iof.trim() !== auto.iof) { autoMother.current = null; return; }
       auto.out = true;
       motherGone.arm(auto.iof);
+      // До всех обновлений этого щелчка: `setFather` при стёртом отце уже
+      // поставил в очередь очистку НП и звания (ревьюер 23.12.2026).
+      auto.kept = latestMother.current;
       setMother((m) => {
         const ours = m.place === auto.place;
         if (ours) copiedPlace.current = now ? next.place || null : null;
-        auto.kept = m;
         auto.left = {
           ...m, iof: "", parsed: null, nameSurname: false, docPicked: undefined,
           place: ours ? (now ? next.place : "") : m.place,

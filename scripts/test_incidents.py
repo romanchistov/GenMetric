@@ -4377,7 +4377,7 @@ def incident_20261222_mat_ot_prezhnego_otca():
     # Ревьюер и проверяющий 23.12.2026: возврат матери затирал поправленное
     # руками; стёртый отец, набранный с фамилией, получал жену тёзки.
     check("вернувшаяся мать не затирает поправленное руками",
-          "auto.kept = m;" in rule and "m.rank === left.rank" in rule and "rank: auto.rank" not in rule)
+          "auto.kept = latestMother.current;" in rule and "m.rank === left.rank" in rule and "rank: auto.rank" not in rule)
     check("стёртый и набранный заново отец с фамилией — другой человек",
           "if (!now) auto.erased = true;" in rule and "!auto.erased ||" in rule)
     check("очистка формы забывает подставленную мать", "autoMother.current = null;" in reset[:reset.find("setMother(")])

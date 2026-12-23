@@ -318,7 +318,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
         // Дело без записей раздела (новое дело) — месяцы январь, не пусто (Роман
         // 03.12.2026, Бэклог р. 3 п. 73); страница и счёт не трогаются.
         if (rows[0]) resume(rows[0]);
-        else { setDeathMonth((v) => v ?? 1); setBurialMonth((v) => v ?? 1); }
+        else if (!beforeEdit.current) { setDeathMonth((v) => v ?? 1); setBurialMonth((v) => v ?? 1); }
       })
       .catch((e) => report("Не удалось узнать, на чём остановились", e));
   }, []);

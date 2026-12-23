@@ -1533,7 +1533,9 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
    на всю ширину, свёрнутые соседи встают в ряд, сколько помещается. */
 .foldrow { display: flex; flex-wrap: wrap; column-gap: 0.5em; }
 .foldrow > * { flex: 1 1 100%; min-width: 0; box-sizing: border-box; }
-.foldrow > .person.folded { flex: 1 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
+/* Без container: у контейнера своей ширины нет, и строки налезали бы друг на
+   друга при выключенном «Всегда в столбик» (ревьюер 23.12.2026). */
+.foldrow > .person.folded { container: none; flex: 1 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .foldrow .foldline h2 { white-space: nowrap; flex: none; }
 .foldrow .foldsummary:not(.has) { display: none; }
 .foldrow [data-fold-open] { margin-left: auto; }

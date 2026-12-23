@@ -396,6 +396,10 @@ mod tests {
                 "UPDATE setting SET value = 'прежняя' WHERE key = 'seed_stamp';
                  INSERT INTO mk_case (id, church, village, year) VALUES (1, 'Никольская', 'Никольское', 1890);
                  INSERT INTO entry (id, case_id, section, event_year) VALUES (1, 1, 1, 1890);
+                 -- Где погребён (схема 20, п. 113): занятое уборка не трогает, ничьё убирает.
+                 INSERT INTO entry (id, case_id, section, event_year, burial_place) VALUES (2, 1, 3, 1890, 'За Оградой');
+                 INSERT INTO lookup (kind, value, value_norm, origin)
+                 VALUES ('burial_place', 'за оградой', 'за оградой', 'user'), ('burial_place', 'за аградой', 'за аградой', 'user');
                  INSERT INTO person_mention (entry_id, role_code, sort_order, first_name, rank)
                  VALUES (1, 'father', 20, 'Иван', 'Безземельный крестьянинъ');
                  INSERT INTO lookup (kind, value, value_norm, sort_order, origin)
@@ -430,6 +434,8 @@ mod tests {
         let num = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(num("SELECT count(*) FROM lookup WHERE value = 'безземельный крестьянин'"), 1, "занятое осталось");
         assert_eq!(num("SELECT count(*) FROM lookup WHERE value = 'отставной канонир'"), 0, "незанятое убрано");
+        assert_eq!(num("SELECT count(*) FROM lookup WHERE value = 'за оградой'"), 1, "занятое место погребения осталось");
+        assert_eq!(num("SELECT count(*) FROM lookup WHERE value = 'за аградой'"), 0, "ничьё — убрано");
         assert_eq!(num("SELECT count(*) FROM usage_stat WHERE value = 'отставной канонир'"), 0);
         assert_eq!(num("SELECT count(*) FROM lookup_dropped WHERE value_norm = 'отставной канонир'"), 1);
         assert_eq!(num("SELECT count(*) FROM person_mention WHERE rank = 'Безземельный крестьянинъ'"), 1, "запись цела");

@@ -228,6 +228,15 @@ mod tests {
         assert_eq!(modern, "Владимир");
         assert!(replace(&conn, "first_name", "Владимир", "Блаблабла").is_err(), "имени нет в словаре — отказ, записи прежние");
         assert_eq!(hits(&conn, "first_name", "Владимир").unwrap().len(), 1);
+        // П. 113: «где погребён» — поле записи, не человека.
+        let mut e = death("Лука", "старость", "Попов");
+        e.burial_place = Some("за аградой".into());
+        save_entry(&conn, &e).unwrap();
+        assert_eq!(hits(&conn, "burial_place", "за аградой").unwrap().len(), 1);
+        assert_eq!(replace(&conn, "burial_place", "за аградой", "за оградой").unwrap(), 1);
+        assert_eq!(spellings(&conn, "burial_place", "за оградой").unwrap(), vec![Spelling { value: "за оградой".into(), entries: 1 }]);
+        let old: i64 = conn.query_row("SELECT count(*) FROM usage_stat WHERE value = 'за аградой'", [], |r| r.get(0)).unwrap();
+        assert_eq!(old, 0, "память подсказок — за записью");
         std::mem::drop(conn);
         let _ = std::fs::remove_file(path);
     }

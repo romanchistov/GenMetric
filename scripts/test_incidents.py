@@ -4348,7 +4348,10 @@ def incident_20261223_vashe_slovo():
     check("следующая смерть: исповедовавший пуст, место погребения остаётся",
           "setConf({ ...EMPTY_PERSON })" in nxt and "confGone.arm(conf.iof)" in nxt and "setBurialPlace" not in nxt)
     check("место погребения новой записи возвращается после правки",
-          "setBurialPlace(b.burialPlace)" in death and "burialMonth, burialPlace };" in death)
+          "setBurialPlace(b.burialPlace)" in death and "beforeEdit.current = { ...workNow.current };" in death
+          and "if (beforeEdit.current) { beforeEdit.current = fill(beforeEdit.current); return; }" in death)
+    check("Ctrl+F из «Кто исповедовал» — поиск с причтом",
+          '.closest(".clergyslot, [data-confessor]")' in read("src/App.tsx"))
 
 
 def incident_20261223_pravki_pered_1_1():

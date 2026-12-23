@@ -1292,7 +1292,7 @@ pub fn import_into(conn: &Connection, files: &[(String, Vec<u8>)]) -> Result<Imp
                                   bare.iter().take(10).map(|b| b.0.as_str()).collect::<Vec<_>>().join(", ")));
     }
 
-    report.persons = count("SELECT count(*) FROM person_mention WHERE role_code NOT LIKE 'clergy%'")?;
+    report.persons = count("SELECT count(*) FROM person_mention WHERE role_code NOT LIKE 'clergy%' AND role_code <> 'confessor'")?;
     report.places = count("SELECT count(*) FROM place")? - places_before;
     let top = |map: BTreeMap<String, usize>| -> Vec<String> {
         let mut names: Vec<(String, usize)> = map.into_iter().collect();

@@ -32,7 +32,7 @@
     python3 db/test_suggest.py                                  # → «Итого: 98 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
-    python3 db/test_export.py                                   # → «Итог: успешно 174, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
+    python3 db/test_export.py                                   # → «Итог: успешно 175, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
     python3 db/test_parish.py                                   # → «Итог: успешно 52, ошибок 0» (приходы, общие справочники, объединение пунктов)
     node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 56, ошибок 0» (счёт по полу, сквозной счёт, номер при смене пола, цвет строк «Набрано», группы «Дел прихода»)
     node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 83, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 64, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 263, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 865, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 866, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -298,8 +298,8 @@ cargo test -p genmetric-core cleanup_real -- --ignored --nocapture`.
 **Кто исповедовал и где погребён** (с 23.12.2026, схема 20, Мария, Роман,
 Бэклог р. 3 п. 113, спека 2026-12-23-kto-ispovedoval-gde-pogrebyon): роль
 `confessor` раздела 3 и `entry.burial_place`; блок —
-`src/ConfessorBlock.tsx`, оба изначально свёрнуты, свёрнутые строки — в ряд
-(`.foldrow`). Исповедовавший — причт: где правило «про причт», спрашивать
+`src/ConfessorBlock.tsx`, оба изначально свёрнуты, соседние свёрнутые строки —
+в ряд, сколько помещается (`.foldrow`). Исповедовавший — причт: где правило «про причт», спрашивать
 `records::is_clergy`, а не `starts_with("clergy")` (в шиме — `isClergy`). В
 следующую запись он не переходит, «Где погребён» — переходит. Familio —
 AM/AN и AY, блок главнее прежней пометки «исповедовал» у причта (без блока

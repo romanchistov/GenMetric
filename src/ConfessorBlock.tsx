@@ -14,11 +14,13 @@ type Hint = { iof: string; rank: string | null; uses: number; name_surname?: boo
 
 export const CONFESSOR_FOLD = "death_confessor";
 
-export default function ConfessorBlock({ person, onChange, onPick, clergy, reloadKey, hidden, onFold }: {
+export default function ConfessorBlock({ person, onChange, onPick, onTyped, clergy, reloadKey, hidden, onFold }: {
   person: Person;
   onChange: (p: Person) => void;
   /** Поставлен кнопкой или из списка — не запоздавшая правка блока. */
   onPick: (p: Person) => void;
+  /** Человек сам набрал или вставил в поле — это не запоздавшая правка. */
+  onTyped: () => void;
   /** Причт записи — для кнопки «тот же, что в причте»: первый из названных. */
   clergy: Person[];
   reloadKey: number;
@@ -33,21 +35,23 @@ export default function ConfessorBlock({ person, onChange, onPick, clergy, reloa
       .catch((e) => report("Не удалось прочитать список церковнослужителей", e));
   }, [reloadKey]);
 
-  /** Примечание («Имя в документе: …») принадлежало прежнему человеку. */
-  function put(iof: string, rank: string, nameSurname: boolean) {
-    onPick({ ...person, iof, parsed: null, rank, note: "", nameSurname });
+  /** Примечание принадлежало прежнему человеку; из причта переходят только
+   *  пометки о написании в книге («Имя в документе: …»). */
+  function put(iof: string, rank: string, nameSurname: boolean, note = "") {
+    const doc = note.split(";").map((s) => s.trim()).filter((s) => /^(Имя|Отчество) в документе/.test(s)).join("; ");
+    onPick({ ...person, iof, parsed: null, rank, note: doc, nameSurname });
     setOpen(false);
   }
   const first = clergy.find((p) => p.iof.trim());
 
   return (
-    <section className="person" hidden={hidden} data-confessor>
+    <section className="person" hidden={hidden} data-confessor onInputCapture={onTyped}>
       <div className="clergyline">
         <h2 className="inline">Кто исповедовал</h2>
         {first && (
           <button type="button" className="linkish" tabIndex={-1} data-confessor-same
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => put(first.iof.trim(), first.rank, !!first.nameSurname)}>
+                  onClick={() => put(first.iof.trim(), first.rank, !!first.nameSurname, first.note)}>
             тот же, что в причте
           </button>
         )}

@@ -411,6 +411,14 @@ def main() -> int:
               any("Исповедовал: иеромонах " in c and "Лесков" in c and "Погребён: на приходском кладбище" in c for c in xr), str(xr))
         check("п. 113: Excel «МК» — исповедовавшего нет (кода роли у индексатора нет)",
               not [x for x in rows(db, sql, "excel_mk") if "Лесков" in str(x[:13])])
+        # Ревьюер 23.12.2026: в блоке тот же священник, что с пометкой, —
+        # пометка в AZ не дублируется (п. 164).
+        db.execute("UPDATE person_mention SET first_name = 'Александр', patronymic = NULL, surname = 'Рождественский' "
+                   "WHERE role_code = 'confessor'")
+        db.executescript(sql["export_prepare"])
+        r = rows(db, sql, "familio_death")[0]
+        check("п. 113: в блоке тот же, что с пометкой, — в «Пометке» её нет",
+              v("AN") == "Александр Рождественский" and "сповед" not in (v("AZ") or ""), str([v("AN"), v("AZ")]))
         db.execute("DELETE FROM person_mention WHERE role_code = 'confessor'")
         db.execute("UPDATE entry SET burial_place = NULL WHERE id = ?", (aid,))
         db.executescript(sql["export_prepare"])

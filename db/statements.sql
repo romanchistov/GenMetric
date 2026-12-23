@@ -1635,7 +1635,7 @@ SELECT form, 3, 0 FROM name_alias
 -- @suggest_place
 -- Населённые пункты живут в своей таблице, а не в плоских перечнях: у них
 -- губерния, уезд, волость и ссылка на Familio.
-SELECT name, CASE origin WHEN 'seed' THEN 4 ELSE 5 END, 0 FROM place WHERE name_norm LIKE :prefix ESCAPE '\'
+SELECT name, CASE origin WHEN 'user' THEN 5 ELSE 4 END, 0 FROM place WHERE name_norm LIKE :prefix ESCAPE '\'
 
 -- @place_where
 -- Тип, волость, уезд и губерния пункта — второй строкой подсказки НП (Роман
@@ -2687,11 +2687,15 @@ SELECT e.id AS entry_id,
                            -- ИОФ, первый по порядку): пометка второго иначе пропала бы
                            -- из выгрузки (ревьюер 16.12.2026).
                            e.section = 3 AND p.role_code LIKE 'clergy%' AND p.note_clean LIKE '%сповед%' AND p.iof_b <> ''
-                           AND NOT EXISTS (SELECT 1 FROM x_person b WHERE b.entry_id = p.entry_id AND b.role_code = 'confessor' AND b.iof_b <> '')
-                           AND NOT EXISTS (SELECT 1 FROM x_person q
+                           -- Заполнен блок «Кто исповедовал» (п. 113) — в колонке он:
+                           -- пометка уходит у того же человека, у другого остаётся.
+                           AND CASE WHEN EXISTS (SELECT 1 FROM x_person b WHERE b.entry_id = p.entry_id AND b.role_code = 'confessor' AND b.iof_b <> '')
+                                    THEN EXISTS (SELECT 1 FROM x_person b WHERE b.entry_id = p.entry_id AND b.role_code = 'confessor'
+                                                    AND b.iof_b <> '' AND b.fio_book = p.fio_book)
+                                    ELSE NOT EXISTS (SELECT 1 FROM x_person q
                                             WHERE q.entry_id = p.entry_id AND q.role_code LIKE 'clergy%' AND q.iof_b <> ''
                                               AND q.note_clean LIKE '%сповед%'
-                                              AND (q.sort_order < p.sort_order OR (q.sort_order = p.sort_order AND q.id < p.id))) AS confessor
+                                              AND (q.sort_order < p.sort_order OR (q.sort_order = p.sort_order AND q.id < p.id))) END AS confessor
                       FROM x_person p LEFT JOIN role r ON r.code = p.role_code
                      WHERE p.entry_id = e.id AND p.note_clean IS NOT NULL)
              ORDER BY sort_order, id)

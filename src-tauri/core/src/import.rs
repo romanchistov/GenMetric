@@ -464,7 +464,7 @@ pub(crate) fn role_title(code: &str) -> &'static str {
         c if c.starts_with("kin_witness") => "родственник поручителя",
         c if c.starts_with("godparent") => "восприемник",
         c if c.starts_with("witness") => "поручитель",
-        c if c.starts_with("clergy") => "причт",
+        c if crate::records::is_clergy(c) => "причт",
         _ => "персона",
     }
 }

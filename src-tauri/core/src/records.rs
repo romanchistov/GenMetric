@@ -2068,9 +2068,6 @@ pub fn place_id_for(conn: &Connection, name: &str) -> Result<i64, String> {
     Ok(conn.last_insert_rowid())
 }
 
-/// Запоминает введённое значение: пополняет справочник и наращивает частоту
-/// в трёх охватах — дело, приход, вся база. Именно в таком порядке потом
-/// выдаются подсказки.
 /// Священнослужитель: место причта (`clergy1..3`) или исповедовавший в
 /// «Смертях» (`confessor`, п. 113) — своё место в форме, а память и правила
 /// те же, что у причта.
@@ -2236,6 +2233,9 @@ fn rank_canonical(conn: &Connection, kind: &str, value: &str) -> Result<String, 
     Ok(known.unwrap_or_else(|| value.to_string()))
 }
 
+/// Запоминает введённое значение: пополняет справочник и наращивает частоту
+/// в трёх охватах — дело, приход, вся база. Именно в таком порядке потом
+/// выдаются подсказки.
 pub fn remember(conn: &Connection, kind: &str, value: &str, case_id: i64, parish: &str)
     -> Result<(), String>
 {

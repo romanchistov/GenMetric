@@ -324,7 +324,7 @@ export default function App() {
     if (screenRef.current !== "search") cameFrom.current = { screen: screenRef.current, el: from ?? null };
     const input = (at: string) => list?.querySelector<HTMLInputElement>(`${at} input:not([type=checkbox])`)?.value ?? "";
     setSearchReq((prev) => ({ iof: list ? fioToIof(input('[data-list-value="fio"]')) : value("ИОФ"),
-                              place: list ? input(".listhead .field") : value("НП"), clergy: !!block?.closest(".clergyslot"),
+                              place: list ? input(".listhead .field") : value("НП"), clergy: !!block?.closest(".clergyslot, [data-confessor]"),
                               n: (prev?.n ?? 0) + 1 }));
     setScreen("search");
   }

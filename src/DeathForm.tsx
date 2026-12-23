@@ -229,6 +229,11 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   // запись не переходит, второе — переходит (решение Романа).
   const [conf, setConf] = useState<Person>(EMPTY_PERSON);
   const [burialPlace, setBurialPlace] = useState("");
+  // Место работы на сейчас: запись из «Поиска» открывается, когда форма уже
+  // продолжила с места, а обработчик помнит её ещё пустой — «Отменить»
+  // возвращало пустое (проверяющий 23.12.2026).
+  const workNow = useRef({ page, count, year, deathMonth, burialMonth, burialPlace });
+  workNow.current = { page, count, year, deathMonth, burialMonth, burialPlace };
   // Пол умершего руками — только когда по имени его не понять. От него
   // зависит колонка счёта, как у рождений.
   const [sexManual, setSexManual] = useState<Sex | null>(null);
@@ -346,6 +351,14 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   const pageFromList = useRef(false);
   function resume(last: Brief) {
     if (placedFresh.current) return;
+    // Место работы — сразу в `workNow`, до перерисовки: запись из «Поиска»
+    // открывается тем же мигом. Уже открыта — место не в неё, а новой.
+    const fill = (w: typeof workNow.current) => ({ ...w,
+      page: w.page ?? last.page, year: last.rite_year ?? last.event_year ?? w.year,
+      deathMonth: w.deathMonth ?? last.event_month, burialMonth: w.burialMonth ?? last.rite_month,
+      burialPlace: w.burialPlace || (last.burial_place ?? "") });
+    if (beforeEdit.current) { beforeEdit.current = fill(beforeEdit.current); return; }
+    workNow.current = fill(workNow.current);
     // Скан — на файл этой записи, раз страница от неё (задача 20).
     setPage((v) => { if (v === null) entryScan.align(last.scan_file); return v ?? last.page; });
     if ((last.rite_year ?? last.event_year) !== null) setYear(last.rite_year ?? last.event_year);
@@ -958,7 +971,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     autoRank.current = null;
     picked.current = null;
       if (editingId === null)
-        beforeEdit.current = { page, count, year, deathMonth, burialMonth, burialPlace };
+        beforeEdit.current = { ...workNow.current };
       const iof = (m: MentionOut) => [m.first_name, m.patronymic, m.surname].filter(Boolean).join(" ");
       const person = (m: MentionOut | undefined, base: Person): Person =>
         m ? { ...base, iof: iof(m), parsed: null, nameSurname: nameSurnameOf(m), place: m.place ?? "", rank: m.rank ?? "",
@@ -1316,41 +1329,42 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
                      } />
       </div>
 
-      {/* Свёрнутые — в один ряд: форма от новых блоков не растёт (п. 113). */}
-      <div className="foldrow" hidden={!confFolded && !witFolded && !burialFolded}>
+      {/* Порядок блоков один и тот же, свёрнуты они или нет; соседние
+          свёрнутые строки встают в ряд, сколько помещается (п. 113). */}
+      <div className="foldrow">
         {confFolded && (
           <FoldLine block={CONFESSOR_FOLD} title="Кто исповедовал" summary={foldSummary([conf])} onOpen={() => foldConf(false)} />
         )}
+        <ConfessorBlock person={conf} onChange={(p) => { if (!confGone.drop(p.iof)) setConf(p); }}
+                        onPick={(p) => { confGone.disarm(); setConf(p); }} onTyped={() => confGone.disarm()}
+                        clergy={[clergy1, clergy2, clergy3]}
+                        reloadKey={clergyState.savedTimes} hidden={confFolded} onFold={() => foldConf(true)} />
         {witFolded && (
           <FoldLine block="death_witnesses" title="Свидетели" summary={foldSummary([wit1, wit2, wit3])} onOpen={() => foldWit(false)} />
+        )}
+        <div className="cols" hidden={witFolded} data-death-witnesses>
+          {([[wit1, setWit1], [wit2, setWit2], [wit3, setWit3]] as const).slice(0, witCount).map(([w, set], i) => (
+            <PersonBlock key={i} title={`Свидетель ${i + 1}`} person={w}
+                         onChange={(p) => set((s) => ({ ...s, ...p }))}
+                         onPickPerson={pickInto(set)} {...common}
+                         titleAfter={i === 0 ? <FoldLink block="death_witnesses" onFold={() => foldWit(true)} /> : undefined} />
+          ))}
+        </div>
+        {witCount < 3 && (
+          <div className="addrow" hidden={witFolded}>
+            <button type="button" className="toggle" data-add-death-witness onClick={() => setWitCount(3)}>
+              Добавить свидетеля
+            </button>
+          </div>
         )}
         {burialFolded && (
           <FoldLine block="death_burial_place" title="Где погребён" summary={burialPlace.trim()} onOpen={() => foldBurial(false)} />
         )}
+        <section className="person burialplace" hidden={burialFolded} data-burial-place>
+          <Suggest label="Где погребён" kind="burial_place" value={burialPlace} browse onChange={setBurialPlace} />
+          <FoldLink block="death_burial_place" onFold={() => foldBurial(true)} />
+        </section>
       </div>
-      <ConfessorBlock person={conf} onChange={(p) => { if (!confGone.drop(p.iof)) setConf(p); }}
-                      onPick={(p) => { confGone.disarm(); setConf(p); }} clergy={[clergy1, clergy2, clergy3]}
-                      reloadKey={clergyState.savedTimes} hidden={confFolded} onFold={() => foldConf(true)} />
-      <div className="cols" hidden={witFolded} data-death-witnesses>
-        {([[wit1, setWit1], [wit2, setWit2], [wit3, setWit3]] as const).slice(0, witCount).map(([w, set], i) => (
-          <PersonBlock key={i} title={`Свидетель ${i + 1}`} person={w}
-                       onChange={(p) => set((s) => ({ ...s, ...p }))}
-                       onPickPerson={pickInto(set)} {...common}
-                       titleAfter={i === 0 ? <FoldLink block="death_witnesses" onFold={() => foldWit(true)} /> : undefined} />
-        ))}
-      </div>
-      {witCount < 3 && (
-        <div className="addrow" hidden={witFolded}>
-          <button type="button" className="toggle" data-add-death-witness onClick={() => setWitCount(3)}>
-            Добавить свидетеля
-          </button>
-        </div>
-      )}
-
-      <section className="person burialplace" hidden={burialFolded} data-burial-place>
-        <Suggest label="Где погребён" kind="burial_place" value={burialPlace} browse onChange={setBurialPlace} />
-        <FoldLink block="death_burial_place" onFold={() => foldBurial(true)} />
-      </section>
       <ClergyBlock
         people={[clergy1, clergy2, clergy3]}
         onChange={(i, p) => clergyState.setAt(i, p)}

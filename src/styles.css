@@ -1529,10 +1529,10 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
 .keeprelate { margin: 0.5em 0; }
 .keeprelate button { white-space: normal; text-align: left; width: 100%; }
 
-/* «Кто исповедовал», «Свидетели», «Где погребён» — свёрнутые в один ряд
-   (п. 113): форма «Смертей» от новых блоков не растёт. */
+/* «Кто исповедовал», «Свидетели», «Где погребён» (п. 113): развёрнутый блок —
+   на всю ширину, свёрнутые соседи встают в ряд, сколько помещается. */
 .foldrow { display: flex; flex-wrap: wrap; column-gap: 0.5em; }
-.foldrow[hidden] { display: none; }
+.foldrow > * { flex: 1 1 100%; min-width: 0; box-sizing: border-box; }
 .foldrow > .person.folded { flex: 1 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .foldrow .foldline h2 { white-space: nowrap; flex: none; }
 .foldrow .foldsummary:not(.has) { display: none; }

@@ -51,6 +51,8 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
   /** Какая страница просмотрщика — `loaded`: новая открывается раньше, чем
    *  об этом узнаёт блок. */
   const page = useRef(-1);
+  /** Последнее известное место: блок сменил размер — вернуть его. */
+  const held = useRef<RowPlace | null>(null);
   /** Какая просьба «вернуть строку» выполнена. */
   const applied = useRef(-1);
 
@@ -73,6 +75,7 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
     if (!now.current.shown || applied.current !== now.current.row.restore.n) return;
     const p = placeNow();
     if (!p) return;
+    held.current = p;
     const key = `${now.current.row.slot}|${p.file}`;
     if (worked.current.has(key)) worked.current.set(key, p);
     now.current.onPlace(p, applied.current);
@@ -101,11 +104,15 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
     if (!v || !o || !span || span.height <= 0) return;
     const slot = now.current.row.slot, was = placeNow();
     if (!was) return;
+    // Листа из памяти может не быть (папку выбрали заново) — место теперь здесь.
+    applied.current = now.current.row.restore.n;
     if (first.current?.slot !== slot || first.current.place.file !== was.file) { first.current = { slot, place: was }; learn.current = LEARN_0; }
     worked.current.set(`${slot}|${was.file}`, was);
     const r = nextRow(now.current.frame, (mid(v, o).y - span.top) / span.height, learn.current);
-    learn.current = r.learn;
     lift(r.by, false);
+    // Лист мог упереться в предел — это не поправка шага.
+    const end = sheetSpan(v, o, false) ?? span;
+    learn.current = { ...r.learn, expect: (mid(v, o).y - end.top) / end.height };
     if (r.frame !== now.current.frame) now.current.onFrame(r.frame);
     report();
   };
@@ -144,6 +151,19 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
       if (!span) return;
       setBox((b) => (b && Math.abs(b.sheet - span.height) < 0.5 && b.w === s.x && b.hgt === s.y ? b : { w: s.x, hgt: s.y, sheet: span.height }));
     };
+    // Блок сменил размер (кнопка «вернуться к набору», граница формы):
+    // просмотрщик сам увеличивает лист по диагонали блока, и каждый просмотр
+    // по ссылке «скан» прибавлял 1,4 % (ревьюер 23.12.2026). Он делает это
+    // сразу после события — возвращаем строку и масштаб следом.
+    const resized = () => queueMicrotask(() => {
+      const p = held.current, l = learn.current;
+      if (!viewer.current || !now.current.shown || applied.current !== now.current.row.restore.n) return;
+      if (!p || p.file !== now.current.loaded || v.currentPage() !== page.current) return;
+      putPlace(p);
+      learn.current = l;
+      measure();
+    });
+    v.addHandler("resize", resized);
     const dragged = () => { applied.current = now.current.row.restore.n; };
     measure();
     const events = ["animation", "animation-finish", "resize", "rotate", "open"] as const;
@@ -157,6 +177,7 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
     return () => {
       events.forEach((e) => v.removeHandler(e as "animation", measure));
       v.removeHandler("animation-finish", report);
+      v.removeHandler("resize", resized);
       v.removeHandler("canvas-drag", dragged);
       v.removeHandler("canvas-scroll", zoomed);
       v.removeHandler("canvas-double-click", zoomed);

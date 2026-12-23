@@ -4605,9 +4605,13 @@ def incident_20261216_ramka_stroki() -> None:
     check("после чужого листа рамка появляется вместе с просьбой вернуть строку",
           "hidden: rowHidden || !rowReady," in scan and "setRowReady(!rowHidden);" in scan)
     check("сдвиги, накопленные без рамки, — своему делу и разделу",
-          "rowOwed.current.set(slotKey()," in scan and "owed.current++" not in read("src/RowFrame.tsx"))
+          "rowOwed.current.set(key, (rowOwed.current.get(key) ?? 0) + 1)" in scan and "owed.current++" not in read("src/RowFrame.tsx"))
     check("вернулись на рабочий лист — та же строка, а не первая запись",
           "if (back ?? next) { putPlace((back ?? next)!);" in read("src/RowFrame.tsx"))
+    check("с чужого листа перелистнули на рабочий — накопленные сдвиги не пропали",
+          scan.count("        leaveRow(to);\n        go(to);") == 2 and "if (rowPlace.current?.file !== state.files[to]) {" in scan)
+    check("блок сменил размер — масштаб и строка прежние: просмотр по ссылке «скан» лист не увеличивает",
+          'v.addHandler("resize", resized);' in read("src/RowFrame.tsx"))
     check("лист не уезжает из блока: удержание Ctrl+↓ держат пределы",
           "applyConstraints(instant)" in read("src/RowFrame.tsx"))
     check("строка списка без скана на правке рамку тоже прячет",

@@ -211,6 +211,9 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
    *  23.12.2026). Списываются, когда рамка ответила на просьбу. */
   const rowOwed = useRef(new Map<string, number>());
   const rowAcked = useRef(-1);
+  /** Какое дело было на вкладке раздела — для ответа базы, пришедшего после
+   *  ухода на другую вкладку. */
+  const rowArch = useRef(new Map<number, number>());
   /** Запись открыта на правку на том же листе (`away` при этом нет). */
   const [rowHeld, setRowHeld] = useState(false);
   const rowPlace = useRef<RowPlace | null>(null);
@@ -723,6 +726,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         if (mine !== rowSeq.current) return;
         const got = readRow(v);
         rowSlot.current = { arch, section };
+        rowArch.current.set(section, arch);
         rowPlace.current = got.place;
         rowFrameRef.current = got.frame ?? defaultFrame(section === 4);
         setRowFrameState(rowFrameRef.current);
@@ -816,6 +820,17 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
           .catch((e) => report("Вид сканов не запомнен", e));
       }
     };
+    /** Перелистнули руками. Пришли на рабочий лист — то же, что «к набору»:
+     *  прежняя строка и сдвиги за сохранённое без рамки. На другой лист —
+     *  прежнюю строку не возвращать, и её сдвиги там ни к чему. */
+    const leaveRow = (to: number) => {
+      if (away === "edit" || rowHeld || visitBase.current) return;
+      if (rowPlace.current?.file !== state.files[to]) {
+        rowPlace.current = null;
+        rowOwed.current.delete(slotKey());
+      }
+      restoreRow();
+    };
     return {
       on, setOn, detached, showIn, year, dir: state.dir, files: state.files, otherCount: state.other.length,
       missing: state.missing, index: at, file, away, visiting, visitLabel, preview,
@@ -826,11 +841,10 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         // Листают после ссылки «скан» — значит, работают уже здесь: место
         // набора теперь тут. При правке записи место набора ждёт её конца.
         const wasAway = away !== null;
-        // Ушли с листа руками — прежнюю строку в рамку уже не возвращать.
-        if (away !== "edit" && !rowHeld && !visitBase.current) { rowPlace.current = null; restoreRow(); }
         // Скан другого года — только посмотреть: место набора не переезжает.
         if (away === "link" && !visitBase.current) settle();
         const to = Math.min(Math.max(0, count - 1), Math.max(0, at + by));
+        leaveRow(to);
         go(to);
         // Страница формы идёт за сканом, только если скан и правда сменился
         // и показан разворот набора, а не чужой записи.
@@ -873,8 +887,10 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         rememberRow();
       },
       rowSaved: (section) => {
-        if (!rowOnRef.current || section !== sectionRef.current || !rowSlot.current) return;
-        if (!on || rowHidden) rowOwed.current.set(slotKey(), (rowOwed.current.get(slotKey()) ?? 0) + 1);
+        if (!rowOnRef.current) return;
+        const away = section !== sectionRef.current || !rowSlot.current;
+        const key = away ? `${rowArch.current.get(section)}_${section}` : slotKey();
+        if (away || !on || rowHidden) rowOwed.current.set(key, (rowOwed.current.get(key) ?? 0) + 1);
         else if (detached) send("scan", "scan-row", { saved: true });
         else liveRow.saved?.();
       },
@@ -887,11 +903,11 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       goTo: (i, typed) => {
         if (placeLoading()) return;
         const wasAway = away !== null;
-        if (away !== "edit" && !rowHeld && !visitBase.current) { rowPlace.current = null; restoreRow(); }
         if (away === "link" && !visitBase.current) settle();
         // Номер из окна скана посчитан по его списку — обрезаем по своему
         // (ревьюер 26.11.2026: иначе «Стр.» ушла бы дальше кадра).
         const to = Math.min(Math.max(0, count - 1), Math.max(0, i));
+        leaveRow(to);
         go(to);
         // Номер набран руками — страница формы идёт за ним, как если бы до
         // кадра долистали стрелками (п. 29): по шагу на кадр.
@@ -1707,7 +1723,7 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
                   onClick={view((v) => v.viewport.setRotation((v.viewport.getRotation() + 90) % 360))} title="Повернуть на 90° по часовой стрелке"><span className="long">повернуть</span><span className="short" aria-hidden>⟳</span></button>
           <button type="button" className={scan.row.on ? "toggle small on" : "toggle small"} data-scan-row
                   aria-pressed={scan.row.on} {...keep} onClick={() => scan.setRowOn(!scan.row.on)}
-                  title={`Рамка строки. Подвиньте скан мышью, чтобы строка встала в рамку; после сохранения скан сам сдвинется на следующую. Подправить — ${ROW_KEY}. Высота и наклон — мышью за края рамки`}>
+                  title={`${scan.row.on ? "Убрать рамку строки" : "Рамка строки"}. Подвиньте скан мышью, чтобы строка встала в рамку; после сохранения скан сам сдвинется на следующую. Подправить — ${ROW_KEY}. Высота и наклон — мышью за края рамки`}>
             <span className="long">строка</span><span className="short" aria-hidden>▭</span>
           </button>
           <button type="button" className={scan.keepPlace ? "toggle small on" : "toggle small"} data-scan-keep

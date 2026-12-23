@@ -1023,6 +1023,7 @@ mod tests {
         // Папка — только у уходящего дела: при объединении она переходит.
         crate::parish::setting_set(&conn, &format!("scan_dir_case_{b}"), "/сканы/д2").unwrap();
         crate::parish::setting_set(&conn, &format!("scan_last_case_{b}_1"), "лист 7.jpg").unwrap();
+        crate::parish::setting_set(&conn, &format!("scan_row_case_{b}_1"), "{}").unwrap();
         crate::parish::setting_set(&conn, "tab_case_1", &b.to_string()).unwrap();
         let mut c = by_id(&conn, b).unwrap().unwrap();
         c.delo = Some("1".into());
@@ -1037,6 +1038,7 @@ mod tests {
         let get = |k: String| crate::parish::setting_get(&conn, &k).unwrap();
         assert_eq!(get(format!("scan_dir_case_{a}")).as_deref(), Some("/сканы/д2"), "папка ушедшего дела — оставленному");
         assert_eq!(get(format!("scan_last_case_{a}_1")).as_deref(), Some("лист 7.jpg"));
+        assert_eq!(get(format!("scan_row_case_{a}_1")).as_deref(), Some("{}"));
         assert_eq!(done.scan_note, None);
         assert_eq!(get(format!("scan_dir_case_{b}")), None, "настройки ушедшего дела убраны");
         assert_eq!(get("tab_case_1".into()), None, "вкладка на ушедшем деле — без дела");

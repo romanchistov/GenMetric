@@ -21,6 +21,15 @@ export const PAN_KEY = MAC ? "⌥+стрелки" : "Alt+стрелки";
 /** Крупнее и мельче (п. 50, Олег 30.11.2026). */
 export const ZOOM_KEY = MAC ? "⌘+«=» и ⌘+«−»" : "Alt+плюс и Alt+минус";
 
+/** Подправить строку в рамке скана (Олег 23.12.2026). На Mac Ctrl+↑ занят системой. */
+export const ROW_KEY = MAC ? "⌘+↑ и ⌘+↓" : "Ctrl+↑ и Ctrl+↓";
+
+/** Рамка строки: 1 — к строке ниже, −1 — выше, 0 — не она. */
+export function rowStep(e: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "key">, mac = MAC): -1 | 0 | 1 {
+  if (e.altKey || e.shiftKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return 0;
+  return e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+}
+
 /** Масштаб скана с клавиатуры (п. 50, Олег 30.11.2026: «"Alt+[плюс]" и
  *  "Alt+[минус]" на цифровой клаве масштаб больше меньше»): 1 — крупнее,
  *  −1 — мельче, 0 — не масштаб. По коду клавиши: цифровая клавиатура и, на

@@ -1289,7 +1289,14 @@ table.events tr.part b.what, table.events tr.clergy b.what { font-weight: 500; c
   .scantools .long { display: none; }
   .scantools .short { display: inline; }
 }
-.scanview { flex: 1 1 0; min-height: 0; }
+.scanstage { flex: 1 1 0; min-height: 0; position: relative; display: flex; }
+.scanview { flex: 1 1 0; min-width: 0; min-height: 0; }
+/* Рамка строки: слой пропускает мышь, кроме краёв. */
+.rowframe { position: absolute; inset: 0; pointer-events: none; }
+.rowdim { fill: rgba(20, 30, 40, 0.32); }
+.rowedge { stroke: var(--accent, #1f4e79); stroke-width: 1.5; }
+.rowgrab { stroke: transparent; stroke-width: 8; pointer-events: stroke; cursor: ns-resize; }
+.rowgrip { fill: #fff; stroke: var(--accent, #1f4e79); stroke-width: 1.5; pointer-events: all; cursor: ns-resize; }
 .scanempty {
   margin: auto;
   max-width: 30em;

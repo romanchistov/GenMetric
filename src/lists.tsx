@@ -490,6 +490,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
       // Новая строка — лист, открытый в скане; правка свой лист не меняет.
       if (editing === null) row.scan_file = scan.current(null);
       await invoke<number>("list_row_save", { row });
+      if (editing === null) scan.rowSaved();
       clear(true);
       const fioCol = cols.find((c) => c.kind === "fio");
       if (fioCol) fioGone.arm(rowVals[fioCol.id] ?? "");

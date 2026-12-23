@@ -903,6 +903,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
              `дела, с которым работала форма, больше нет — запись легла в дело ${
                done.fallback_year !== null ? `${done.fallback_year} года` : "без года"}; поставьте ей год, и она перейдёт в своё`);
       onSaved(done.case_id);
+      if (editingId === null) scanCtx.rowSaved();
       // Новая запись — сразу в список: счёт следующей считается по нему, а
       // перечитать список может не удаться (ревьюер 08.10.2026).
       if (editingId === null)

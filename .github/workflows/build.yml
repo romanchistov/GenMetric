@@ -130,6 +130,9 @@ jobs:
       - name: Проверить заглавные буквы в ИОФ
         run: node --experimental-strip-types scripts/test_names.mjs
 
+      - name: Проверить рамку строки на скане
+        run: node --experimental-strip-types scripts/test_scanrow.mjs
+
       - name: Собрать интерфейс
         run: npm run build
 

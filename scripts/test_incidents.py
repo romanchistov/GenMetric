@@ -1527,7 +1527,9 @@ def incident_20261012_otvet_romana_na_sborku_10_10():
           "pub fn rank_inside_pattern(" in read("src-tauri/core/src/lib.rs")
           and "genmetric_core::rank_inside_pattern(&kind, &pattern)" in main_rs)
     check("листание скана не сбрасывает память поиска; правка без поля скана не стирает привязку",
-          "if *at == before {\n                *at = after;" in main_rs
+          # С 23.12.2026 — общей функцией (рамка строки пишет так же); обе памяти.
+          main_rs[main_rs.find("fn keep_search_fresh("):].split("\n}\n")[0].count("if *at == before {\n            *at = after;") == 2
+          and "keep_search_fresh(" in main_rs[main_rs.find("fn scan_remember("):].split("\n}\n")[0]
           and "scan_file = CASE WHEN :keep_scan THEN scan_file ELSE :scan_file END" in statements
           and 'deserialize_with = "present"' in read("src-tauri/core/src/records.rs"))
     suggest = read("src/Suggest.tsx")
@@ -4578,6 +4580,33 @@ def incident_20261217_zamki_spiska():
     check("закрытое поле с перечнем: выбор не меняет, «▾» скрыта (ревьюер)",
           "if (lock?.on) { closeList(); return; }" in sug and "{browse && !lock?.on && (" in sug)
 
+def incident_20261216_ramka_stroki() -> None:
+    """16.12.2026. Рамка строки на скане (Олег): стоит на экране, лист едет.
+
+    Лист сдвигает только новая запись; клавиши — только при включённой рамке;
+    место строки пишется своему делу и память «Поиска» не сбрасывает.
+    Счёт — scripts/test_scanrow.mjs, вид — стенды s176, s177."""
+    for f in ("BirthForm", "MarriageForm", "DeathForm"):
+        t = strip_comments(read(f"src/{f}.tsx"))
+        check(f"{f}: строку сдвигает только сохранённая новая запись",
+              t.count("rowSaved()") == 1 and "onSaved(done.case_id);\n      if (editingId === null) scanCtx.rowSaved();" in t)
+    lists = strip_comments(read("src/lists.tsx"))
+    check("список: строку сдвигает только сохранённая новая строка",
+          lists.count("rowSaved()") == 1 and 'await invoke<number>("list_row_save", { row });\n      if (editing === null) scan.rowSaved();' in lists)
+    scan = strip_comments(read("src/scan.tsx"))
+    check("Ctrl+стрелки — полю, пока рамки нет (и в окне скана)",
+          "const line = rowShownRef.current ? rowStep(e) : 0;" in scan and "if (line !== 0 && rowShown.current)" in scan
+          and "rowShownRef.current = scan.row.on && !scan.row.hidden;" in scan)
+    check("рамка изначально выключена, настройка — общая",
+          "const [rowOn, setRowOnState] = useState(false);" in scan and '"ui_scan_row"' in read("src-tauri/core/src/parish.rs"))
+    check("место строки — делу, чья рамка прочитана, а не вкладке, на которую перешли",
+          "if (!rowSlot.current) return;" in scan and "rowSlot.current = null;" in scan)
+    rust = read("src-tauri/src/main.rs")
+    body = rust[rust.find("fn scan_row_remember("):]
+    check("запись места строки память «Поиска» не сбрасывает",
+          "keep_search_fresh(" in body[:body.find("\n}\n")] and "            scan_row_remember,\n" in rust)
+
+
 ИНЦИДЕНТЫ = [
     incident_20261223_vashe_slovo,
     incident_20261221_otchestvo_v_familiyu,
@@ -4738,6 +4767,7 @@ def incident_20261217_zamki_spiska():
     incident_20260915_neskolko_spiskov_razom,
     incident_20260918_razbor_stiraet_poslednyuyu_bukvu,
     incident_20260922_prichjt_bez_imeni,
+    incident_20261216_ramka_stroki,
 ]
 
 

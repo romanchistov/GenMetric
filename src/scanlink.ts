@@ -1,4 +1,5 @@
 import { report } from "./errors";
+import type { RowFrame, RowPlace } from "./scanrow";
 
 /**
  * Связь окна программы с окном скана (спека 2026-10-27-skan-oknom-i-dela).
@@ -57,6 +58,16 @@ export function listen<T>(event: string, fn: (payload: T) => void, ready?: () =>
   return () => { gone = true; off?.(); };
 }
 
+/** Рамка строки (спека 2026-12-23-ramka-stroki-na-skane). */
+export type ScanRow = {
+  on: boolean;
+  /** Показан чужой лист, запись на правке или не вкладка набора. */
+  hidden: boolean;
+  frame: RowFrame;
+  /** Просьба вернуть строку в рамку: новый номер — выполнить один раз. */
+  restore: { n: number; place: RowPlace | null };
+};
+
 /** Что окно скана показывает: состояние скана окна программы. */
 export type ScanSync = {
   on: boolean;
@@ -73,6 +84,7 @@ export type ScanSync = {
   /** Вид листов, когда в папке и картинки, и PDF (спринт 2 от 03.11.2026). */
   kind: "images" | "pdf" | null;
   bad: Record<string, string>;
+  row: ScanRow;
 };
 
 /** Действие человека в окне скана. */
@@ -86,6 +98,10 @@ export type ScanAct =
   | { kind: "pick" }
   | { kind: "back" }
   | { kind: "hide" }
+  /** Рамка строки: включена, переставлена, какая строка в ней. */
+  | { kind: "rowon"; on: boolean }
+  | { kind: "rowframe"; frame: RowFrame }
+  | { kind: "rowplace"; place: RowPlace; n: number }
   /** `at` — время нажатия по часам машины: очередь ставит по нему (п. 99). */
   | { kind: "type"; text: string; at?: number }
   /** Enter, Tab, Esc, Ctrl+Enter, нажатые в окне скана, — полю формы. */

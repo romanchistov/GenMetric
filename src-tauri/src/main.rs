@@ -2996,34 +2996,47 @@ fn scan_inherit(app: State<App>, from: i64, to: i64, arch: Option<i64>) -> Resul
 fn scan_remember(app: State<App>, year: Option<i64>, file: String, section: Option<i64>, arch: Option<i64>) -> Result<(), String> {
     let slot = scan_slot(year, arch);
     let last_key = scan_last_key(&slot, &file, section);
-    // Листание — запись в базу прихода, а память поиска сверяется по счётчику
-    // изменений соединения: каждое перелистывание заставляло бы перечитать все
-    // упоминания прихода. Место скана упоминаний не меняет — память, свежая
-    // до этой записи, остаётся свежей и после неё.
-    with_conn(&app, "Открытый скан", |conn| {
-        let before = genmetric_core::search::changes(conn)?;
+    with_conn(&app, "Открытый скан", |conn| keep_search_fresh(&app, conn, |conn| {
         parish::setting_set(conn, &last_key, &file)?;
         // И общее место года: вкладка, где в этом году ещё не листали,
         // начнёт с последнего открытого, а не с давнего (задача 3).
         if section.is_some() && section != Some(0) {
             parish::setting_set(conn, &scan_last_key(&slot, &file, None), &file)?;
         }
-        let after = genmetric_core::search::changes(conn)?;
-        let mut cache = app.search.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, _)) = cache.as_mut() {
-            if *at == before {
-                *at = after;
-            }
-        }
-        drop(cache);
-        let mut died = app.died.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, _)) = died.as_mut() {
-            if *at == before {
-                *at = after;
-            }
-        }
         Ok(())
-    })
+    }))
+}
+
+/// Рамка строки на скане: её вид и строка в ней — у дела и раздела.
+#[tauri::command]
+fn scan_row_remember(app: State<App>, arch: i64, section: i64, value: String) -> Result<(), String> {
+    with_conn(&app, "Строка на скане", |conn| keep_search_fresh(&app, conn, |conn| {
+        parish::setting_set(conn, &format!("scan_row_case_{arch}_{section}"), &value)
+    }))
+}
+
+/// Листание — запись в базу прихода, а память поиска сверяется по счётчику
+/// изменений соединения: каждое перелистывание заставляло бы перечитать все
+/// упоминания прихода. Место скана упоминаний не меняет — память, свежая
+/// до этой записи, остаётся свежей и после неё.
+fn keep_search_fresh(app: &App, conn: &Connection, write: impl FnOnce(&Connection) -> Result<(), String>) -> Result<(), String> {
+    let before = genmetric_core::search::changes(conn)?;
+    write(conn)?;
+    let after = genmetric_core::search::changes(conn)?;
+    let mut cache = app.search.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, _)) = cache.as_mut() {
+        if *at == before {
+            *at = after;
+        }
+    }
+    drop(cache);
+    let mut died = app.died.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, _)) = died.as_mut() {
+        if *at == before {
+            *at = after;
+        }
+    }
+    Ok(())
 }
 
 /// Блок скана включили — узкое окно расширяется на рабочую область экрана;
@@ -3772,6 +3785,7 @@ fn main() {
             scan_set_dir,
             scan_pick_dir,
             scan_remember,
+            scan_row_remember,
             scan_set_kind,
             scan_remember_kind,
             scan_window,

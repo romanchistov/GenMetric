@@ -46,9 +46,9 @@ const NAME_MAX: usize = 60;
 // ui_scan_on и ui_scan_form_width — блок скана и ширина колонки формы: вид
 // окна, общий для всех приходов. Папка сканов (scan_dir_<год>) — у прихода.
 // ui_scan_detached — скан отдельным окном (27.10.2026); ui_scan_left — скан
-// слева от формы (21.12.2026).
+// слева от формы (21.12.2026); ui_scan_row — рамка строки (23.12.2026).
 pub const COMMON_SETTINGS: &[&str] = &["ui_font_scale", "ui_one_column", "clergy_open", "familio_about",
-                                       "ui_scan_on", "ui_scan_form_width", "ui_scan_keep_place", "ui_scan_detached", "ui_scan_left",
+                                       "ui_scan_on", "ui_scan_form_width", "ui_scan_keep_place", "ui_scan_detached", "ui_scan_left", "ui_scan_row",
                                        "ui_entry_order",
                                        // Шаблоны колонок списков — общие для приходов (схема 18).
                                        "list_templates"];

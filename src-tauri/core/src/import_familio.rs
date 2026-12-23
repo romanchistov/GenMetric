@@ -550,7 +550,7 @@ impl Familio<'_> {
             }
             if parsed.patronymic.is_some() {
                 patr_modern = parsed.patronymic_modern.clone();
-            } else if let Some(p) = n.patr.as_ref().filter(|_| !role.starts_with("clergy")) {
+            } else if let Some(p) = n.patr.as_ref().filter(|_| !crate::records::is_clergy(role)) {
                 // Колонка «Отчество» — значит, отчество, даже если словарь его
                 // не знает: остаётся отчеством, как в файле, и идёт на сверку.
                 self.imp.unknown_patr_total += 1;
@@ -860,6 +860,7 @@ pub fn import_into(conn: &Connection, files: &[(String, Vec<u8>)]) -> Result<Imp
                      year.filter(|v| (1000..=2100).contains(v)))
                 };
                 let mut persons: Vec<PersonInput> = Vec::new();
+                let mut burial_place = None;
                 // Примечание записи (у браков и смертей — главного лица:
                 // примечания записи в этих формах нет).
                 let mut notes: Vec<String> = Vec::new();
@@ -1098,40 +1099,28 @@ pub fn import_into(conn: &Connection, files: &[(String, Vec<u8>)]) -> Result<Imp
                             p.kinship = Some(kinship);
                             persons.push(p);
                         }
-                        if let Some(where_) = g(51) {
-                            notes.push(format!("где погребён: {where_}"));
-                        }
+                        burial_place = g(51);
                     }
                 }
-                // Причт. У смертей исповедовал и погребал обычно один
-                // священник — тогда он один, с пометкой «исповедовал» (так
-                // выгрузка поставит его в обе колонки).
+                // Причт. Исповедовавший у смертей — в своём блоке (п. 113).
                 let clergy_cols: &[(u32, u32)] = match section {
                     1 => &[(60, 61), (64, 65), (66, 67)],
                     2 => &[(88, 89), (92, 93), (94, 95)],
                     _ => &[(43, 44), (47, 48), (49, 50)],
                 };
-                let mut clergy: Vec<(Option<String>, String, Option<String>)> = Vec::new();
-                for (rc, fc) in clergy_cols {
-                    if let Some(fio) = g(*fc) {
-                        clergy.push((g(*rc), fio, None));
-                    }
-                }
+                let mut clergy: Vec<(&str, i64, Option<String>, String)> = Vec::new();
                 if section == 3 {
                     if let Some(fio) = g(40) {
-                        let same = clergy.iter().position(|c| normalize(&c.1) == normalize(&fio));
-                        match same {
-                            Some(k) => clergy[k].2 = Some("исповедовал".into()),
-                            // В конец: выгрузка раскладывает причт по сану, и
-                            // первым священником должен остаться погребавший
-                            // (ревьюер 21.10.2026, Акшино, СМЕРТЬ, строка 475).
-                            None if clergy.len() < 3 => clergy.push((g(39), fio, Some("исповедовал".into()))),
-                            None => notes.push(format!("исповедовал: {}", [g(39), Some(fio)].into_iter().flatten()
-                                .collect::<Vec<_>>().join(" "))),
-                        }
+                        clergy.push(("confessor", 50, g(39), fio));
                     }
                 }
-                for (k, (rank, fio, note)) in clergy.into_iter().enumerate() {
+                let mut free = [("clergy1", 100), ("clergy2", 110), ("clergy3", 120)].into_iter();
+                for (rc, fc) in clergy_cols {
+                    if let Some((fio, (role, order))) = g(*fc).and_then(|fio| free.next().map(|slot| (fio, slot))) {
+                        clergy.push((role, order, g(*rc), fio));
+                    }
+                }
+                for (role, order, rank, fio) in clergy {
                     // «священник Алексей Оранский» (Шуя): звание внутри ФИО.
                     let mut words: Vec<&str> = fio.split_whitespace().collect();
                     let mut lead = Vec::new();
@@ -1140,8 +1129,7 @@ pub fn import_into(conn: &Connection, files: &[(String, Vec<u8>)]) -> Result<Imp
                     }
                     let rank = rank.or_else(|| Some(lead.join(" ")).filter(|v| !v.is_empty()));
                     let names = fam.split_fio(&words.join(" "), true)?;
-                    let role = ["clergy1", "clergy2", "clergy3"][k];
-                    if let Some(p) = fam.person(role, 100 + 10 * k as i64, names, Some("М".into()), rank, None, note)? {
+                    if let Some(p) = fam.person(role, order, names, Some("М".into()), rank, None, None)? {
                         persons.push(p);
                     }
                 }
@@ -1214,6 +1202,7 @@ pub fn import_into(conn: &Connection, files: &[(String, Vec<u8>)]) -> Result<Imp
                     note: entry_note,
                     uncertain: None,
                     scan_file: None,
+                    burial_place,
                     persons,
                 };
                 let key = twin_key(section, year, ed, em, &entry.persons);
@@ -1580,16 +1569,20 @@ mod tests {
         let death = |delo: &'static str, conf: &'static str| ("СМЕРТЬ", vec![
             (1, "1"), (2, "ГА"), (3, "56"), (5, delo), (7, "Тестово"), (9, "Никольская"), (11, "1"), (12, "муж"),
             (15, "1889"), (18, "1889"), (24, "Петр"), (26, "0,5"), (39, "священник"), (40, conf), (45, "Спасская"),
-            (46, "Старое Тестово"), (43, "священник"), (44, "Алексей Элпидинский"), (49, "псаломщик"), (50, "Иван Петров")]);
+            (46, "Старое Тестово"), (51, "на приходском кладбище"), (43, "священник"), (44, "Алексей Элпидинский"), (49, "псаломщик"), (50, "Иван Петров")]);
         let bytes = file(&[death("12", "Петр Лентовский"), death("13", "Алексей Элпидинский")]);
         let (path, conn) = fresh("clergy", &seed);
         import(&conn, &[("d.xlsx".into(), bytes)]);
         let text = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(text("SELECT group_concat(role_code || ':' || first_name || ' ' || surname || ':' || coalesce(note, ''), '; ')
                            FROM (SELECT * FROM person_mention WHERE role_code LIKE 'clergy%' AND entry_id = 1 ORDER BY sort_order)"),
-                   "clergy1:Алексей Элпидинский:; clergy2:Иван Петров:; clergy3:Петр Лентовский:исповедовал");
+                   "clergy1:Алексей Элпидинский:; clergy2:Иван Петров:");
+        assert_eq!(text("SELECT group_concat(first_name || ' ' || surname || ':' || rank || ':' || coalesce(note, ''), '; ')
+                           FROM (SELECT * FROM person_mention WHERE role_code = 'confessor' ORDER BY entry_id)"),
+                   "Петр Лентовский:священник:; Алексей Элпидинский:священник:", "исповедовавший — в своём блоке (п. 113)");
+        assert_eq!(text("SELECT group_concat(burial_place, '; ') FROM entry"), "на приходском кладбище; на приходском кладбище");
         assert_eq!(text("SELECT group_concat(coalesce(note, ''), '; ') FROM (SELECT * FROM person_mention WHERE role_code LIKE 'clergy%' AND entry_id = 2 ORDER BY sort_order)"),
-                   "исповедовал; ", "тот же священник — один, с пометкой");
+                   "; ", "пометок в причте импорт больше не ставит");
         let note = text("SELECT note FROM person_mention WHERE role_code = 'deceased' AND entry_id = 2");
         assert!(note.contains("церковь другого прихода (погребение): Спасская, Старое Тестово"), "{note}");
         assert_eq!(text("SELECT CAST(age_months AS TEXT) || '/' || age_text FROM person_mention WHERE role_code = 'deceased' AND entry_id = 1"), "6/0,5");
@@ -1636,7 +1629,7 @@ mod tests {
         let entry = EntryInput {
             id: Some(id), case_id: 1, section: 1, page: Some("5".into()), no_male: Some(1), no_female: None,
             event_day: None, event_month: None, event_year: e.0, rite_day: None, rite_month: None, rite_year: e.1,
-            note: None, uncertain: None, scan_file: None,
+            note: None, uncertain: None, burial_place: None, scan_file: None,
             persons: vec![fam_child(&conn)],
         };
         crate::records::save_entry(&conn, &entry).unwrap();

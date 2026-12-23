@@ -464,6 +464,8 @@ INSERT INTO temp.m_used SELECT DISTINCT 'confession', lower(trim(confession)) FR
 INSERT INTO temp.m_used SELECT DISTINCT 'kinship', lower(trim(kinship)) FROM main.person_mention WHERE trim(coalesce(kinship, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'marriage_order', lower(trim(marriage_order)) FROM main.person_mention WHERE trim(coalesce(marriage_order, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'death_cause', lower(trim(death_cause)) FROM main.person_mention WHERE trim(coalesce(death_cause, '')) <> '';
+-- Где погребён (схема 20, п. 113); колонку создаёт add_missing_columns.
+INSERT INTO temp.m_used SELECT DISTINCT 'burial_place', lower(trim(burial_place)) FROM main.entry WHERE trim(coalesce(burial_place, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'archive', lower(trim(archive)) FROM main.mk_case WHERE trim(coalesce(archive, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'church', lower(trim(church)) FROM main.mk_case WHERE trim(coalesce(church, '')) <> '';
 INSERT INTO temp.m_used SELECT DISTINCT 'uyezd', lower(trim(uyezd)) FROM main.mk_case WHERE trim(coalesce(uyezd, '')) <> '';
@@ -529,7 +531,7 @@ CREATE TEMP TABLE m_look AS
 SELECT l.id, l.kind, l.value_norm, lower(trim(l.value_norm)) AS k1, lower(trim(l.value)) AS k2
   FROM main.lookup l
  WHERE l.kind IN ('rank_m', 'rank_f', 'rank_clergy', 'confession', 'kinship', 'marriage_order',
-                  'death_cause', 'archive', 'church', 'uyezd', 'guberniya', 'volost', 'np_type');
+                  'death_cause', 'archive', 'church', 'uyezd', 'guberniya', 'volost', 'np_type', 'burial_place');
 UPDATE temp.m_look SET k1 = replace(k1, 'А', 'а'), k2 = replace(k2, 'А', 'а');
 UPDATE temp.m_look SET k1 = replace(k1, 'Б', 'б'), k2 = replace(k2, 'Б', 'б');
 UPDATE temp.m_look SET k1 = replace(k1, 'В', 'в'), k2 = replace(k2, 'В', 'в');

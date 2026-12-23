@@ -1729,6 +1729,14 @@ def resumed(driver, wait):
     field(driver, "ИОФ", dead).send_keys(Keys.ESCAPE)
     fill(driver, "Причина", "понос", dead)
     fill(driver, "Возраст", "1,5 мес", dead)
+    # Кто исповедовал и где погребён (п. 113, 23.12.2026) — изначально свёрнуты.
+    click(driver, d + "button[@data-fold-open='death_confessor']")
+    click(driver, d + "button[@data-fold-open='death_burial_place']")
+    conf = d + "section[@data-confessor]//"
+    fill(driver, "ИОФ", "Павел Ильин Лесков", conf)
+    field(driver, "ИОФ", conf).send_keys(Keys.ESCAPE)
+    fill(driver, "Где погребён", "на приходском кладбище", d)
+    field(driver, "Где погребён", d).send_keys(Keys.ESCAPE)
     time.sleep(0.8)  # разбор ИОФ — асинхронный
     # Память поиска (10.10.2026): упоминания прихода лежат в памяти программы.
     # Спрашиваем поиск до сохранения — память прочитана, умерших в ней нет —
@@ -1751,6 +1759,10 @@ def resumed(driver, wait):
     errorbar = [e.text for e in driver.find_elements(By.CSS_SELECTOR, ".errorbar")]
     check("запись о смерти сохранена", "Набрано смертей: 1" in block, " | ".join(errorbar))
     check("девочка — «№ ж. 3», умершая в строке", "№ ж. 3" in block and "Анна Иванова" in block)
+    check("п. 113: исповедовавший не переходит, «Где погребён» — переходит",
+          field(driver, "ИОФ", conf).get_attribute("value") == ""
+          and field(driver, "Где погребён", d).get_attribute("value") == "на приходском кладбище",
+          field(driver, "Где погребён", d).get_attribute("value"))
     check("причт общий и здесь", "Александр Рождественский" in clergy_shown(driver, ".death"),
           clergy_shown(driver, ".death"))
     edit_and_save(driver, wait, d, ".death", 4, "№ ж. 4")
@@ -1812,6 +1824,8 @@ def resumed(driver, wait):
         death = [v for r, v in xlsx_rows(path, "СМЕРТЬ").items() if r >= 4]
         check("СМЕРТЬ: две записи, одна без имени",
               len(death) == 2 and any("утонул в Волге" in v.values() for v in death), str(death)[:300])
+        check("СМЕРТЬ: AN исповедовавший, AY где погребён (п. 113)",
+              any(v.get("AN") == "Лесков Павел Ильин" and v.get("AY") == "на приходском кладбище" for v in death), str(death)[:300])
         about = xlsx_rows(path, "about")
         title = about.get(4, {}).get("B", "")
         check("about: название справочника по селу", "Борисоглебское" in title, f"«{title}»")

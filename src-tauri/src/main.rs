@@ -533,7 +533,7 @@ fn suggest(
                     }
                 }
             }
-            out.sort_by(|a, b| a.tier.cmp(&b.tier).then(b.count.cmp(&a.count)));
+            out.sort_by(|a, b| a.tier.min(4).cmp(&b.tier.min(4)).then(b.count.cmp(&a.count)));
         }
         // Закрытый перечень — в своём порядке, не по частоте (п. 64).
         out = genmetric_core::records::closed_list_order(conn, &kind, out, |r| r.value.as_str())?;
@@ -880,6 +880,8 @@ struct EntryBrief {
     /// Родитель умершего — «отец …» или «мать …» (Роман 30.11.2026): окно
     /// пишет его в строке младенца, как отца в «Рождениях».
     deceased_parent: Option<String>,
+    /// Где погребён (п. 113) — «продолжить с места».
+    burial_place: Option<String>,
     /// Место записи в порядке книги, с нуля (задача 19): по нему «Набрано»
     /// показывает «по книге». Сам список — по вводу: формы берут из него
     /// последнюю набранную запись.
@@ -2335,6 +2337,8 @@ struct EntryFull {
     scan_file: Option<String>,
     /// Архивное дело записи (схема 15) — скан из папки её дела.
     arch: Option<i64>,
+    /// Где погребён (схема 20, п. 113).
+    burial_place: Option<String>,
     persons: Vec<MentionOut>,
 }
 
@@ -2350,7 +2354,7 @@ fn entry_load(app: State<App>, id: i64) -> Result<EntryFull, String> {
                     id: r.get(0)?, page: r.get(1)?, no_male: r.get(2)?, no_female: r.get(3)?,
                     event_day: r.get(4)?, event_month: r.get(5)?, event_year: r.get(6)?,
                     rite_day: r.get(7)?, rite_month: r.get(8)?, rite_year: r.get(9)?,
-                    note: r.get(10)?, scan_file: r.get(11)?, arch: r.get(12)?, persons: Vec::new(),
+                    note: r.get(10)?, scan_file: r.get(11)?, arch: r.get(12)?, burial_place: r.get(13)?, persons: Vec::new(),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -2420,7 +2424,7 @@ fn entry_list(app: State<App>, section: i64, year: Option<i64>, last: Option<boo
                     clergy_noname: r.get::<_, i64>(10)? != 0,
                     groom: r.get(11)?, bride: r.get(12)?, deceased: r.get(13)?,
                     rite_year: r.get(14)?, scan_file: r.get(15)?, rite_day: r.get(16)?,
-                    deceased_gender: r.get(17)?, deceased_parent: r.get(18)?, book: 0,
+                    deceased_gender: r.get(17)?, deceased_parent: r.get(18)?, burial_place: r.get(19)?, book: 0,
                 })
             })
             .map_err(|e| e.to_string())?;

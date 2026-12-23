@@ -450,6 +450,15 @@ def main() -> int:
               "Кирей" in father and "Калинник" in father and "Кантакист" in father and "Кантакист" in mother,
               str(father[:12]))
 
+        # П. 221 (Роман 23.12.2026): слово, добавленное человеком, подписывалось
+        # «словарь». Подпись своя, а место в списке — прежнее, среди словарных.
+        db.execute("INSERT INTO lookup (kind, value, value_norm, origin) VALUES "
+                   "('death_cause', 'горжа', 'горжа', 'user'), ('death_cause', 'горжаа', 'горжаа', 'seed')")
+        got = [tuple(r[:2]) for r in db.execute(build(sql, "death_cause"),
+                                                {"kind": "death_cause", "prefix": like_prefix("горж"), "limit": 8}).fetchall()]
+        check("п. 221: своё слово — ярус 5, слово поставки — 4, порядок общий",
+              got == [("горжа", 5), ("горжаа", 4)], str(got))
+
         db.close()
 
     # Первая выборка пунктов до place_order (Бэклог р. 2, п. 1, 19.11.2026):

@@ -22,7 +22,7 @@ fn s<E: std::fmt::Display>(e: E) -> String {
 /// фамилия, имя и отчество (с 17.11.2026, П3: у Олега «владимир» со строчной
 /// — искал среди 749 записей вручную). У имени и отчества замена ставит и
 /// современное написание из словаря — как при правке в форме.
-pub const FIELDS: [&str; 6] = ["rank", "death_cause", "kinship", "surname", "first_name", "patronymic"];
+pub const FIELDS: [&str; 7] = ["rank", "death_cause", "kinship", "surname", "first_name", "patronymic", "burial_place"];
 
 fn check_field(field: &str) -> Result<(), String> {
     if FIELDS.contains(&field) { Ok(()) } else { Err(format!("поле «{field}» заменять нельзя")) }
@@ -130,7 +130,12 @@ pub fn replace(conn: &Connection, field: &str, old: &str, new: &str) -> Result<u
     for id in ids {
         let Some(mut entry) = crate::merge::entry_input(&tx, id)? else { continue };
         let mut changed = false;
-        for p in &mut entry.persons {
+        // Где погребён (п. 113) — у записи, не у человека.
+        if field == "burial_place" && entry.burial_place.as_deref().map(str::trim) == Some(old) {
+            entry.burial_place = Some(new.to_string());
+            changed = true;
+        }
+        for p in entry.persons.iter_mut().filter(|_| field != "burial_place") {
             let v = slot(p, field);
             if v.as_deref().map(str::trim) == Some(old) {
                 *v = Some(new.to_string());

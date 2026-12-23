@@ -113,7 +113,7 @@ class Book:
                     event_day=None, event_month=None, event_year=None,
                     rite_day=None, rite_month=None, rite_year=None, note=None, uncertain=None, created_by=None)
         base.update(e)
-        entry_id = self.db.execute(self.sql["entry_insert"], {"scan_file": None, **base}).lastrowid
+        entry_id = self.db.execute(self.sql["entry_insert"], {"scan_file": None, "burial_place": None, **base}).lastrowid
         for i, p in enumerate(persons):
             m = dict(entry_id=entry_id, role_code=None, sort_order=i, surname=None, first_name=None,
                      patronymic=None, surname_modern=None, first_name_modern=None, patronymic_modern=None,
@@ -389,6 +389,30 @@ def main() -> int:
         mkw = [r[3] for r in rows(db, sql, "excel_mk") if "свидетель смерти" in str(r[3])]
         check("Excel «МК»: свидетелей смерти там нет (кода роли у индексатора нет)", mkw == [], str(mkw))
         db.execute("DELETE FROM person_mention WHERE role_code LIKE 'death_witness%'")
+        # П. 113 (23.12.2026): свои поля «Кто исповедовал» и «Где погребён»
+        # сильнее старой пометки «исповедовал» у причта; запись одна.
+        db.executescript(sql["export_prepare"])
+        old = [[v(c) for c in ("AM", "AN", "AY")] for r in [rows(db, sql, "familio_death")[0]]][0]
+        db.execute("UPDATE entry SET burial_place = ' на приходском кладбище ' WHERE id = ?", (aid,))
+        db.execute("INSERT INTO person_mention (entry_id, role_code, sort_order, first_name, patronymic, surname, rank, gender) "
+                   "VALUES (?, 'confessor', 50, 'Павел', 'Ильин', 'Лесков', 'иеромонах', 'М')", (aid,))
+        db.executescript(sql["export_prepare"])
+        got = rows(db, sql, "familio_death")
+        r = got[0]
+        check("п. 113: AM/AN — из «Кто исповедовал», а не из пометки причта; AY — где погребён",
+              [v("AM"), v("AN"), v("AY")] == ["иеромонах", "Лесков Павел Ильин", "на приходском кладбище"], str([v("AM"), v("AN"), v("AY")]))
+        check("п. 113: строк смерти столько же, без полей — как раньше",
+              len(got) == len(deaths) and old == ["священник", "Александр Рождественский", None], f"{len(got)}, {old}")
+        check("п. 113: пометка причта не потеряна, исповедовавший не попал в причт",
+              "Александр Рождественский: исповедовал" in (v("AZ") or "")
+              and "Лесков Павел Ильин" not in [v(c) for c in ("AR", "AV", "AX")], str(v("AZ")))
+        xr = [c for x in db.execute("SELECT * FROM x_row WHERE entry_id = ?", (aid,)).fetchall() for c in x if isinstance(c, str)]
+        check("п. 113: Excel — оба значения в «Прим.» умершего",
+              any("Исповедовал: иеромонах " in c and "Лесков" in c and "Погребён: на приходском кладбище" in c for c in xr), str(xr))
+        check("п. 113: Excel «МК» — исповедовавшего нет (кода роли у индексатора нет)",
+              not [x for x in rows(db, sql, "excel_mk") if "Лесков" in str(x[:13])])
+        db.execute("DELETE FROM person_mention WHERE role_code = 'confessor'")
+        db.execute("UPDATE entry SET burial_place = NULL WHERE id = ?", (aid,))
         db.executescript(sql["export_prepare"])
         check("BA комментарий: «Анна» не отличается, отец — в старой форме", v("BA") == "Имена в МК: Иван Петров",
               str(v("BA")))

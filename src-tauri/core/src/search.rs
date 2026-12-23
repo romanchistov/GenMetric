@@ -383,7 +383,7 @@ fn kind_of(role: &str) -> Kind {
     match role {
         "child" => Kind::Child,
         "groom" | "bride" | "father" | "mother" | "deceased" => Kind::Own,
-        r if r.starts_with("clergy") => Kind::Clergy,
+        r if crate::records::is_clergy(r) => Kind::Clergy,
         _ => Kind::Part,
     }
 }
@@ -394,6 +394,8 @@ fn kind_of(role: &str) -> Kind {
 /// идут с родственниками своей стороны — отдельной галочки у них нет.
 pub fn role_class(role: &str) -> &str {
     match role.trim_end_matches(|c: char| c.is_ascii_digit()) {
+        // Исповедовавший (п. 113) — с причтом: отдельной галочки нет.
+        "confessor" => "clergy",
         "groom_parent" => "groom_relative",
         "bride_parent" => "bride_relative",
         "deceased_parent" | "deceased_spouse" => "deceased_relative",
@@ -481,7 +483,7 @@ fn load(conn: &Connection) -> Result<Vec<Row>, String> {
             };
             // Причт — с селом церкви из «Дела», только при чтении: в запись и
             // выгрузки его НП не идёт (Роман 16.10.2026, ответ 8).
-            if row.place.is_empty() && row.role.starts_with("clergy") {
+            if row.place.is_empty() && crate::records::is_clergy(&row.role) {
                 row.place = text(r, 30)?;
             }
             row.maiden = text(r, 29)?;
@@ -1180,7 +1182,7 @@ mod tests {
         EntryInput {
             id: None, case_id: 1, section, page: Some(page.into()), no_male: Some(1), no_female: None,
             event_day: Some(day), event_month: Some(month), event_year: Some(year), rite_day: None, rite_month: None,
-            rite_year: if section == 2 { None } else { Some(year) }, note: None, uncertain: None, scan_file: None, persons,
+            rite_year: if section == 2 { None } else { Some(year) }, note: None, uncertain: None, burial_place: None, scan_file: None, persons,
         }
     }
 
@@ -1767,6 +1769,40 @@ mod tests {
         let pavel = find("павел ильич");
         assert_eq!(pavel.len(), 2);
         assert!(pavel.iter().all(|h| open(h).possible.is_empty()), "жёны разные — не тот же");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Пп. 189, 190 (23.12.2026): тёзка прежней жены и жена без отчества —
+    /// не доказательство, что мужья с похожими фамилиями один человек.
+    #[test]
+    fn misspelled_surname_needs_same_wife() {
+        let Some((path, conn)) = fresh("family189") else { return };
+        let ilya = ("Ильин", "Ильич");
+        let man = |role: &str, first: &str, sur: &str| person(role, 20, (first, ilya.0, sur), (first, ilya.1), "Тестово", "крестьянин", "М");
+        let wife = |role: &str, first: &str, patr: (&str, &str)| person(role, 30, (first, patr.0, ""), (first, patr.1), "Тестово", "", "Ж");
+        let birth = |year: i64, f: PersonInput, m: PersonInput| { save_entry(&conn, &entry(1, year, 1, 3, "1", vec![person("child", 10, ("Нил", "", ""), ("Нил", ""), "", "", "М"), f, m])).unwrap(); };
+        let wedding = |year: i64, g: PersonInput, b: PersonInput| { save_entry(&conn, &entry(2, year, 1, 2, "2", vec![g, b])).unwrap(); };
+        let ivan = ("Иванова", "Ивановна");
+        // 189: Ипполитов уже был женат на Анне, а Политов венчался с Анной позже.
+        birth(1890, man("father", "Петр", "Ипполитов"), wife("mother", "Анна", ivan));
+        wedding(1893, man("groom", "Петр", "Политов"), wife("bride", "Анна", ivan));
+        // Венчание раньше детей — та же жена, одно досье.
+        wedding(1889, man("groom", "Павел", "Ипполитов"), wife("bride", "Анна", ivan));
+        birth(1891, man("father", "Павел", "Политов"), wife("mother", "Анна", ivan));
+        // 190: у жены нет отчества.
+        birth(1890, man("father", "Семен", "Балашев"), wife("mother", "Марфа", ivan));
+        birth(1892, man("father", "Семен", "Балашов"), wife("mother", "Марфа", ("", "")));
+        // Фамилия другая — без отчества жены пары нет.
+        birth(1890, man("father", "Фома", "Носов"), wife("mother", "Марфа", ivan));
+        birth(1892, man("father", "Фома", "Кротов"), wife("mother", "Марфа", ("", "")));
+        let index = Index::load(&conn).unwrap();
+        let look = |q: &str| find_in(&index, &Filter { query: q.into(), ..all() }).persons.iter()
+            .map(|h| dossier_in(&index, &h.key, &h.place, &all()).possible.len()).collect::<Vec<_>>();
+        assert_eq!(look("петр ильич"), vec![1, 1], "тёзка прежней жены — «возможно»");
+        assert_eq!(look("павел ильич"), vec![0], "та же жена — одно досье");
+        assert_eq!(look("семен ильич"), vec![1, 1], "жена без отчества — «возможно»");
+        assert_eq!(look("фома ильич"), vec![0, 0]);
         drop(conn);
         let _ = std::fs::remove_file(path);
     }
@@ -2641,7 +2677,7 @@ mod tests {
         // Задача 8: сколько персон без своего рождения получают примерный год.
         let (mut about_ok, mut about_period, mut about_none) = (0, 0, 0);
         for (n, p) in index.persons.iter().enumerate() {
-            if p.merged_into.is_some() || p.birth.is_some() || p.rows.iter().all(|&i| index.rows[i].role.starts_with("clergy")) {
+            if p.merged_into.is_some() || p.birth.is_some() || p.rows.iter().all(|&i| crate::records::is_clergy(&index.rows[i].role)) {
                 continue;
             }
             match index.born_about(n) {

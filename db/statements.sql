@@ -606,16 +606,16 @@ SELECT parish_key FROM mk_case WHERE coalesce(parish_key, '') <> '' ORDER BY id 
 -- @entry_insert
 INSERT INTO entry (case_id, section, page, no_male, no_female,
                    event_day, event_month, event_year,
-                   rite_day, rite_month, rite_year, note, uncertain, created_by, scan_file)
+                   rite_day, rite_month, rite_year, note, uncertain, created_by, scan_file, burial_place)
 VALUES (:case_id, :section, :page, :no_male, :no_female,
         :event_day, :event_month, :event_year,
-        :rite_day, :rite_month, :rite_year, :note, :uncertain, :created_by, :scan_file);
+        :rite_day, :rite_month, :rite_year, :note, :uncertain, :created_by, :scan_file, :burial_place);
 
 -- @entry_update
 UPDATE entry SET case_id = :case_id, page = :page, no_male = :no_male, no_female = :no_female,
                  event_day = :event_day, event_month = :event_month, event_year = :event_year,
                  rite_day = :rite_day, rite_month = :rite_month, rite_year = :rite_year,
-                 note = :note, uncertain = :uncertain,
+                 note = :note, uncertain = :uncertain, burial_place = :burial_place,
                  -- :keep_scan = 1 — вызывающий поля скана не прислал: привязка
                  -- записи к развороту остаётся как была (12.10.2026).
                  scan_file = CASE WHEN :keep_scan THEN scan_file ELSE :scan_file END,
@@ -637,6 +637,10 @@ SELECT m.role_code, m.first_name, m.patronymic, m.surname, m.rank, p.name, e.cas
        m.gender, m.kinship, m.death_cause, m.marriage_order, m.confession, m.kin_of
   FROM person_mention m JOIN entry e ON e.id = m.entry_id LEFT JOIN place p ON p.id = m.place_id
  WHERE m.entry_id = :entry_id;
+
+-- @burial_before_edit
+-- Где погребён (п. 113) — до правки: вклад в частоты снимается, как у людей записи.
+SELECT burial_place, case_id FROM entry WHERE id = :id;
 
 -- @usage_unbump
 -- Обратное usage_bump: частота минус один; дошла до нуля — строки нет.
@@ -1135,7 +1139,7 @@ ON CONFLICT(kind, scope, scope_key, value) DO UPDATE SET
 SELECT trim(surname) AS surname, count(*) AS n
   FROM person_mention
  WHERE trim(coalesce(surname, '')) <> ''
-   AND role_code NOT LIKE 'clergy%'   -- причт повторяется в каждой записи
+   AND role_code NOT LIKE 'clergy%' AND role_code <> 'confessor'   -- причт повторяется в каждой записи
  GROUP BY trim(surname);
 
 -- @usage_set
@@ -1251,7 +1255,7 @@ SELECT trim(m.rank), count(*) FROM person_mention m
  WHERE m.entry_id IN (SELECT e.id FROM mk_case k JOIN entry e ON e.case_id = k.id
                        WHERE k.year BETWEEN :year - 1 AND :year + 1)
    AND trim(coalesce(m.rank, '')) <> '' AND m.gender = :gender
-   AND m.role_code NOT LIKE 'clergy%' AND m.role_code <> 'deceased_relative'
+   AND m.role_code NOT LIKE 'clergy%' AND m.role_code NOT IN ('deceased_relative', 'confessor')
  GROUP BY trim(m.rank);
 
 -- @place_by_surname
@@ -1354,7 +1358,9 @@ SELECT e.id, e.page, e.no_male, e.no_female,
                               AND trim(coalesce(d.patronymic, '')) <> '')
            AND (m.kinship LIKE 'отец%' OR m.kinship LIKE 'Отец%' OR m.kinship LIKE 'мать%' OR m.kinship LIKE 'Мать%')
            AND trim(coalesce(m.first_name, '') || coalesce(m.surname, '')) <> ''
-         ORDER BY CASE WHEN substr(m.kinship, 1, 1) IN ('о', 'О') THEN 0 ELSE 1 END, m.sort_order LIMIT 1) AS deceased_parent
+         ORDER BY CASE WHEN substr(m.kinship, 1, 1) IN ('о', 'О') THEN 0 ELSE 1 END, m.sort_order LIMIT 1) AS deceased_parent,
+       -- Где погребён (п. 113) — форма продолжает с ним.
+       e.burial_place
   FROM entry e
  -- Записи года книги (:year), а не всего прихода: после импорта из Excel в
  -- списке иначе была бы тысяча строк. :last = 1 — одна последняя запись
@@ -1378,7 +1384,7 @@ SELECT e.id, e.page, e.no_male, e.no_female,
 -- показывает из папки её дела.
 SELECT id, page, no_male, no_female, event_day, event_month, event_year,
        rite_day, rite_month, rite_year, note, scan_file,
-       (SELECT arch_id FROM mk_case WHERE mk_case.id = entry.case_id) AS arch
+       (SELECT arch_id FROM mk_case WHERE mk_case.id = entry.case_id) AS arch, burial_place
   FROM entry
  WHERE id = :id;
 
@@ -1458,8 +1464,10 @@ WITH ranked AS (
 -- При равной частоте короче — раньше: «Мари» в пустом приходе давала шесть
 -- строк по алфавиту (Мариав … Марианна), и «Мария» за них не помещалась
 -- (Роман 20.10.2026). Слово, ближе всего к набранному, — первым.
-SELECT value, min(tier) AS tier, max(count) AS cnt
-  FROM ranked GROUP BY value ORDER BY tier, cnt DESC, length(value), value LIMIT :limit;
+SELECT value, min(ranked.tier) AS tier, max(count) AS cnt
+  FROM ranked GROUP BY value
+ -- Ярус 5 — слово, добавленное человеком (п. 221): стоит вместе со словарными.
+ ORDER BY min(min(ranked.tier), 4), cnt DESC, length(value), value LIMIT :limit;
 
 -- @usage_gender_filter
 -- Подставляется в suggest_ranked (место в фигурных скобках) для имён и отчеств.
@@ -1537,7 +1545,7 @@ AND (:gender IS NULL OR :gender NOT IN ('М', 'Ж')
 -- @suggest_surname
 -- Словарная ветка для фамилий — перечень lookup (его пополняет сохранение
 -- записи). К запросу дописывается surname_gender_filter.
-SELECT value, 4, 0 FROM lookup
+SELECT value, CASE origin WHEN 'user' THEN 5 ELSE 4 END, 0 FROM lookup
  WHERE kind = :kind AND value_norm LIKE :prefix ESCAPE '\'
 
 -- @suggest_first_name
@@ -1627,7 +1635,7 @@ SELECT form, 3, 0 FROM name_alias
 -- @suggest_place
 -- Населённые пункты живут в своей таблице, а не в плоских перечнях: у них
 -- губерния, уезд, волость и ссылка на Familio.
-SELECT name, 4, 0 FROM place WHERE name_norm LIKE :prefix ESCAPE '\'
+SELECT name, CASE origin WHEN 'seed' THEN 4 ELSE 5 END, 0 FROM place WHERE name_norm LIKE :prefix ESCAPE '\'
 
 -- @place_where
 -- Тип, волость, уезд и губерния пункта — второй строкой подсказки НП (Роман
@@ -1638,7 +1646,7 @@ SELECT np_type, volost, uyezd, guberniya FROM place WHERE name_norm = :name_norm
           (np_type IS NULL OR trim(np_type) = ''), (origin = 'archive'), id LIMIT 1;
 
 -- @suggest_lookup
-SELECT value, 4, 0 FROM lookup
+SELECT value, CASE origin WHEN 'user' THEN 5 ELSE 4 END, 0 FROM lookup
  WHERE kind = :kind AND value_norm LIKE :prefix ESCAPE '\'
 
 -- @person_remember
@@ -1980,7 +1988,7 @@ SELECT c.id, c.archive, c.fond, c.opis, c.delo, c.church, c.village, c.uyezd, c.
 -- @merge_entries
 -- Записи целиком: все (:id пуст) или одна.
 SELECT id, case_id, section, page, no_male, no_female, event_day, event_month, event_year,
-       rite_day, rite_month, rite_year, note, uncertain, scan_file
+       rite_day, rite_month, rite_year, note, uncertain, scan_file, burial_place
   FROM entry
  WHERE id BETWEEN coalesce(:id, -9223372036854775808) AND coalesce(:id, 9223372036854775807)
  ORDER BY id;
@@ -2572,7 +2580,9 @@ WITH c0 AS (
     -- Исповедь — только у смертей (ревьюер 21.10.2026: у рождений и браков
     -- колонки «исповедовал» нет, и такой человек пропал бы из выгрузки).
     SELECT x.entry_id, x.id, x.sort_order, x.clergy_cat AS cat, x.rank, x.fio_book AS fio, x.note_clean,
-           e.section = 3 AND coalesce(x.note_clean, '') LIKE '%сповед%' AS confessor
+           -- Заполнен свой блок «Кто исповедовал» (п. 113) — пометка причта не в счёт.
+           e.section = 3 AND coalesce(x.note_clean, '') LIKE '%сповед%'
+           AND NOT EXISTS (SELECT 1 FROM x_person b WHERE b.entry_id = e.id AND b.role_code = 'confessor' AND b.iof_b <> '') AS confessor
       FROM x_person x JOIN entry e ON e.id = x.entry_id
      WHERE x.role_code LIKE 'clergy%' AND x.iof_b <> ''
 ),
@@ -2651,7 +2661,7 @@ SELECT e.id AS entry_id,
               FROM x_person p
               LEFT JOIN x_person f ON p.role_code = 'child' AND f.entry_id = p.entry_id AND f.role_code = 'father'
               LEFT JOIN x_patr d ON d.name = f.first_m
-             WHERE p.entry_id = e.id AND p.iof_doc <> '' AND p.role_code NOT LIKE 'clergy%'
+             WHERE p.entry_id = e.id AND p.iof_doc <> '' AND p.role_code NOT LIKE 'clergy%' AND p.role_code <> 'confessor'
                AND p.iof_doc <> trim(coalesce(p.first_m || ' ', '')
                      || coalesce(CASE WHEN p.role_code = 'child'
                                       THEN CASE WHEN p.gender = 'Ж' THEN d.patr_f ELSE d.patr_m END
@@ -2677,6 +2687,7 @@ SELECT e.id AS entry_id,
                            -- ИОФ, первый по порядку): пометка второго иначе пропала бы
                            -- из выгрузки (ревьюер 16.12.2026).
                            e.section = 3 AND p.role_code LIKE 'clergy%' AND p.note_clean LIKE '%сповед%' AND p.iof_b <> ''
+                           AND NOT EXISTS (SELECT 1 FROM x_person b WHERE b.entry_id = p.entry_id AND b.role_code = 'confessor' AND b.iof_b <> '')
                            AND NOT EXISTS (SELECT 1 FROM x_person q
                                             WHERE q.entry_id = p.entry_id AND q.role_code LIKE 'clergy%' AND q.iof_b <> ''
                                               AND q.note_clean LIKE '%сповед%'
@@ -2693,6 +2704,15 @@ SELECT e.id AS entry_id,
               FROM x_person p
              WHERE p.entry_id = e.id AND p.role_code LIKE 'death_witness%' AND p.iof_doc <> ''
              ORDER BY p.sort_order, p.id)) AS witnesses,
+       -- Кто исповедовал и где погребён (п. 113): у Familio свои колонки, у
+       -- индексатора нет — в «Прим.» умершего.
+       nullif(coalesce((SELECT 'Исповедовал: ' || group_concat(txt, '; ') FROM (
+            SELECT coalesce(p.rank || ' ', '') || p.iof_doc || coalesce(' (' || p.note_clean || ')', '') AS txt
+              FROM x_person p WHERE p.entry_id = e.id AND p.role_code = 'confessor' AND p.iof_doc <> ''
+             ORDER BY p.sort_order, p.id)), '')
+              || CASE WHEN trim(coalesce(e.burial_place, '')) = '' THEN ''
+                      ELSE CASE WHEN EXISTS (SELECT 1 FROM x_person p WHERE p.entry_id = e.id AND p.role_code = 'confessor' AND p.iof_doc <> '')
+                                THEN '; ' ELSE '' END || 'Погребён: ' || trim(e.burial_place) END, '') AS rites,
        -- Родственники восприемника, родителя, поручителя (задача 7): у
        -- индексатора колонок нет — в «Прим.» отца (рождения) и жениха (браки).
        -- «Родственники: восприемника №2, муж — крестьянин Иван Петров (Малово)».
@@ -2803,7 +2823,7 @@ SELECT d.id, d.section,
        u.place, u.rank, nullif(u.iof_doc, ''), u.confession,
        -- «Прим.» умершего у индексатора — «от чего умер». Свидетели смерти
        -- (с 06.11.2026) — туда же: своих колонок у индексатора нет.
-       nullif(trim(coalesce(u.death_cause, '') || coalesce('; ' || u.note_clean, '') || coalesce('; ' || tw.witnesses, ''), '; '), ''),
+       nullif(trim(coalesce(u.death_cause, '') || coalesce('; ' || u.note_clean, '') || coalesce('; ' || tw.witnesses, '') || coalesce('; ' || tw.rites, ''), '; '), ''),
        coalesce(u.age_text, u.age_years),
        -- «Прим.» родственника в строке 2 шапки — «отец, супруг»: родство.
        r.place, r.rank, nullif(r.iof_doc, ''), r.confession,
@@ -2971,7 +2991,8 @@ SELECT row_number() OVER (ORDER BY e.book_year, e.pos, e.id),
 -- @familio_death
 -- Лист СМЕРТЬ: 53 колонки A…BA. Родство — из родства родственника (у
 -- индексатора сюда попадало его примечание). Погребение совершал — священник;
--- исповедовал — тот из причта, у кого в примечании «исповед». Умерший без
+-- исповедовал — свой блок формы (п. 113), без него — тот из причта, у кого в
+-- примечании «исповед». Где погребён — AY. Умерший без
 -- имени («личность не установлена») выгружается без ИОФ, со званием.
 SELECT row_number() OVER (ORDER BY e.book_year, e.pos, e.id),
        e.archive, e.fond, e.opis, e.delo, e.page,
@@ -2983,10 +3004,10 @@ SELECT row_number() OVER (ORDER BY e.book_year, e.pos, e.id),
        u.age_years, u.age_months, u.age_weeks, u.age_days,
        r.kinship, r.place, r.place_full, r.rank, r.surname_base, r.maiden, r.first_m, r.patr_m,
        u.death_cause,
-       kc.rank, kc.fio, NULL, NULL,
+       CASE WHEN kb.id IS NULL THEN kc.rank ELSE kb.rank END, CASE WHEN kb.id IS NULL THEN kc.fio ELSE kb.fio_book END, NULL, NULL,
        k1.rank, k1.fio, NULL, NULL,
        k2.rank, k2.fio, k3.rank, k3.fio,
-       NULL,
+       (SELECT nullif(trim(b.burial_place), '') FROM entry b WHERE b.id = e.id),
        nullif(trim(coalesce(t.notes, '') || coalesce('; ' || t.witnesses, ''), '; '), ''), t.author
   FROM x_entry e
   LEFT JOIN x_person u ON u.entry_id = e.id AND u.role_code = 'deceased'
@@ -2997,6 +3018,8 @@ SELECT row_number() OVER (ORDER BY e.book_year, e.pos, e.id),
   LEFT JOIN (SELECT entry_id, min(slot) AS slot FROM x_clergy WHERE note_clean LIKE '%сповед%' GROUP BY entry_id) kcs
          ON kcs.entry_id = e.id
   LEFT JOIN x_clergy kc ON kc.entry_id = e.id AND kc.slot = kcs.slot
+  -- Блок «Кто исповедовал» (п. 113) главнее прежней пометки в причте.
+  LEFT JOIN x_person kb ON kb.entry_id = e.id AND kb.role_code = 'confessor' AND kb.iof_b <> ''
   LEFT JOIN x_text t ON t.entry_id = e.id
  WHERE e.section = 3
    AND (:years = '[]' OR e.book_year IN (SELECT value FROM json_each(:years)))
@@ -3157,7 +3180,7 @@ WITH p AS (
       FROM x_person x
       JOIN x_entry e ON e.id = x.entry_id
       LEFT JOIN x_person f ON f.entry_id = x.entry_id AND f.role_code = 'father'
-     WHERE x.role_code NOT LIKE 'clergy%'
+     WHERE x.role_code NOT LIKE 'clergy%' AND x.role_code <> 'confessor'
        -- Свидетели смерти (06.11.2026) — только в «Прим.» умершего: кода
        -- роли у индексатора для них нет (ревьюер 06.11.2026).
        AND x.role_code NOT LIKE 'death_witness%'
@@ -3303,13 +3326,15 @@ SELECT name, base_name, variant FROM name_dict;
 -- @replace_values
 -- «Найти в записях» (Роман 12.11.2026: «головая боль» в подсказке помечена
 -- «введено», а найти запись нельзя): написания поля и в скольких записях.
--- Поле — одно из шести (имя и отчество — с 17.11.2026, П3); отбор по набранному без регистра и «ё» — в Rust
+-- Поле — одно из семи (где погребён — с 23.12.2026, п. 113; имя и отчество — с 17.11.2026, П3); отбор по набранному без регистра и «ё» — в Rust
 -- (кириллица, см. грабли про lower()).
 SELECT v, count(DISTINCT entry_id) AS n
   FROM (SELECT entry_id,
                CASE :field WHEN 'rank' THEN rank WHEN 'death_cause' THEN death_cause
                            WHEN 'kinship' THEN kinship WHEN 'surname' THEN surname
-                           WHEN 'first_name' THEN first_name WHEN 'patronymic' THEN patronymic END AS v
+                           WHEN 'first_name' THEN first_name WHEN 'patronymic' THEN patronymic
+                           WHEN 'burial_place' THEN CASE WHEN role_code = 'deceased' THEN
+                                (SELECT e.burial_place FROM entry e WHERE e.id = person_mention.entry_id) END END AS v
           FROM person_mention)
  WHERE v IS NOT NULL AND trim(v) <> ''
  GROUP BY v;
@@ -3325,7 +3350,8 @@ SELECT m.entry_id, e.section, coalesce(e.rite_year, e.event_year, c.year) AS yea
   LEFT JOIN mk_case c ON c.id = e.case_id
  WHERE trim(CASE :field WHEN 'rank' THEN m.rank WHEN 'death_cause' THEN m.death_cause
                         WHEN 'kinship' THEN m.kinship WHEN 'surname' THEN m.surname
-                        WHEN 'first_name' THEN m.first_name WHEN 'patronymic' THEN m.patronymic END) = trim(:value)
+                        WHEN 'first_name' THEN m.first_name WHEN 'patronymic' THEN m.patronymic
+                        WHEN 'burial_place' THEN CASE WHEN m.role_code = 'deceased' THEN e.burial_place END END) = trim(:value)
  ORDER BY year, e.section, e.id, m.sort_order;
 
 -- ============================================================================

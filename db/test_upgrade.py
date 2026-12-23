@@ -390,6 +390,11 @@ def main() -> int:
               "kin_of" in [r[1] for r in db.execute("PRAGMA table_info(person_mention)").fetchall()]
               and one("SELECT count(*) FROM role WHERE code IN ('kin_godparent1', 'kin_godparent2', 'kin_witness1', 'kin_witness2')") == 4
               and one("SELECT count(*) FROM lookup WHERE kind = 'kin_of'") == 14)  # 14 с 27.11.2026: + «восприемника №3–4» (п. 41)
+        check("«Где погребён» и «кто исповедовал» появились (схема 20, п. 113), набранное не тронуто",
+              "burial_place" in [r[1] for r in db.execute("PRAGMA table_info(entry)").fetchall()]
+              and one("SELECT count(*) FROM entry WHERE burial_place IS NOT NULL") == 0
+              and one("SELECT count(*) FROM role WHERE code = 'confessor' AND section = 3") == 1
+              and one("SELECT count(*) FROM lookup_kind WHERE kind = 'burial_place' AND autoextend = 1") == 1)
         check("у строки списка на сверку — оставленные правки помощника (17.11.2026, п. 157)",
               "kept" in [r[1] for r in db.execute("PRAGMA table_info(review_item)").fetchall()])
         check("метки прихода обновление не заводит и из поставки не берёт (её ставит программа при открытии)",

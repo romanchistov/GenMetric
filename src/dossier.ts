@@ -78,7 +78,7 @@ export function dateOf(e: { day: number | null; month: number | null }): string 
 export function roleKind(role: string): "own" | "part" | "clergy" | "child" {
   if (role === "child") return "child";
   if (["groom", "bride", "father", "mother", "deceased"].includes(role)) return "own";
-  return role.startsWith("clergy") ? "clergy" : "part";
+  return role.startsWith("clergy") || role === "confessor" ? "clergy" : "part";
 }
 
 /** Группа строки досье: как у роли, но смерть своего ребёнка (родственник
@@ -224,6 +224,9 @@ export function describe(e: DossierEvent): { what: string; who: Part[] } {
   if (role.startsWith("deceased_")) {
     return { what: relWord(me, female(one(e, "deceased")) ? "умершей" : "умершего"), who: named(female(one(e, "deceased")) ? "умершая" : "умерший", one(e, "deceased")) };
   }
+  // Исповедовавший в «Смертях» (п. 113).
+  if (role === "confessor")
+    return { what: "исповедовал и приобщал", who: named(female(one(e, "deceased")) ? "умершая" : "умерший", one(e, "deceased")) };
   // Причт и роли, которых мы не знаем по имени: раздел и главные лица записи.
   const main = e.section === 1 ? join(named("ребёнок", child), named("отец", one(e, "father")))
     : e.section === 2 ? couple(e) : named("умерший", one(e, "deceased"));

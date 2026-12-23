@@ -28,6 +28,13 @@ console.log("\nСтроки событий\n");
 const father = m("father", "Иван Капитонов", { gender: "М", place: "Фетинино" });
 const mother = m("mother", "Анна Петрова", { gender: "Ж", place: "Фетинино" });
 const girl = m("child", "Мария", { gender: "Ж" });
+{
+  // П. 113 (23.12.2026): исповедовавший в «Смертях» — причт.
+  const conf = m("confessor", "Павел Лесков", { gender: "М" });
+  const line = text(ev(3, conf, [m("deceased", "Анна Петрова", { gender: "Ж" })]));
+  check("исповедовавший: слова и группа причта", line.startsWith("исповедовал и приобщал") && line.includes("умершая") && line.includes("«Анна Петрова»")
+        && eventKind(conf) === "clergy", line);
+}
 const god = m("godparent1", "Пётр Сидоров Орлов", { gender: "М", place: "Малово" });
 check("отец: рождение дочери, мать и восприемники",
   text(ev(1, father, [girl, mother, god])) === "рождение дочери. «Мария»; мать — «Анна Петрова»; восприемники: «Пётр Сидоров Орлов»", text(ev(1, father, [girl, mother, god])));

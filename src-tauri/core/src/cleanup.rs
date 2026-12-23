@@ -68,6 +68,7 @@ fn kind_groups(kind: &str) -> Option<(&'static str, &'static str, &'static str)>
         "kin_of" => ("Прочие перечни", "kin_of", "чей родственник"),
         "marriage_order" => ("Прочие перечни", "marriage_order", "каким браком"),
         "death_cause" => ("Прочие перечни", "death_cause", "причина смерти"),
+        "burial_place" => ("Прочие перечни", "burial_place", "где погребён"),
         _ => return None,
     })
 }
@@ -165,7 +166,7 @@ fn used(conn: &Connection) -> Result<Used, String> {
             if who.is_empty() || m.first.as_deref().map(str::trim) == Some(NO_NAME) {
                 continue;
             }
-            if m.role.starts_with("clergy") {
+            if crate::records::is_clergy(&m.role) {
                 u.clergy.insert((normalize_words(&who), rank(m)));
             }
             // Причт тоже: импорт из Excel клал его и в память персон
@@ -180,6 +181,18 @@ fn used(conn: &Connection) -> Result<Used, String> {
         }
     }
     {
+        // Где погребён (схема 20, п. 113); у файла другого прихода колонки
+        // может ещё не быть.
+        let burial: bool = conn.query_row(
+            "SELECT count(*) FROM pragma_table_info('entry') WHERE name = 'burial_place'", [], |r| r.get::<_, i64>(0)).map_err(s)? > 0;
+        if burial {
+            let mut stmt = conn.prepare("SELECT DISTINCT burial_place FROM entry").map_err(s)?;
+            let mut rows = stmt.query([]).map_err(s)?;
+            while let Some(r) = rows.next().map_err(s)? {
+                let v: Option<String> = r.get(0).map_err(s)?;
+                u.add("burial_place", v.as_deref());
+            }
+        }
         // Архивные дела (схема 15) — тоже: у нового дела до первой записи
         // дел года нет, а его село и архив заняты (ревьюер 01.12.2026).
         // Файл другого прихода может быть схемы 14 — без таблицы дел.
@@ -739,6 +752,26 @@ mod tests {
     /// Опечатка в колонке списка (22.12.2026): строку исправили, а значение
     /// осталось в общем перечне подсказки. Занятое в строках (и в списке
     /// другого прихода) не предлагается; убранное не возвращается.
+    /// П. 113: «Где погребён» и звание исповедовавшего, стоящие в записи,
+    /// уборка не предлагает; ничьи — предлагает.
+    #[test]
+    fn burial_place_and_confessor_are_used() {
+        let conn = base();
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO lookup_kind (kind, title) VALUES ('burial_place', 'Где погребён'), ('rank_clergy', 'Звание причта');
+             INSERT OR IGNORE INTO role (code, title, section, sort_order) VALUES ('confessor', 'исповедовал и приобщал', 3, 50);
+             INSERT INTO mk_case (id, year) VALUES (77, 1890);
+             INSERT INTO entry (id, case_id, section, burial_place) VALUES (77, 77, 3, 'за оградой');
+             INSERT INTO person_mention (entry_id, role_code, sort_order, first_name, surname, rank) VALUES (77, 'confessor', 50, 'Павел', 'Лесков', 'иеромонах');
+             INSERT INTO clergy_index (iof, iof_norm, rank, uses) VALUES ('Павел Лесков', 'павел лесков', 'иеромонах', 1);
+             INSERT INTO lookup (kind, value, value_norm, origin) VALUES
+               ('burial_place', 'за оградой', 'за оградой', 'user'), ('burial_place', 'за аградой', 'за аградой', 'user'),
+               ('rank_clergy', 'иеромонах', 'иеромонах', 'user');").unwrap();
+        let found: Vec<String> = find(&conn, Some(&[])).unwrap().into_iter().map(|u| u.value).collect();
+        assert!(found.contains(&"за аградой".to_string()), "{found:?}");
+        assert!(!found.iter().any(|v| v == "за оградой" || v == "иеромонах" || v.contains("Лесков")), "{found:?}");
+    }
+
     #[test]
     fn list_column_typo_goes() {
         let conn = base();

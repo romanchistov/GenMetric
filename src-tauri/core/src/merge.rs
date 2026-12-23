@@ -182,7 +182,7 @@ fn read_entries(conn: &Connection, id: Option<i64>) -> Result<Vec<(i64, i64, Ent
             event_day: r.get(6).map_err(s)?, event_month: r.get(7).map_err(s)?, event_year: r.get(8).map_err(s)?,
             rite_day: r.get(9).map_err(s)?, rite_month: r.get(10).map_err(s)?, rite_year: r.get(11).map_err(s)?,
             note: r.get(12).map_err(s)?, uncertain: r.get(13).map_err(s)?,
-            scan_file: Some(scan),
+            scan_file: Some(scan), burial_place: r.get(15).map_err(s)?,
             persons: persons.remove(&eid).unwrap_or_default(),
         }));
     }
@@ -231,6 +231,10 @@ pub fn fingerprint(e: &EntryInput) -> String {
         if let Some(v) = p.kin_of.as_deref().filter(|v| !v.trim().is_empty()) {
             parts.push(format!("чей:{v}"));
         }
+    }
+    // Где погребён (схема 20, п. 113) — так же, только непустое.
+    if let Some(v) = e.burial_place.as_deref().filter(|v| !v.trim().is_empty()) {
+        parts.push(format!("погребён:{v}"));
     }
     // FNV-1a, 64 бита: одинаков на любой машине и в любой сборке (хеш
     // стандартной библиотеки этого не обещает).
@@ -365,8 +369,8 @@ impl Diff {
 // С 23.11.2026 (Роман, Бэклог р. 3 п. 5: «не понятно что именно было
 // изменено») — и поля, которых раньше в отличиях не было: современное
 // написание, пол, отметка сомнения; возраст — с месяцами, неделями, днями.
-const ENTRY_FIELDS: [&str; 7] = ["страница", "счёт м.", "счёт ж.", "дата события", "дата обряда", "примечание записи",
-                                 "сомнение в записи"];
+const ENTRY_FIELDS: [&str; 8] = ["страница", "счёт м.", "счёт ж.", "дата события", "дата обряда", "примечание записи",
+                                 "сомнение в записи", "где погребён"];
 const PERSON_FIELDS: [&str; 14] = ["ИОФ", "НП", "звание", "возраст", "причина смерти", "родство", "каким браком",
                                    "вероисповедание", "девичья фамилия", "примечание", "современное написание", "пол",
                                    "сомнение", "чей родственник"];
@@ -393,6 +397,7 @@ fn entry_value(e: &EntryInput, field: &str) -> String {
         "дата события" => date(e.event_day, e.event_month, e.event_year),
         "дата обряда" => date(e.rite_day, e.rite_month, e.rite_year),
         "сомнение в записи" => uncertain_text(&e.uncertain),
+        "где погребён" => text(&e.burial_place),
         _ => text(&e.note),
     }
 }
@@ -441,6 +446,7 @@ fn copy_entry_field(to: &mut EntryInput, from: &EntryInput, field: &str) {
         "дата события" => (to.event_day, to.event_month, to.event_year) = (from.event_day, from.event_month, from.event_year),
         "дата обряда" => (to.rite_day, to.rite_month, to.rite_year) = (from.rite_day, from.rite_month, from.rite_year),
         "сомнение в записи" => to.uncertain = from.uncertain.clone(),
+        "где погребён" => to.burial_place = from.burial_place.clone(),
         _ => to.note = from.note.clone(),
     }
 }
@@ -1444,7 +1450,7 @@ mod tests {
             id: None, case_id: 1, section: 1, page: Some(page.into()),
             no_male: (!girl).then_some(no), no_female: girl.then_some(no),
             event_day: Some(3), event_month: Some(5), event_year: Some(year),
-            rite_day: Some(4), rite_month: Some(5), rite_year: Some(year), note: None, uncertain: None, scan_file: None,
+            rite_day: Some(4), rite_month: Some(5), rite_year: Some(year), note: None, uncertain: None, burial_place: None, scan_file: None,
             persons: vec![person("child", 10, child, "", "", ""), person("father", 20, father.0, father.1, father.2, place)],
         }
     }
@@ -1802,6 +1808,44 @@ mod tests {
         assert_eq!(fingerprint(&a), print);
         a.persons[0].first_name = Some("Евпраксия".into());
         assert_ne!(fingerprint(&a), print);
+        // Где погребён (п. 113): пустое отпечаток не меняет — иначе все слитые
+        // раньше записи выглядели бы поправленными.
+        let print = fingerprint(&a);
+        a.burial_place = Some("  ".into());
+        assert_eq!(fingerprint(&a), print);
+        a.burial_place = Some("за оградой".into());
+        assert_ne!(fingerprint(&a), print);
+    }
+
+    /// П. 113: правка помощника в новых полях видна по полям и берётся.
+    #[test]
+    fn burial_and_confessor_edits() {
+        let Some((ours_path, ours)) = fresh("bur-ours", 1914, "5") else { return };
+        let Some((theirs_path, theirs)) = fresh("bur-theirs", 1914, "5") else { return };
+        let mut e = birth(1914, "34", 1, false, "Петр", ("Василий", "Родионов", "Аксенов"), "Горелое");
+        e.section = 3;
+        let confessor = |sur: &str| PersonInput { gender: Some("М".into()), place: None, ..person("confessor", 50, "Павел", "", sur, "") };
+        e.persons = vec![person("deceased", 10, "Петр", "Ильин", "Аксенов", "Горелое"), confessor("Лисков")];
+        e.id = Some(save_entry(&theirs, &e).unwrap().id);
+        run(&ours, &theirs, "помощник.sqlite", true).unwrap();
+        e.burial_place = Some("за оградой".into());
+        e.persons[1] = confessor("Лесков");
+        save_entry(&theirs, &e).unwrap();
+        assert_eq!(run(&ours, &theirs, "помощник.sqlite", true).unwrap().edits, 1);
+        let id: i64 = ours.query_row("SELECT id FROM review_item WHERE kind = 'merge_edit'", [], |r| r.get(0)).unwrap();
+        let v = edit_view(&ours, id, &roles(&ours).unwrap()).unwrap().unwrap();
+        let keys: Vec<String> = v.pieces.iter().map(|p| p.key.clone()).collect();
+        assert!(keys.iter().any(|k| k.starts_with("где погребён")), "{keys:?}");
+        for k in &keys {
+            piece_many(&ours, &[id], k, true).unwrap();
+        }
+        assert_eq!(num(&ours, "SELECT count(*) FROM entry WHERE burial_place = 'за оградой'"), 1);
+        assert_eq!(num(&ours, "SELECT count(*) FROM person_mention WHERE role_code = 'confessor' AND surname = 'Лесков'"), 1, "{keys:?}");
+        assert_eq!(num(&ours, "SELECT count(*) FROM review_item WHERE kind = 'merge_edit' AND done = 0"), 0);
+        for (path, conn) in [(ours_path, ours), (theirs_path, theirs)] {
+            std::mem::drop(conn);
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 

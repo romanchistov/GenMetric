@@ -1359,6 +1359,9 @@ pub struct EntryInput {
     /// «поля нет» и «null» не различались, и вызов без поля стёр бы привязку.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub scan_file: Option<Option<String>>,
+    /// Где погребён (схема 20, п. 113) — только у смертей.
+    #[serde(default)]
+    pub burial_place: Option<String>,
     pub persons: Vec<PersonInput>,
 }
 
@@ -1800,6 +1803,7 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
             None => Vec::new(),
         };
         let forgotten = match entry.id { Some(id) => forget_entry(conn, id, parish)?, None => Vec::new() };
+        let burial_place = entry.burial_place.as_deref().map(str::trim).filter(|v| !v.is_empty());
         let entry_id = match entry.id {
             Some(id) => {
                 conn.execute(&statement("entry_update")?, rusqlite::named_params! {
@@ -1809,6 +1813,7 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
                     ":rite_day": entry.rite_day, ":rite_month": entry.rite_month,
                     ":rite_year": entry.rite_year, ":note": entry.note,
                     ":uncertain": entry.uncertain, ":scan_file": scan_file, ":keep_scan": keep_scan,
+                    ":burial_place": burial_place,
                 }).map_err(|e| e.to_string())?;
                 id
             }
@@ -1820,7 +1825,7 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
                     ":event_year": entry.event_year, ":rite_day": entry.rite_day,
                     ":rite_month": entry.rite_month, ":rite_year": entry.rite_year,
                     ":note": entry.note, ":uncertain": entry.uncertain,
-                    ":created_by": Option::<String>::None, ":scan_file": scan_file,
+                    ":created_by": Option::<String>::None, ":scan_file": scan_file, ":burial_place": burial_place,
                 }).map_err(|e| e.to_string())?;
                 conn.last_insert_rowid()
             }
@@ -1829,6 +1834,10 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
         conn.execute(&statement("mentions_clear")?,
                      rusqlite::named_params! { ":entry_id": entry_id })
             .map_err(|e| e.to_string())?;
+
+        if let Some(v) = burial_place {
+            remember(conn, "burial_place", v, case_id, parish)?;
+        }
 
         // НП родственникам жениха и невесты — фоном, по жениху и невесте (Роман
         // 16.10.2026, ответ 8: «чтобы в выгрузки Familio и Excel эти люди
@@ -1898,7 +1907,7 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
             if let Some(rank) = person.rank.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
                 // У причта свой перечень — из него и подсказка ClergyBlock
                 // (ревьюер #37: звания причта засоряли мужские).
-                let kind = if person.role_code.starts_with("clergy") { "rank_clergy" }
+                let kind = if is_clergy(&person.role_code) { "rank_clergy" }
                            else if person.gender.as_deref() == Some("Ж") { "rank_f" } else { "rank_m" };
                 remember(conn, kind, rank, case_id, parish)?;
             }
@@ -1923,7 +1932,7 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
             // Обрывок со звёздочками («Яготи***») — не фамилия: в частоты не
             // идёт (Роман 20.10.2026). Форма сама превращает его в «***».
             if let Some(surname) = person.surname.as_deref().map(str::trim)
-                .filter(|v| !v.is_empty() && !v.contains('*') && !person.role_code.starts_with("clergy"))
+                .filter(|v| !v.is_empty() && !v.contains('*') && !is_clergy(&person.role_code))
             {
                 remember(conn, "surname", surname, case_id, parish)?;
             }
@@ -1933,7 +1942,7 @@ fn save_entry_in_case(conn: &Connection, entry: &EntryInput, parish: &str, force
 
             // Причт — в свою память, чтобы его можно было выбрать списком,
             // а не набирать заново в каждом деле.
-            if person.role_code.starts_with("clergy") {
+            if is_clergy(&person.role_code) {
                 let iof = person_iof(person);
                 if !iof.is_empty() && !nameless {
                     conn.execute(&statement("clergy_remember")?, rusqlite::named_params! {
@@ -2062,6 +2071,24 @@ pub fn place_id_for(conn: &Connection, name: &str) -> Result<i64, String> {
 /// Запоминает введённое значение: пополняет справочник и наращивает частоту
 /// в трёх охватах — дело, приход, вся база. Именно в таком порядке потом
 /// выдаются подсказки.
+/// Священнослужитель: место причта (`clergy1..3`) или исповедовавший в
+/// «Смертях» (`confessor`, п. 113) — своё место в форме, а память и правила
+/// те же, что у причта.
+pub fn is_clergy(role: &str) -> bool {
+    role.starts_with("clergy") || role == "confessor"
+}
+
+/// Обратное `remember`: частота значения минус один в трёх охватах.
+fn unbump(conn: &Connection, kind: &str, value: &str, case_id: i64, parish: &str) -> Result<(), String> {
+    for (scope, key) in [("case", case_id.to_string()), ("parish", parish.to_string()), ("global", String::new())] {
+        conn.execute(&statement("usage_unbump")?, rusqlite::named_params! {
+            ":kind": kind, ":scope": scope, ":scope_key": key, ":value": value,
+        }).map_err(|e| e.to_string())?;
+    }
+    conn.execute(&statement("usage_drop_empty")?, rusqlite::named_params! { ":kind": kind, ":value": value })
+        .map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Снять вклад людей записи в память подсказок — то же, что прибавляет
 /// сохранение (имена, отчества, фамилии, память персон и причта), с теми же
 /// условиями. Звания и прочие перечни не трогаются.
@@ -2084,11 +2111,20 @@ fn forget_entry(conn: &Connection, entry_id: i64, parish: &str) -> Result<Vec<(&
         .collect::<Vec<_>>().join(" ");
     let clean = |v: &Option<String>| v.as_deref().map(str::trim).filter(|v| !v.is_empty() && !v.contains('*')).map(str::to_string);
     let mut names: Vec<(&'static str, String)> = Vec::new();
+    // Где погребён (п. 113) — у самой записи, не у человека.
+    let burial: Option<(Option<String>, i64)> = conn
+        .query_row(&statement("burial_before_edit")?, rusqlite::named_params! { ":id": entry_id }, |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional().map_err(|e| e.to_string())?;
+    if let Some((Some(place), case_id)) = burial.filter(|(p, _)| p.as_deref().is_some_and(|p| !p.trim().is_empty())) {
+        let place = place.trim().to_string();
+        unbump(conn, "burial_place", &place, case_id, parish)?;
+        names.push(("burial_place", place));
+    }
     for o in &old {
         let nameless = o.first.as_deref().map(str::trim) == Some(NO_NAME);
         let mut kinds: Vec<(&'static str, String)> = Vec::new();
         if let Some(v) = clean(&o.first).filter(|_| !nameless) { kinds.push(("first_name", v)); }
-        if let Some(v) = clean(&o.surname).filter(|_| !o.role.starts_with("clergy")) { kinds.push(("surname", v)); }
+        if let Some(v) = clean(&o.surname).filter(|_| !is_clergy(&o.role)) { kinds.push(("surname", v)); }
         if let Some(v) = clean(&o.patr) { kinds.push(("patronymic", v)); }
         // Остальное — теми же правилами, что `save_entry_in_tx` прибавляет
         // (п. 150, аудит 15.11.2026: каждое пересохранение давало им +1).
@@ -2098,7 +2134,7 @@ fn forget_entry(conn: &Connection, entry_id: i64, parish: &str) -> Result<Vec<(&
         if let Some(v) = filled(&o.kin_of) { kinds.push(("kin_of", v)); }
         if let Some(v) = filled(&o.death_cause) { kinds.push(("death_cause", v)); }
         if let Some(v) = filled(&o.rank) {
-            let kind = if o.role.starts_with("clergy") { "rank_clergy" }
+            let kind = if is_clergy(&o.role) { "rank_clergy" }
                        else if o.gender.as_deref() == Some("Ж") { "rank_f" } else { "rank_m" };
             kinds.push((kind, rank_canonical(conn, kind, &v)?));
         }
@@ -2106,19 +2142,13 @@ fn forget_entry(conn: &Connection, entry_id: i64, parish: &str) -> Result<Vec<(&
         if let Some(v) = filled(&o.confession) { kinds.push(("confession", v)); }
         names.extend(kinds.iter().cloned());
         for (kind, value) in kinds {
-            for (scope, key) in [("case", o.case_id.to_string()), ("parish", parish.to_string()), ("global", String::new())] {
-                conn.execute(&statement("usage_unbump")?, rusqlite::named_params! {
-                    ":kind": kind, ":scope": scope, ":scope_key": key, ":value": value,
-                }).map_err(|e| e.to_string())?;
-            }
-            conn.execute(&statement("usage_drop_empty")?, rusqlite::named_params! { ":kind": kind, ":value": value })
-                .map_err(|e| e.to_string())?;
+            unbump(conn, kind, &value, o.case_id, parish)?;
         }
         let iof = old_iof(o);
         if iof.is_empty() || nameless {
             continue;
         }
-        if o.role.starts_with("clergy") {
+        if is_clergy(&o.role) {
             conn.execute(&statement("clergy_unremember")?, rusqlite::named_params! { ":iof": iof, ":rank": o.rank })
                 .map_err(|e| e.to_string())?;
             conn.execute(&statement("clergy_drop_empty")?, rusqlite::named_params! { ":iof": iof })
@@ -2445,7 +2475,7 @@ mod tests {
         let death = |no: i64, persons: Vec<PersonInput>| EntryInput {
             id: None, case_id: 1, section: 3, page: None, no_male: Some(no), no_female: None,
             event_day: None, event_month: None, event_year: Some(1897), rite_day: None, rite_month: None,
-            rite_year: Some(1897), note: None, uncertain: None, scan_file: None, persons,
+            rite_year: Some(1897), note: None, uncertain: None, burial_place: None, scan_file: None, persons,
         };
         let dead_surname = |id: i64| -> Option<String> {
             conn.query_row("SELECT surname FROM person_mention WHERE entry_id = ?1 AND role_code = 'deceased'", [id], |r| r.get(0)).unwrap()
@@ -2481,7 +2511,7 @@ mod tests {
         let birth = |male: Option<i64>, female: Option<i64>, persons: Vec<PersonInput>| EntryInput {
             id: None, case_id: 1, section: 1, page: None, no_male: male, no_female: female,
             event_day: None, event_month: None, event_year: Some(1897), rite_day: None, rite_month: None,
-            rite_year: Some(1897), note: None, uncertain: None, scan_file: None, persons,
+            rite_year: Some(1897), note: None, uncertain: None, burial_place: None, scan_file: None, persons,
         };
         let child_surname = |id: i64| -> Option<String> {
             conn.query_row("SELECT surname FROM person_mention WHERE entry_id = ?1 AND role_code = 'child'", [id], |r| r.get(0)).unwrap()
@@ -2553,7 +2583,7 @@ mod tests {
         let entry = |no: i64| EntryInput {
             id: None, case_id: 0, section: 3, page: None, no_male: Some(no), no_female: None,
             event_day: Some(1), event_month: Some(2), event_year: Some(1800),
-            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
+            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, burial_place: None, scan_file: None, persons: vec![],
         };
         let cases = || -> i64 { conn.query_row("SELECT count(*) FROM mk_case WHERE year = 1800", [], |r| r.get(0)).unwrap() };
         let arch = crate::cases::save(&conn, &crate::cases::ArchCase {
@@ -2635,7 +2665,7 @@ mod tests {
         let entry = |year: i64| EntryInput {
             id: None, case_id: 0, section: 3, page: None, no_male: Some(1), no_female: None,
             event_day: Some(1), event_month: Some(2), event_year: Some(year),
-            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
+            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, burial_place: None, scan_file: None, persons: vec![],
         };
         let exists = |id: i64| -> bool { conn.query_row("SELECT count(*) FROM mk_case WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap() > 0 };
         save_entry_window(&conn, &entry(1910), Some(d)).unwrap();
@@ -2673,7 +2703,7 @@ mod tests {
         let entry = |id: Option<i64>, section: i64, year: i64, no: i64| EntryInput {
             id, case_id: 0, section, page: None, no_male: Some(no), no_female: None,
             event_day: Some(1), event_month: Some(2), event_year: Some(year),
-            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
+            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, burial_place: None, scan_file: None, persons: vec![],
         };
         let delo_of = |entry_id: i64| -> String {
             conn.query_row("SELECT c.delo FROM entry e JOIN mk_case c ON c.id = e.case_id WHERE e.id = ?1", [entry_id], |r| r.get(0)).unwrap()
@@ -2728,7 +2758,7 @@ mod tests {
         let entry = |year: i64| EntryInput {
             id: None, case_id: 0, section: 1, page: None, no_male: Some(1), no_female: None,
             event_day: Some(1), event_month: Some(2), event_year: Some(year),
-            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
+            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, burial_place: None, scan_file: None, persons: vec![],
         };
         save_entry(&conn, &entry(1889)).unwrap();
         save_entry(&conn, &entry(1890)).unwrap();
@@ -2782,7 +2812,7 @@ mod tests {
         let entry = EntryInput {
             id: None, case_id: 1, section: 2, page: None, no_male: Some(1), no_female: None,
             event_day: Some(1), event_month: Some(2), event_year: Some(1898),
-            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, scan_file: None, persons: vec![],
+            rite_day: None, rite_month: None, rite_year: None, note: None, uncertain: None, burial_place: None, scan_file: None, persons: vec![],
         };
         let saved = save_entry(&conn, &entry).unwrap();
         assert_eq!((saved.case_id, saved.new_case_year, count()), (new.id, None, 2));
@@ -2889,27 +2919,39 @@ mod tests {
         };
         let kin = PersonInput { role_code: "deceased_relative".into(), first_name: Some("Петр".into()), rank: None, death_cause: None,
                                 kinship: Some("брат".into()), ..dead.clone() };
+        // Кто исповедовал (п. 113): память причта, а не фамилий и людей.
+        let confessor = PersonInput { role_code: "confessor".into(), sort_order: 50, surname: Some("Лесков".into()), first_name: Some("Павел".into()),
+                                      rank: Some("иеромонахъ".into()), place: None, confession: None, death_cause: None, ..dead.clone() };
         let mut e = EntryInput {
             id: None, case_id: 1, section: 3, page: None, no_male: Some(1), no_female: None,
             event_day: None, event_month: None, event_year: Some(1897), rite_day: None, rite_month: None,
-            rite_year: Some(1897), note: None, uncertain: None, scan_file: None, persons: vec![dead, kin],
+            rite_year: Some(1897), note: None, uncertain: None, burial_place: Some("за оградой".into()), scan_file: None, persons: vec![dead, kin, confessor],
         };
         let counts = |conn: &Connection| -> Vec<(String, String, i64)> {
             conn.prepare("SELECT kind, value, count FROM usage_stat WHERE scope = 'global'
-                           AND kind IN ('rank_m', 'place', 'death_cause', 'kinship', 'confession') ORDER BY kind, value")
+                           AND kind IN ('rank_m', 'rank_clergy', 'place', 'death_cause', 'kinship', 'confession', 'burial_place') ORDER BY kind, value")
                 .unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
         };
         let before = counts(&conn);
         let saved = save_entry(&conn, &e).unwrap();
         let once = counts(&conn);
         assert!(once.iter().any(|(k, v, _)| k == "death_cause" && v == "головая бол"));
+        assert!(once.contains(&("burial_place".into(), "за оградой".into(), 1)));
+        assert!(once.iter().any(|(k, v, _)| k == "rank_clergy" && v == "иеромонахъ"));
+        let one = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        const CONFESSOR: &str = "SELECT coalesce(sum(uses), 0) FROM clergy_index WHERE iof LIKE '%Лесков%'";
+        assert_eq!(one(CONFESSOR), 1);
+        assert_eq!(one("SELECT count(*) FROM usage_stat WHERE kind = 'surname' AND value = 'Лесков'"), 0);
         e.id = Some(saved.id);
         for _ in 0..3 {
             save_entry(&conn, &e).unwrap();
         }
         assert_eq!(counts(&conn), once, "три пересохранения — частоты прежние");
+        assert_eq!(one(CONFESSOR), 1, "и память причта тоже");
         delete_entry(&conn, saved.id).unwrap();
         assert_eq!(counts(&conn), before, "удаление снимает вклад записи");
+        assert_eq!(one(CONFESSOR), 0);
+        assert_eq!(one("SELECT count(*) FROM person_index WHERE iof LIKE '%Лесков%'"), 0);
         let typo: i64 = conn.query_row("SELECT count(*) FROM lookup WHERE value = 'головая бол'", [], |r| r.get(0)).unwrap();
         assert_eq!(typo, 0, "опечатка удалённой записи ушла из перечня");
         std::mem::drop(conn);
@@ -2943,7 +2985,7 @@ mod tests {
         let birth = |persons: Vec<PersonInput>| EntryInput {
             id: None, case_id: 1, section: 1, page: None, no_male: Some(1), no_female: None,
             event_day: None, event_month: None, event_year: Some(1897), rite_day: None, rite_month: None,
-            rite_year: Some(1897), note: None, uncertain: None, scan_file: None, persons,
+            rite_year: Some(1897), note: None, uncertain: None, burial_place: None, scan_file: None, persons,
         };
         // Два тёзки «Иван Капитонов»: в Фетинине жена Анна, в Воспице — Олимпиада (дважды).
         save_entry(&conn, &birth(vec![person("father", "Иван", "Капитонов", None, Some("Фетинино"), "М"),
@@ -3348,7 +3390,7 @@ mod tests {
         let entry = EntryInput {
             id: None, case_id: 1, section: 1, page: None, no_male: None, no_female: Some(1),
             event_day: None, event_month: None, event_year: Some(1897), rite_day: None, rite_month: None,
-            rite_year: Some(1897), note: None, uncertain: None, scan_file: None,
+            rite_year: Some(1897), note: None, uncertain: None, burial_place: None, scan_file: None,
             persons: vec![person("mother", "***", "Томилина"), person("godparent1", "Анна", "Томилина")],
         };
         save_entry(&conn, &entry).unwrap();
@@ -3406,7 +3448,7 @@ mod tests {
         ].into_iter().enumerate() {
             save_entry(&conn, &EntryInput { id: None, case_id: 1, section: 1, page: None, no_male: None,
                 no_female: Some(i as i64 + 2), event_day: None, event_month: None, event_year: Some(1897),
-                rite_day: None, rite_month: None, rite_year: Some(1897), note: None, uncertain: None, scan_file: None, persons: people }).unwrap();
+                rite_day: None, rite_month: None, rite_year: Some(1897), note: None, uncertain: None, burial_place: None, scan_file: None, persons: people }).unwrap();
         }
         assert_eq!(default_rank(&conn, "godparent%", Some("Ж"), None).unwrap().as_deref(), Some("крестьянская девица"));
         assert_eq!(default_rank(&conn, "godparent%", Some("М"), None).unwrap().as_deref(), Some("крестьянин"));
@@ -3420,7 +3462,7 @@ mod tests {
         // упоминаниям; общий шаблон родственников его по-прежнему не берёт.
         save_entry(&conn, &EntryInput { id: None, case_id: 1, section: 3, page: None, no_male: Some(40),
             no_female: None, event_day: None, event_month: None, event_year: Some(1897),
-            rite_day: None, rite_month: None, rite_year: Some(1897), note: None, uncertain: None, scan_file: None,
+            rite_day: None, rite_month: None, rite_year: Some(1897), note: None, uncertain: None, burial_place: None, scan_file: None,
             persons: vec![PersonInput { confession: None, ..ranked("deceased_relative", "Петр", "М", "отставной рядовой") }] }).unwrap();
         assert_eq!(default_rank(&conn, "deceased_relative", Some("М"), None).unwrap().as_deref(), Some("отставной рядовой"));
         assert_eq!(default_rank(&conn, "deceased_relative", Some("М"), Some(1897)).unwrap().as_deref(), Some("отставной рядовой"));
@@ -3456,7 +3498,7 @@ mod tests {
         // Запись без года с убранным делом не падает.
         let mut loose = EntryInput { id: None, case_id: 999, section: 2, page: None, no_male: None, no_female: None,
             event_day: None, event_month: None, event_year: None, rite_day: None, rite_month: None, rite_year: None,
-            note: None, uncertain: None, scan_file: None, persons: vec![] };
+            note: None, uncertain: None, burial_place: None, scan_file: None, persons: vec![] };
         let moved = save_entry(&conn, &loose).unwrap();
         assert_eq!((moved.case_id, moved.fallback_case, moved.fallback_year), (1, true, Some(1897)));
         // Своё дело на месте — оговорки нет.

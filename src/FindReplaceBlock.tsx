@@ -26,6 +26,7 @@ const FIELDS: { code: string; title: string }[] = [
   // современное программа ставит сама по словарю.
   { code: "first_name", title: "имя" },
   { code: "patronymic", title: "отчество" },
+  { code: "burial_place", title: "где погребён" },
 ];
 const SECTION = ["", "рождение", "брак", "смерть"];
 /** Сколько записей показывать списком. */

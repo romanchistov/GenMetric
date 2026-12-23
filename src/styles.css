@@ -1528,3 +1528,15 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
 /* «Отнести к имени» после «Оставить как в книге» (п. 140). */
 .keeprelate { margin: 0.5em 0; }
 .keeprelate button { white-space: normal; text-align: left; width: 100%; }
+
+/* «Кто исповедовал», «Свидетели», «Где погребён» — свёрнутые в один ряд
+   (п. 113): форма «Смертей» от новых блоков не растёт. */
+.foldrow { display: flex; flex-wrap: wrap; column-gap: 0.5em; }
+.foldrow[hidden] { display: none; }
+.foldrow > .person.folded { flex: 1 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.foldrow .foldline h2 { white-space: nowrap; flex: none; }
+.foldrow .foldsummary:not(.has) { display: none; }
+.foldrow [data-fold-open] { margin-left: auto; }
+.burialplace { display: flex; align-items: center; gap: 0.6em; }
+.burialplace[hidden] { display: none; }
+.burialplace > .field { flex: 1; min-width: 0; }

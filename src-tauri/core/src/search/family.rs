@@ -230,7 +230,7 @@ pub(super) fn born_range(r: &Row) -> Option<(i64, i64)> {
             _ if r.age_small => ages(0, 1),
             _ => None,
         },
-        role if role.starts_with("clergy") => None,
+        role if crate::records::is_clergy(role) => None,
         _ => ages(6, 100),
     }
 }
@@ -620,6 +620,21 @@ fn same_wife(a: &Row, b: &Row) -> bool {
     name && !a.patr_n.is_empty() && a.patr_n == b.patr_n
 }
 
+/// То же имя, а отчество хотя бы у одной не записано (п. 190): довод слабее,
+/// чем `same_wife`, — только «возможно».
+fn maybe_wife(a: &Row, b: &Row) -> bool {
+    let name = (!a.first_c.is_empty() && a.first_c == b.first_c) || (!a.first_n.is_empty() && a.first_n == b.first_n);
+    name && (a.patr_n.is_empty() || b.patr_n.is_empty())
+}
+
+/// Тёзка, а не та же жена (п. 189): одна венчалась позже, чем другая уже была
+/// женой, или умерла раньше, чем другая записана живой.
+fn other_wife(a: &Row, b: &Row) -> bool {
+    let (Some(ya), Some(yb)) = (a.year, b.year) else { return false };
+    let after = |x: &Row, yx: i64, yy: i64| (x.role == "bride" && yy < yx) || (x.role == "deceased" && yy > yx);
+    after(a, ya, yb) || after(b, yb, ya)
+}
+
 /// Фамилия — описка другой (п. 188). Что описка, а что другая фамилия,
 /// — по перебору пар на копиях баз (ревьюер 17.12.2026):
 /// - отпало начало: короткая — конец длинной, не короче пяти букв, отпало не
@@ -901,11 +916,21 @@ fn unite(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], spouse: &
                     continue;
                 }
                 let (wa, wb) = (wives(a), wives(b));
-                if !wa.iter().any(|&x| wb.iter().any(|&y| same_wife(&rows[x], &rows[y]))) {
+                let both = || wa.iter().flat_map(|&x| wb.iter().map(move |&y| (&rows[x], &rows[y])));
+                let same = both().any(|(x, y)| same_wife(x, y));
+                let variant = surname_variant(&sa, &sb);
+                if !same && !(variant && both().any(|(x, y)| maybe_wife(x, y))) {
                     continue;
                 }
-                if meet(ranges[root(&mut parent, a)], ranges[root(&mut parent, b)]).is_ok() {
-                    pairs.push((a, b, surname_variant(&sa, &sb)));
+                if meet(ranges[root(&mut parent, a)], ranges[root(&mut parent, b)]).is_err() {
+                    continue;
+                }
+                // Жена без отчества (п. 190) и тёзка прежней жены (п. 189) —
+                // не доказательство: «возможно», досье не сливаются.
+                if !same || both().any(|(x, y)| same_wife(x, y) && other_wife(x, y)) {
+                    maybe.push((a, b));
+                } else {
+                    pairs.push((a, b, variant));
                 }
             }
         }

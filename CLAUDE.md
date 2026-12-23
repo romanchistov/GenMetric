@@ -26,21 +26,21 @@
 
     python3 db/build_seed.py src-tauri/resources/seed.sqlite   # собрать базу поставки
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 57, ошибок 0»
-    python3 db/test_upgrade.py                                  # → «Итог: успешно 113, ошибок 0»
+    python3 db/test_upgrade.py                                  # → «Итог: успешно 114, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 146, ошибок 0»
-    python3 db/test_suggest.py                                  # → «Итого: 97 ок, 0 ошибок»
+    python3 db/test_suggest.py                                  # → «Итого: 98 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
-    python3 db/test_export.py                                   # → «Итог: успешно 169, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
+    python3 db/test_export.py                                   # → «Итог: успешно 174, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
     python3 db/test_parish.py                                   # → «Итог: успешно 52, ошибок 0» (приходы, общие справочники, объединение пунктов)
     node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 56, ошибок 0» (счёт по полу, сквозной счёт, номер при смене пола, цвет строк «Набрано», группы «Дел прихода»)
     node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 83, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
     node --experimental-strip-types scripts/test_month.mjs      # → «Итог: успешно 75, ошибок 0» (месяц сам: по дню обряда, первая цифра дня, смена года)
-    node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 63, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
+    node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 64, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 263, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 862, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 865, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 172 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 175 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -294,6 +294,21 @@ cargo test -p genmetric-core cleanup_real -- --ignored --nocapture`.
 `DeathForm.tsx`); значок замка — `src/LockIcon.tsx`, символов-эмодзи в
 интерфейсе не ставить: их рисует шрифт системы, на Mac они другие. Кнопки
 выгрузки неактивны, когда выгружать нечего (`mkEmpty`, `filled`).
+
+**Кто исповедовал и где погребён** (с 23.12.2026, схема 20, Мария, Роман,
+Бэклог р. 3 п. 113, спека 2026-12-23-kto-ispovedoval-gde-pogrebyon): роль
+`confessor` раздела 3 и `entry.burial_place`; блок —
+`src/ConfessorBlock.tsx`, оба изначально свёрнуты, свёрнутые строки — в ряд
+(`.foldrow`). Исповедовавший — причт: где правило «про причт», спрашивать
+`records::is_clergy`, а не `starts_with("clergy")` (в шиме — `isClergy`). В
+следующую запись он не переходит, «Где погребён» — переходит. Familio —
+AM/AN и AY, блок главнее прежней пометки «исповедовал» у причта (без блока
+она работает, как раньше); Excel — в «Прим.» умершего. В отпечатке слияния
+`burial_place` — только непустой. Стенд s175.
+
+**«Ваше слово» в подсказке** (с 23.12.2026, Роман, п. 221): ярус 5 —
+значение перечня, добавленное человеком (`lookup.origin = 'user'`); место в
+списке — среди словарных (сравнивать `min(ярус, 4)`).
 
 **Слияние приходов** (с 10.11.2026, схема 13, спека
 2026-10-17-sliyanie-prihodov; `src-tauri/core/src/merge.rs`, окно —
@@ -1022,7 +1037,9 @@ SQL не писать: считать по шагам во временной т
 пара единственная — одно досье, иначе «возможно». Заголовок — последняя
 фамилия, прежние в скобках (`man_last`); у жены один «отец детей»
 (`sameSpouse` в `dossier.ts`). Копия — в шиме, стенд s163, замер —
-`surnames_real`.
+`surnames_real`. С 23.12.2026 (пп. 189, 190) жена без отчества
+(`maybe_wife`) и тёзка прежней жены (`other_wife`: венчана позже, чем та уже
+была женой, или та умерла раньше) — только «возможно».
 С 15.12.2026 (п. 135) слово запроса, целиком
 стоящее в таблице синонимов, подходит персоне той же группы имени или
 отчества (`Synonyms::groups_of`) — ниже записанного точно; обрывок

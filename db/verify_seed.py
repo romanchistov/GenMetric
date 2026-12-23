@@ -73,7 +73,7 @@ def main() -> int:
     print("\n1. Целостность базы")
     check("integrity_check", one("PRAGMA integrity_check") == "ok")
     check("foreign_key_check", len(q("PRAGMA foreign_key_check")) == 0)
-    check("версия схемы записана", one("SELECT max(version) FROM schema_version") == 19)
+    check("версия схемы записана", one("SELECT max(version) FROM schema_version") == 20)
 
     print("\n2. Сверка с текстовыми справочниками")
     for csv_name, table in [("name_dict.csv", "name_dict"), ("lookup.csv", "lookup"),
@@ -115,8 +115,9 @@ def main() -> int:
     # 27 с 06.11.2026: свидетели смерти 1 и 2 (Роман: в ранних книгах «два свидетеля»).
     # 31 с 25.11.2026: родственники восприемника и поручителя (задача 7).
     # 32 с 15.12.2026: третий свидетель смерти (Бэклог р. 1 п. 26).
-    check("32 роли", one("SELECT count(*) FROM role") == 32)
-    for section, expected in [(1, 9), (2, 13), (3, 7), (0, 3)]:
+    # 33 с 23.12.2026: исповедовавший у смертей (п. 113).
+    check("33 роли", one("SELECT count(*) FROM role") == 33)
+    for section, expected in [(1, 9), (2, 13), (3, 8), (0, 3)]:
         check(f"ролей в разделе {section}",
               one("SELECT count(*) FROM role WHERE section=?", section) == expected)
     check("коридор родителей 17-55",
@@ -158,7 +159,7 @@ def main() -> int:
                     GROUP BY k.kind, k.title
                     ORDER BY count(l.id) DESC, k.title""")
     # 16 с 25.11.2026: «Чей родственник» (задача 7).
-    check("состав справочников считается", len(summary) == 16, f"{len(summary)} перечней")
+    check("состав справочников считается", len(summary) == 17, f"{len(summary)} перечней")
     check("в сводке нет перечней без названия", all(r[1] for r in summary))
 
     print("\n6. Ранжирование подсказок по частоте")

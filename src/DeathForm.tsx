@@ -10,6 +10,7 @@ import PersonBlock, { docDropped, EMPTY_PERSON, usePlaceRenamed, type Person, na
 import NumberField from "./NumberField";
 import PageField from "./PageField";
 import ClergyBlock from "./ClergyBlock";
+import ConfessorBlock, { CONFESSOR_FOLD } from "./ConfessorBlock";
 import Suggest from "./Suggest";
 import { EntryOrderToggle, shownOrder, useEntryOrder } from "./entryorder";
 import { useFormClergy } from "./clergy";
@@ -84,6 +85,8 @@ type Brief = {
   deceased_gender?: string | null;
   /** «отец …» / «мать …» — родитель в строке младенца (Роман 30.11.2026). */
   deceased_parent?: string | null;
+  /** Где погребён (п. 113) — «продолжить с места» берёт от последней записи. */
+  burial_place?: string | null;
 };
 
 type MentionOut = {
@@ -99,6 +102,7 @@ type EntryFull = {
   event_day: number | null; event_month: number | null; event_year: number | null;
   rite_day: number | null; rite_month: number | null; rite_year: number | null;
   note: string | null; persons: MentionOut[];
+  burial_place?: string | null;
 };
 
 /** Пол родственника по родству: «отец» — М, «мать» — Ж, иначе по имени. */
@@ -221,6 +225,10 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   // (Александр, чат 14.12.2026; Бэклог р. 1 п. 26): в книгах бывает три.
   const [wit3, setWit3] = useState<Person>(EMPTY_PERSON);
   const [witCount, setWitCount] = useState(2);
+  // Кто исповедовал и где погребён (п. 113, 23.12.2026): первый в следующую
+  // запись не переходит, второе — переходит (решение Романа).
+  const [conf, setConf] = useState<Person>(EMPTY_PERSON);
+  const [burialPlace, setBurialPlace] = useState("");
   // Пол умершего руками — только когда по имени его не понять. От него
   // зависит колонка счёта, как у рождений.
   const [sexManual, setSexManual] = useState<Sex | null>(null);
@@ -247,7 +255,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   /** Год, на который встали во время правки, — новый: после правки форма с чистого листа. */
   const freshWhileEditing = useRef(false);
   const beforeEdit = useRef<{ page: string | null; count: number | null; year: number | null;
-                               deathMonth: number | null; burialMonth: number | null } | null>(null);
+                               deathMonth: number | null; burialMonth: number | null; burialPlace: string } | null>(null);
   const [saved, setSaved] = useState<Brief[]>([]);
   const knownSheets = useMemo(() => knownPages(saved), [saved]);
   // «Набрано» по вводу или по книге (задача 19): saved — всегда по вводу.
@@ -344,6 +352,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     // Счёт ставит себе сам — по списку записей года (эффект ниже).
     setDeathMonth((v) => v ?? last.event_month);
     setBurialMonth((v) => v ?? last.rite_month);
+    setBurialPlace((v) => v || (last.burial_place ?? ""));
   }
 
   function renamePlace(oldName: string, newName: string) {
@@ -404,6 +413,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   const latestDead = useRef(dead);
   latestDead.current = dead;
   const deadGone = useRef(staleGuard()).current;
+  const confGone = useRef(staleGuard()).current;
   const rankManual = useRef(false);
   const BABY = { "М": "сын младенец", "Ж": "дочь младенец" } as const;
   const BABY_MAX_YEARS = 8;
@@ -716,12 +726,15 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
       await new Promise((ok) => setTimeout(ok, 0));
       d = latestDead.current;
     }
+    let c0 = conf;
     let ws = witCount >= 3 ? [wit1, wit2, wit3] : [wit1, wit2];
     try {
       // Свёрнутый родственник: поля ИОФ на экране нет, разбор мог устареть.
       if (relFolded) r = { ...r, parsed: null };
+      if (confFolded) c0 = { ...c0, parsed: null };
       if (witFolded) ws = ws.map((w) => ({ ...w, parsed: null }));
       [d, r] = await Promise.all([withParsed(d), withParsed(r)]) as [Deceased, Relative];
+      c0 = await withParsed(c0);
       ws = await Promise.all(ws.map(withParsed));
       cl = await Promise.all(cl.map(withParsed));
     } catch (e) {
@@ -729,7 +742,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
       return;
     }
     const named: [string, Person][] = [
-      ["умершего", d], ["родственника", r], ...ws.map((w) => ["свидетеля", w] as [string, Person]),
+      ["умершего", d], ["родственника", r], ["исповедовавшего", c0], ...ws.map((w) => ["свидетеля", w] as [string, Person]),
       ...cl.map((c) => ["причта", c] as [string, Person]),
     ];
     // Без имени сверять нечего — «Имя причта «null»» (п. 164, 16.11.2026).
@@ -809,6 +822,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     // Родственник пишется, только если есть имя: в Excel у 259 из 824 его нет.
     if (r.iof.trim())
       persons.push(payload("deceased_relative", 40, r, { kinship: r.kinship.trim() || null }, kinGender(r.kinship)));
+    if (c0.iof.trim() || (editingId !== null && c0.rank.trim())) persons.push(payload("confessor", 50, c0, {}, "М"));
     ws.forEach((w, i) => { if (w.iof.trim()) persons.push(payload(`death_witness${i + 1}`, 60 + i * 10, w)); });
     // Звание без имени (п. 9) пересохранение на правке не стирает — пометка
     // остаётся; в новую запись оно не пишется (ревьюер 23.11.2026).
@@ -829,7 +843,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
           event_year: eventYearOf(year, months.eventMonth, months.riteMonth, burialNextYear),
           rite_day: burialDay, rite_month: months.riteMonth,
           rite_year: year,
-          note: null, uncertain: null, persons,
+          note: null, uncertain: null, burial_place: burialPlace.trim() || null, persons,
         },
       });
       clergyState.bump();
@@ -921,7 +935,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   function formDirty(): boolean {
     // День — тоже набранное, как в рождениях и браках (до 10.10.2026 здесь
     // его не было: «Открыть» из поиска молча стирало набранный день смерти).
-    return [dead, rel, wit1, wit2, wit3].some((p) => p.iof.trim() || p.place.trim() || p.rank.trim())
+    return [dead, rel, conf, wit1, wit2, wit3].some((p) => p.iof.trim() || p.place.trim() || p.rank.trim())
       || dead.cause.trim().length > 0 || dead.age.trim().length > 0 || nameless
       || deathDay !== null || burialDay !== null;
   }
@@ -944,7 +958,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     autoRank.current = null;
     picked.current = null;
       if (editingId === null)
-        beforeEdit.current = { page, count, year, deathMonth, burialMonth };
+        beforeEdit.current = { page, count, year, deathMonth, burialMonth, burialPlace };
       const iof = (m: MentionOut) => [m.first_name, m.patronymic, m.surname].filter(Boolean).join(" ");
       const person = (m: MentionOut | undefined, base: Person): Person =>
         m ? { ...base, iof: iof(m), parsed: null, nameSurname: nameSurnameOf(m), place: m.place ?? "", rank: m.rank ?? "",
@@ -963,12 +977,15 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
       // Год формы — год книги, то есть год погребения.
       if ((e.rite_year ?? e.event_year) !== null) setYear(e.rite_year ?? e.event_year);
       deadGone.disarm();
+      confGone.disarm();
       setDead({ ...person(dm, NEW_DECEASED), cause: dm?.death_cause ?? "", age: dm?.age_text ?? "" });
       setRankCleared(false);
       setNameless(!!dm && !iof(dm));
       setSexManual((dm?.gender as Sex | null | undefined) ?? null);
       setAskSex(false);
       setRel({ ...person(rm, NEW_RELATIVE), kinship: rm ? rm.kinship ?? "" : KIN_DEFAULT });
+      setConf(person(by("confessor"), EMPTY_PERSON));
+      setBurialPlace(e.burial_place ?? "");
       setWit1(person(by("death_witness1"), EMPTY_PERSON));
       setWit2(person(by("death_witness2"), EMPTY_PERSON));
       setWit3(person(by("death_witness3"), EMPTY_PERSON));
@@ -1012,7 +1029,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     next();
     if (b) {
       setPage(b.page); setCount(b.count); setYear(yearWhileEditing.current ?? b.year);
-      setDeathMonth(b.deathMonth); setBurialMonth(b.burialMonth);
+      setDeathMonth(b.deathMonth); setBurialMonth(b.burialMonth); setBurialPlace(b.burialPlace);
     }
     if (b && freshWhileEditing.current && yearWhileEditing.current !== null) startFresh(yearWhileEditing.current);
     freshWhileEditing.current = false;
@@ -1022,9 +1039,10 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     editEnded(ended);
   }
 
-  /** Следующая запись: страница, год, счёт, месяцы и причт остаются. */
+  /** Следующая запись: страница, год, счёт, месяцы, причт и «Где погребён» остаются. */
   function next() {
     deadGone.arm(latestDead.current.iof);
+    confGone.arm(conf.iof);
     setDeadNoteClose((n) => n + 1);
     pickSeq.current++;
     autoRel.current = null;
@@ -1044,6 +1062,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     setRankCleared(false);
     setNameless(false);
     setRel({ ...NEW_RELATIVE });
+    setConf({ ...EMPTY_PERSON });
     setWit1({ ...EMPTY_PERSON });
     setWit2({ ...EMPTY_PERSON });
     setWit3({ ...EMPTY_PERSON });
@@ -1194,6 +1213,9 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   // Свидетели — изначально свёрнуты: в записях конца XIX века их нет (Роман
   // 06.11.2026: «по умолчанию эти поля должны быть свёрнуты»).
   const [witFolded, foldWit] = useFold("death_witnesses", "Свидетели", true);
+  // Изначально свёрнуты и эти: набирают их не все (п. 113).
+  const [confFolded, foldConf] = useFold(CONFESSOR_FOLD, "Кто исповедовал", true);
+  const [burialFolded, foldBurial] = useFold("death_burial_place", "Где погребён", true);
 
   return (
     <FormYear.Provider value={year}>
@@ -1294,9 +1316,21 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
                      } />
       </div>
 
-      {witFolded && (
-        <FoldLine block="death_witnesses" title="Свидетели" summary={foldSummary([wit1, wit2, wit3])} onOpen={() => foldWit(false)} />
-      )}
+      {/* Свёрнутые — в один ряд: форма от новых блоков не растёт (п. 113). */}
+      <div className="foldrow" hidden={!confFolded && !witFolded && !burialFolded}>
+        {confFolded && (
+          <FoldLine block={CONFESSOR_FOLD} title="Кто исповедовал" summary={foldSummary([conf])} onOpen={() => foldConf(false)} />
+        )}
+        {witFolded && (
+          <FoldLine block="death_witnesses" title="Свидетели" summary={foldSummary([wit1, wit2, wit3])} onOpen={() => foldWit(false)} />
+        )}
+        {burialFolded && (
+          <FoldLine block="death_burial_place" title="Где погребён" summary={burialPlace.trim()} onOpen={() => foldBurial(false)} />
+        )}
+      </div>
+      <ConfessorBlock person={conf} onChange={(p) => { if (!confGone.drop(p.iof)) setConf(p); }}
+                      onPick={(p) => { confGone.disarm(); setConf(p); }} clergy={[clergy1, clergy2, clergy3]}
+                      reloadKey={clergyState.savedTimes} hidden={confFolded} onFold={() => foldConf(true)} />
       <div className="cols" hidden={witFolded} data-death-witnesses>
         {([[wit1, setWit1], [wit2, setWit2], [wit3, setWit3]] as const).slice(0, witCount).map(([w, set], i) => (
           <PersonBlock key={i} title={`Свидетель ${i + 1}`} person={w}
@@ -1313,6 +1347,10 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
         </div>
       )}
 
+      <section className="person burialplace" hidden={burialFolded} data-burial-place>
+        <Suggest label="Где погребён" kind="burial_place" value={burialPlace} browse onChange={setBurialPlace} />
+        <FoldLink block="death_burial_place" onFold={() => foldBurial(true)} />
+      </section>
       <ClergyBlock
         people={[clergy1, clergy2, clergy3]}
         onChange={(i, p) => clergyState.setAt(i, p)}

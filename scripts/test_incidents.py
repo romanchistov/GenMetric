@@ -584,7 +584,7 @@ def incident_20260927_molchalivoe_sohranenie():
     check("окно сверки снимается сразу (flushSync) — фокус не теряется", "flushSync(() => setResolve(null))" in iof)
     check("скрытая форма не открывает окно после проверки", "inputEl.current?.offsetParent == null" in iof)
     rust = strip_comments(rust_all())
-    check("звания причта — в перечень rank_clergy", 'role_code.starts_with("clergy") { "rank_clergy" }' in rust)
+    check("звания причта — в перечень rank_clergy", 'is_clergy(&person.role_code) { "rank_clergy" }' in rust)
     focus = strip_comments(read("src/focus.ts"))
     check("переход из формы при открытом окне не уводит фокус из окна",
           'document.querySelector(".modal")) return []' in focus)
@@ -1191,10 +1191,10 @@ def incident_20261008_chistaya_postavka():
     check("«законная жена его» вне поля матери — по званию мужа",
           'hint.rank = Some(genmetric_core::records::wife_rank(rank.as_deref()).to_string());' in main_rs
           and "keepWifeRank" in read("src/BirthForm.tsx").split('title="Мать"', 1)[-1][:500])
-    check("версия схемы 19 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
+    check("версия схемы 20 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
           "12 — объединённые пункты, 13 — слияние приходов, 14 — «чей родственник», 15 — архивные дела, "
-          "16 — вероисповедание в памяти персон, 17 — «дело набрано», 18 — документы-списки, 19 — волость дела)",
-          "SCHEMA_VERSION = 19" in build and "SCHEMA_VERSION: i64 = 19" in read("src-tauri/core/src/db.rs"))
+          "16 — вероисповедание в памяти персон, 17 — «дело набрано», 18 — документы-списки, 19 — волость дела, 20 — где погребён)",
+          "SCHEMA_VERSION = 20" in build and "SCHEMA_VERSION: i64 = 20" in read("src-tauri/core/src/db.rs"))
 
 
 def incident_20261009_otvet_na_sborku_08_10():
@@ -1418,7 +1418,7 @@ def incident_20261010_skany_ryadom_s_formoj():
               # С 01.12.2026 — сканы записей дела для мягкой проверки (+2).
               - statements.count("substr(e.scan_file") == 13
           # С 01.12.2026 — и архивное дело записи (скан из папки её дела).
-          and "note, scan_file,\n       (SELECT arch_id FROM mk_case WHERE mk_case.id = entry.case_id) AS arch\n  FROM entry" in statements)
+          and "note, scan_file,\n       (SELECT arch_id FROM mk_case WHERE mk_case.id = entry.case_id) AS arch, burial_place\n  FROM entry" in statements)
     main_rs = read("src-tauri/src/main.rs")
     conf = read("src-tauri/tauri.conf.json")
     check("окно получает доступ только к выбранной папке: в конфигурации список путей пуст, папку разрешает Rust",
@@ -1791,7 +1791,7 @@ def incident_20261020_otvet_na_sborku_19_10():
     check("обрывок со звёздочками — в любом слове ИОФ", '"Фамилия в документе не читаема"' in names)
     records = read("src-tauri/core/src/records.rs")
     check("обрывок со звёздочками не идёт в частоты фамилий и имён",
-          ".filter(|v| !v.is_empty() && !v.contains('*') && !person.role_code.starts_with(\"clergy\"))" in records)
+          ".filter(|v| !v.is_empty() && !v.contains('*') && !is_clergy(&person.role_code))" in records)
     check("подсказка персон: одно отчество в двух написаниях — одна строка",
           "genmetric_core::records::person_key(conn, &hint.iof, hint.name_surname)?" in read("src-tauri/src/main.rs"))
     check("правка записи снимает вклад прежних людей в память подсказок",
@@ -2060,7 +2060,7 @@ def incident_20261117_sprint_150_164():
     check("П2: смена губернии очищает уезд и волость, уезда — волость",
           "function leftLevel(level: 0 | 1, value: string)" in read("src/PlaceCard.tsx"))
     check("П3: «Найти в записях» — имя и отчество, современное — по словарю",
-          '"first_name", "patronymic"]' in read("src-tauri/core/src/replace.rs") and "fn modern_of(" in read("src-tauri/core/src/replace.rs"))
+          '"first_name", "patronymic", "burial_place"]' in read("src-tauri/core/src/replace.rs") and "fn modern_of(" in read("src-tauri/core/src/replace.rs"))
 
 
 def incident_20261113_sprint_139_149():
@@ -2642,7 +2642,7 @@ def incident_20261017_semya_celikom_2():
           "SET place_id = (SELECT g.place_id FROM person_mention g" in read("db/migrate.sql"))
     search = read("src-tauri/core/src/search.rs")
     check("НП причта — только при чтении, в запись и выгрузки не идёт",
-          'if row.place.is_empty() && row.role.starts_with("clergy") {' in search
+          'if row.place.is_empty() && crate::records::is_clergy(&row.role) {' in search
           and "clergy" not in read("db/migrate.sql").split("НП родственникам жениха и невесты", 1)[1].split("Отпечаток поставки", 1)[0])
 
 
@@ -4333,6 +4333,24 @@ def incident_20261222_otkryt_to_zhe_delo():
           "const keep = tabArch[s] === id && dirtyForms().includes(" in body and "if (!keep) chooseArch(s, id);" in body)
 
 
+def incident_20261223_vashe_slovo():
+    """Роман 23.12.2026 (п. 221): в подсказке причины смерти стояло неверное
+    название с подписью «словарь» — а слово добавил человек. П. 113:
+    исповедовавший в следующую запись не переходит, «Где погребён» — переходит.
+    Стенд s175."""
+    st = read("db/statements.sql")
+    check("слово, добавленное человеком, подписано «ваше слово»",
+          '5: "ваше слово"' in read("src/Suggest.tsx")
+          and st.count("CASE origin WHEN 'user' THEN 5 ELSE 4 END, 0 FROM lookup") == 2)
+    death = strip_comments(read("src/DeathForm.tsx"))
+    nxt = death[death.find("  function next()"):]
+    nxt = nxt[:nxt.find("\n  }\n")]
+    check("следующая смерть: исповедовавший пуст, место погребения остаётся",
+          "setConf({ ...EMPTY_PERSON })" in nxt and "confGone.arm(conf.iof)" in nxt and "setBurialPlace" not in nxt)
+    check("место погребения новой записи возвращается после правки",
+          "setBurialPlace(b.burialPlace)" in death and "burialMonth, burialPlace };" in death)
+
+
 def incident_20261223_pravki_pered_1_1():
     """Ответы на сборку 6700702 (23.12.2026). П. 216, Олег: после «Отменить»
     «Стр.» новой строки списка оставалась от открытой — следующая строка
@@ -4549,6 +4567,7 @@ def incident_20261217_zamki_spiska():
           "if (lock?.on) { closeList(); return; }" in sug and "{browse && !lock?.on && (" in sug)
 
 ИНЦИДЕНТЫ = [
+    incident_20261223_vashe_slovo,
     incident_20261221_otchestvo_v_familiyu,
     incident_20261221_sverka_ne_snimaet,
     incident_20261221_if_vsegda,

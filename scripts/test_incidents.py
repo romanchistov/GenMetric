@@ -4336,8 +4336,8 @@ def incident_20261222_otkryt_to_zhe_delo():
 def incident_20261223_vashe_slovo():
     """Роман 23.12.2026 (п. 221): в подсказке причины смерти стояло неверное
     название с подписью «словарь» — а слово добавил человек. П. 113:
-    исповедовавший в следующую запись не переходит, «Где погребён» — переходит.
-    Стенд s175."""
+    исповедовавший в следующую запись не переходит; «Где погребён» — само,
+    только по галочке, изначально выключенной (чат 23.12.2026). Стенд s175."""
     st = read("db/statements.sql")
     check("слово, добавленное человеком, подписано «ваше слово»",
           '5: "ваше слово"' in read("src/Suggest.tsx")
@@ -4345,11 +4345,15 @@ def incident_20261223_vashe_slovo():
     death = strip_comments(read("src/DeathForm.tsx"))
     nxt = death[death.find("  function next()"):]
     nxt = nxt[:nxt.find("\n  }\n")]
-    check("следующая смерть: исповедовавший пуст, место погребения остаётся",
-          "setConf({ ...EMPTY_PERSON })" in nxt and "confGone.arm(conf.iof)" in nxt and "setBurialPlace" not in nxt)
+    check("следующая смерть: исповедовавший пуст, место — заново по галочке",
+          "setConf({ ...EMPTY_PERSON })" in nxt and "confGone.arm(conf.iof)" in nxt
+          and "burialByHand.current = false;" in nxt and "setBurialTurn(" in nxt)
+    check("место погребения само — изначально выключено, набранное руками и правку не трогает",
+          'useParishFlag(AUTO_BURIAL, "место погребения само", false)' in death
+          and "if (editingId !== null || burialByHand.current) return;" in death)
     check("место погребения новой записи возвращается после правки",
-          "setBurialPlace(b.burialPlace)" in death and "beforeEdit.current = { ...workNow.current };" in death
-          and "if (beforeEdit.current) { beforeEdit.current = fill(beforeEdit.current); return; }" in death)
+          "setBurialPlace(b.burialPlace)" in death and "beforeEdit.current = { ...workNow.current, byHand: burialByHand.current };" in death
+          and "if (beforeEdit.current) { beforeEdit.current = { ...beforeEdit.current, ...fill(beforeEdit.current) }; return; }" in death)
     check("Ctrl+F из «Кто исповедовал» — поиск с причтом",
           '.closest(".clergyslot, [data-confessor]")' in read("src/App.tsx"))
 

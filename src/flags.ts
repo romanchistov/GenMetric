@@ -41,6 +41,9 @@ const FLAG_EVENT = "genmetric:parish-flag";
 /** Ключи выключателей подстановки звания. */
 export const AUTO_RANK_GODPARENT = "auto_rank_godparent";
 export const AUTO_RANK_WITNESS = "auto_rank_witness";
+/** «Где погребён» само (Роман 23.12.2026, п. 113). Изначально выключено: в
+ *  одних приходах хоронят у церкви, в других — у каждой деревни. */
+export const AUTO_BURIAL = "auto_burial_place";
 
 /** Замок причта (Роман и второй тестировщик 09.10.2026): закреплённый причт
  *  клавиши обходят и стрелки не меняют. Изначально снят. */

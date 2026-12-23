@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 64, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 263, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 866, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 867, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -58,7 +58,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 175 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 176 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -301,7 +301,10 @@ cargo test -p genmetric-core cleanup_real -- --ignored --nocapture`.
 `src/ConfessorBlock.tsx`, оба изначально свёрнуты, соседние свёрнутые строки —
 в ряд, сколько помещается (`.foldrow`). Исповедовавший — причт: где правило «про причт», спрашивать
 `records::is_clergy`, а не `starts_with("clergy")` (в шиме — `isClergy`). В
-следующую запись он не переходит, «Где погребён» — переходит. Familio —
+следующую запись он не переходит. «Где погребён» ставится само, только если
+включена галочка «само» (`auto_burial_place`, изначально выключена; чат
+23.12.2026): самое частое место дела за год формы ± 1 (`default_burial`),
+не в запись на правке и не поверх тронутого руками (`burialByHand`). Familio —
 AM/AN и AY, блок главнее прежней пометки «исповедовал» у причта (без блока
 она работает, как раньше); Excel — в «Прим.» умершего. В отпечатке слияния
 `burial_place` — только непустой. Стенд s175.

@@ -1737,6 +1737,7 @@ def resumed(driver, wait):
     field(driver, "ИОФ", conf).send_keys(Keys.ESCAPE)
     fill(driver, "Где погребён", "на приходском кладбище", d)
     field(driver, "Где погребён", d).send_keys(Keys.ESCAPE)
+    click(driver, d + "input[@data-auto-burial]")  # «само» — изначально выключено
     time.sleep(0.8)  # разбор ИОФ — асинхронный
     # Память поиска (10.10.2026): упоминания прихода лежат в памяти программы.
     # Спрашиваем поиск до сохранения — память прочитана, умерших в ней нет —
@@ -1759,7 +1760,8 @@ def resumed(driver, wait):
     errorbar = [e.text for e in driver.find_elements(By.CSS_SELECTOR, ".errorbar")]
     check("запись о смерти сохранена", "Набрано смертей: 1" in block, " | ".join(errorbar))
     check("девочка — «№ ж. 3», умершая в строке", "№ ж. 3" in block and "Анна Иванова" in block)
-    check("п. 113: исповедовавший не переходит, «Где погребён» — переходит",
+    time.sleep(0.5)  # место подбирается ответом базы
+    check("п. 113: исповедовавший не переходит, «Где погребён» по галочке — само",
           field(driver, "ИОФ", conf).get_attribute("value") == ""
           and field(driver, "Где погребён", d).get_attribute("value") == "на приходском кладбище",
           field(driver, "Где погребён", d).get_attribute("value"))

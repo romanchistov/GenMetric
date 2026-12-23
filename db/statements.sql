@@ -1238,6 +1238,17 @@ SELECT trim(m.rank) FROM person_mention m
  ORDER BY count(*) DESC, max(m.id) DESC
  LIMIT 1;
 
+-- @burial_default
+-- «Где погребён» сам (п. 113, Роман 23.12.2026: «самым популярным значением
+-- из ближайших записей») — самое частое место погребения у смертей того же
+-- архивного дела за год формы и соседние; поровну — набранное последним.
+SELECT trim(e.burial_place) FROM mk_case k JOIN entry e ON e.case_id = k.id
+ WHERE k.arch_id = :arch AND k.year BETWEEN :year - 1 AND :year + 1
+   AND e.section = 3 AND trim(coalesce(e.burial_place, '')) <> ''
+ GROUP BY trim(e.burial_place)
+ ORDER BY count(*) DESC, max(e.id) DESC
+ LIMIT 1;
+
 -- @closed_list_order
 -- Порядок закрытого перечня («Каким браком» — первым, вторым, третьим; Роман
 -- 01.12.2026, Бэклог р. 3 п. 64): по sort_order перечня, не по частоте.
@@ -1358,9 +1369,7 @@ SELECT e.id, e.page, e.no_male, e.no_female,
                               AND trim(coalesce(d.patronymic, '')) <> '')
            AND (m.kinship LIKE 'отец%' OR m.kinship LIKE 'Отец%' OR m.kinship LIKE 'мать%' OR m.kinship LIKE 'Мать%')
            AND trim(coalesce(m.first_name, '') || coalesce(m.surname, '')) <> ''
-         ORDER BY CASE WHEN substr(m.kinship, 1, 1) IN ('о', 'О') THEN 0 ELSE 1 END, m.sort_order LIMIT 1) AS deceased_parent,
-       -- Где погребён (п. 113) — форма продолжает с ним.
-       e.burial_place
+         ORDER BY CASE WHEN substr(m.kinship, 1, 1) IN ('о', 'О') THEN 0 ELSE 1 END, m.sort_order LIMIT 1) AS deceased_parent
   FROM entry e
  -- Записи года книги (:year), а не всего прихода: после импорта из Excel в
  -- списке иначе была бы тысяча строк. :last = 1 — одна последняя запись

@@ -30,6 +30,7 @@ import { feminineSurname, husbandSurnameUsable, masculineSurname, maskFragment, 
 import type { FormProps } from "./formprops";
 import { useFillDown } from "./fill";
 import { useNewYear } from "./newyear";
+import { AUTO_BURIAL, useParishFlag } from "./flags";
 import { FoldLine, FoldLink, foldSummary, useFold } from "./Fold";
 import { staleGuard } from "./staleguard";
 
@@ -85,8 +86,6 @@ type Brief = {
   deceased_gender?: string | null;
   /** «отец …» / «мать …» — родитель в строке младенца (Роман 30.11.2026). */
   deceased_parent?: string | null;
-  /** Где погребён (п. 113) — «продолжить с места» берёт от последней записи. */
-  burial_place?: string | null;
 };
 
 type MentionOut = {
@@ -226,7 +225,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   const [wit3, setWit3] = useState<Person>(EMPTY_PERSON);
   const [witCount, setWitCount] = useState(2);
   // Кто исповедовал и где погребён (п. 113, 23.12.2026): первый в следующую
-  // запись не переходит, второе — переходит (решение Романа).
+  // запись не переходит, второе ставится само, если включена галочка.
   const [conf, setConf] = useState<Person>(EMPTY_PERSON);
   const [burialPlace, setBurialPlace] = useState("");
   // Место работы на сейчас: запись из «Поиска» открывается, когда форма уже
@@ -234,6 +233,18 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   // возвращало пустое (проверяющий 23.12.2026).
   const workNow = useRef({ page, count, year, deathMonth, burialMonth, burialPlace });
   workNow.current = { page, count, year, deathMonth, burialMonth, burialPlace };
+  // «Само» (Роман 23.12.2026: у одних кладбище одно, у других — у каждой
+  // деревни своё): самое частое место дела рядом с годом формы — только в
+  // новую запись и пока поле не тронуто руками (стёртое — тоже руками).
+  const [autoBurial, setAutoBurial] = useParishFlag(AUTO_BURIAL, "место погребения само", false);
+  const burialByHand = useRef(false);
+  const burialSeq = useRef(0);
+  const burialPending = useRef<Promise<string>>(Promise.resolve(""));
+  const [burialTurn, setBurialTurn] = useState(0);
+  function typeBurial(v: string) {
+    if (v !== burialPlace) burialByHand.current = true;
+    setBurialPlace(v);
+  }
   // Пол умершего руками — только когда по имени его не понять. От него
   // зависит колонка счёта, как у рождений.
   const [sexManual, setSexManual] = useState<Sex | null>(null);
@@ -260,7 +271,19 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   /** Год, на который встали во время правки, — новый: после правки форма с чистого листа. */
   const freshWhileEditing = useRef(false);
   const beforeEdit = useRef<{ page: string | null; count: number | null; year: number | null;
-                               deathMonth: number | null; burialMonth: number | null; burialPlace: string } | null>(null);
+                               deathMonth: number | null; burialMonth: number | null; burialPlace: string; byHand: boolean } | null>(null);
+  // «Где погребён» само — см. `autoBurial`.
+  useEffect(() => {
+    const mine = ++burialSeq.current;
+    if (editingId !== null || burialByHand.current) return;
+    burialPending.current = autoBurial && year !== null
+      ? invoke<string | null>("burial_default", { arch: mkCase.id, year }).then((v) => v ?? "")
+        .catch((e) => { report("Не удалось подобрать место погребения", e); return ""; })
+      : Promise.resolve("");
+    void burialPending.current.then((v) => {
+      if (mine === burialSeq.current && !burialByHand.current && !beforeEdit.current) setBurialPlace(v);
+    });
+  }, [autoBurial, year, editingId, burialTurn, mkCase.id]);
   const [saved, setSaved] = useState<Brief[]>([]);
   const knownSheets = useMemo(() => knownPages(saved), [saved]);
   // «Набрано» по вводу или по книге (задача 19): saved — всегда по вводу.
@@ -356,8 +379,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     const fill = (w: typeof workNow.current) => ({ ...w,
       page: w.page ?? last.page, year: last.rite_year ?? last.event_year ?? w.year,
       deathMonth: w.deathMonth ?? last.event_month, burialMonth: w.burialMonth ?? last.rite_month,
-      burialPlace: w.burialPlace || (last.burial_place ?? "") });
-    if (beforeEdit.current) { beforeEdit.current = fill(beforeEdit.current); return; }
+      });
+    if (beforeEdit.current) { beforeEdit.current = { ...beforeEdit.current, ...fill(beforeEdit.current) }; return; }
     workNow.current = fill(workNow.current);
     // Скан — на файл этой записи, раз страница от неё (задача 20).
     setPage((v) => { if (v === null) entryScan.align(last.scan_file); return v ?? last.page; });
@@ -365,7 +388,6 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     // Счёт ставит себе сам — по списку записей года (эффект ниже).
     setDeathMonth((v) => v ?? last.event_month);
     setBurialMonth((v) => v ?? last.rite_month);
-    setBurialPlace((v) => v || (last.burial_place ?? ""));
   }
 
   function renamePlace(oldName: string, newName: string) {
@@ -740,6 +762,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
       d = latestDead.current;
     }
     let c0 = conf;
+    // Сохранили раньше, чем место подставилось, — дождаться его.
+    const burial = editingId !== null || burialByHand.current ? burialPlace : await burialPending.current;
     let ws = witCount >= 3 ? [wit1, wit2, wit3] : [wit1, wit2];
     try {
       // Свёрнутый родственник: поля ИОФ на экране нет, разбор мог устареть.
@@ -856,7 +880,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
           event_year: eventYearOf(year, months.eventMonth, months.riteMonth, burialNextYear),
           rite_day: burialDay, rite_month: months.riteMonth,
           rite_year: year,
-          note: null, uncertain: null, burial_place: burialPlace.trim() || null, persons,
+          note: null, uncertain: null, burial_place: burial.trim() || null, persons,
         },
       });
       clergyState.bump();
@@ -950,7 +974,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     // его не было: «Открыть» из поиска молча стирало набранный день смерти).
     return [dead, rel, conf, wit1, wit2, wit3].some((p) => p.iof.trim() || p.place.trim() || p.rank.trim())
       || dead.cause.trim().length > 0 || dead.age.trim().length > 0 || nameless
-      || deathDay !== null || burialDay !== null;
+      || deathDay !== null || burialDay !== null || (burialByHand.current && burialPlace.trim().length > 0);
   }
 
   async function openEntry(id: number) {
@@ -971,7 +995,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     autoRank.current = null;
     picked.current = null;
       if (editingId === null)
-        beforeEdit.current = { ...workNow.current };
+        beforeEdit.current = { ...workNow.current, byHand: burialByHand.current };
       const iof = (m: MentionOut) => [m.first_name, m.patronymic, m.surname].filter(Boolean).join(" ");
       const person = (m: MentionOut | undefined, base: Person): Person =>
         m ? { ...base, iof: iof(m), parsed: null, nameSurname: nameSurnameOf(m), place: m.place ?? "", rank: m.rank ?? "",
@@ -1042,7 +1066,8 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     next();
     if (b) {
       setPage(b.page); setCount(b.count); setYear(yearWhileEditing.current ?? b.year);
-      setDeathMonth(b.deathMonth); setBurialMonth(b.burialMonth); setBurialPlace(b.burialPlace);
+      setDeathMonth(b.deathMonth); setBurialMonth(b.burialMonth);
+      setBurialPlace(b.burialPlace); burialByHand.current = b.byHand;
     }
     if (b && freshWhileEditing.current && yearWhileEditing.current !== null) startFresh(yearWhileEditing.current);
     freshWhileEditing.current = false;
@@ -1052,7 +1077,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     editEnded(ended);
   }
 
-  /** Следующая запись: страница, год, счёт, месяцы, причт и «Где погребён» остаются. */
+  /** Следующая запись: страница, год, счёт, месяцы и причт остаются. */
   function next() {
     deadGone.arm(latestDead.current.iof);
     confGone.arm(conf.iof);
@@ -1076,6 +1101,9 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     setNameless(false);
     setRel({ ...NEW_RELATIVE });
     setConf({ ...EMPTY_PERSON });
+    burialByHand.current = false;
+    setBurialPlace("");
+    setBurialTurn((n) => n + 1);
     setWit1({ ...EMPTY_PERSON });
     setWit2({ ...EMPTY_PERSON });
     setWit3({ ...EMPTY_PERSON });
@@ -1361,7 +1389,13 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
           <FoldLine block="death_burial_place" title="Где погребён" summary={burialPlace.trim()} onOpen={() => foldBurial(false)} />
         )}
         <section className="person burialplace" hidden={burialFolded} data-burial-place>
-          <Suggest label="Где погребён" kind="burial_place" value={burialPlace} browse onChange={setBurialPlace} />
+          <Suggest label="Где погребён" kind="burial_place" value={burialPlace} browse onChange={typeBurial} />
+          <label className="unknownbox autorank"
+                 title="Включено — в новую запись сразу вписывается самое частое место погребения этого дела">
+            <input type="checkbox" checked={autoBurial} tabIndex={-1} data-auto-burial
+                   onChange={(e) => setAutoBurial(e.target.checked)} />
+            само
+          </label>
           <FoldLink block="death_burial_place" onFold={() => foldBurial(true)} />
         </section>
       </div>

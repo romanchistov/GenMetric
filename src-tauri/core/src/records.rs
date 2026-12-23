@@ -463,6 +463,15 @@ pub fn default_rank(conn: &Connection, role: &str, gender: Option<&str>, year: O
         .map_err(|e| e.to_string())
 }
 
+/// «Где погребён» для новой записи — самое частое в деле за год формы ± 1
+/// (п. 113); записей с местом нет — пусто.
+pub fn default_burial(conn: &Connection, arch: i64, year: i64) -> Result<Option<String>, String> {
+    conn.query_row(&statement("burial_default")?,
+                   rusqlite::named_params! { ":arch": arch, ":year": year }, |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())
+}
+
 /// Закрытый перечень («Каким браком») — в порядке перечня, а не по частоте
 /// (Роман 01.12.2026: «первым браком, вторым браком, третьим браком»;
 /// 02.12.2026 — «верно», Бэклог р. 3 п. 64). Открытые перечни не трогаются
@@ -2895,6 +2904,24 @@ mod tests {
     }
     /// П. 150 (аудит 15.11.2026): пересохранение не завышает частоты звания,
     /// НП, причины, родства, вероисповедания; удаление снимает их совсем.
+    #[test]
+    fn burial_default_is_most_common_nearby() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../../../db/schema.sql")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO arch_case (id, village) VALUES (1, 'Горелое'), (2, 'Бухарино');
+             INSERT INTO mk_case (id, year, arch_id) VALUES (1, 1890, 1), (2, 1891, 1), (3, 1895, 1), (4, 1890, 2);
+             INSERT INTO entry (case_id, section, burial_place) VALUES
+               (1, 3, 'у церкви'), (2, 3, ' у церкви '), (1, 3, 'у деревни'), (1, 3, NULL), (1, 3, ' '),
+               (3, 3, 'за рекой'), (3, 3, 'на горе'), (4, 3, 'в другом деле'), (4, 3, 'в другом деле'), (4, 3, 'в другом деле');").unwrap();
+        let place = |arch, year| default_burial(&conn, arch, year).unwrap();
+        assert_eq!(place(1, 1890).as_deref(), Some("у церкви"), "разовое другое место не сбивает");
+        assert_eq!(place(1, 1892).as_deref(), Some("у церкви"), "соседний год");
+        assert_eq!(place(1, 1895).as_deref(), Some("на горе"), "поровну — последнее");
+        assert_eq!(place(1, 1900), None, "рядом ничего нет — пусто");
+        assert_eq!(place(2, 1890).as_deref(), Some("в другом деле"));
+    }
+
     #[test]
     fn resave_keeps_counts() {
         let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");

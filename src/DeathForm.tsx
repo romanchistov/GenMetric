@@ -372,6 +372,10 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
   const autoRel = useRef<string | null>(null);
   const autoPlace = useRef<string | null>(null);
   const autoRank = useRef<string | null>(null);
+  /** НП и звание, пришедшие с выбранным из подсказки взрослым, и родственник,
+   *  каким его подставили, — чтобы убрать их вместе с именем (п. 217). */
+  const picked = useRef<{ place: string | null; rank: string | null } | null>(null);
+  const autoRelWas = useRef<Relative>(NEW_RELATIVE);
   /** НП умершего, набранный человеком (не подставленный программой). */
   const placeTyped = autoPlace.current !== null && dead.place === autoPlace.current ? null : dead.place;
   // НП умершего — в НП родственника (Роман 06.10.2026 — у младенца; 07.10 —
@@ -425,11 +429,20 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
    *  давало открыть другое дело. Набранное руками остаётся. */
   function deadErased() {
     if (editingId !== null) return;
-    const rank = autoRank.current, place = autoPlace.current, parent = autoRel.current;
-    autoRank.current = autoPlace.current = autoRel.current = null;
+    pickSeq.current++; // запоздавший ответ об отце пустой форме не нужен
+    const rank = autoRank.current ?? picked.current?.rank ?? null;
+    const place = autoPlace.current ?? picked.current?.place ?? null;
+    const parent = autoRel.current, was = autoRelWas.current;
+    autoRank.current = autoPlace.current = autoRel.current = picked.current = null;
     setDead((s) => ({ ...s, rank: rank !== null && s.rank === rank ? "" : s.rank,
                       place: place !== null && s.place === place ? "" : s.place }));
-    if (parent !== null) setRel((r) => (r.iof === parent ? { ...NEW_RELATIVE } : r));
+    // У подставленного родителя поправленное руками остаётся.
+    if (parent !== null) setRel((r) => (r.iof !== parent ? r : {
+      ...r, iof: "", parsed: null, nameSurname: false,
+      kinship: r.kinship === was.kinship ? KIN_DEFAULT : r.kinship,
+      place: r.place === was.place ? "" : r.place,
+      rank: r.rank === was.rank ? "" : r.rank,
+    }));
   }
   async function deadLeft() {
     const text = latestDead.current.iof.trim();
@@ -567,6 +580,10 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     !r.place.trim() || (!relPlaceManual.current && r.place === latestDead.current.place);
 
   function pickDeceased(hint: PersonHint) {
+    picked.current = hint.infant ? null : {
+      place: hint.place && hint.place !== dead.place ? hint.place : null,
+      rank: hint.rank && hint.rank !== dead.rank ? hint.rank : null,
+    };
     pickInto(setDead)(hint);
     const mine = ++pickSeq.current;
     // Выбран конкретный ребёнок (строка «младенец» с родителем) — гадать не
@@ -613,6 +630,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
         place: k.place ?? "", rank: k.rank ?? "",
       });
       autoRel.current = k.parent;
+      autoRelWas.current = { ...NEW_RELATIVE, kinship: k.kin ?? KIN_DEFAULT, place: k.place ?? "", rank: k.rank ?? "" };
       return;
     }
     // Выбрали не младенца — НП, подставленный от родителя прошлого младенца,
@@ -650,6 +668,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
           place: f.place ?? "", rank: f.rank ?? "",
         } : r));
         autoRel.current = f.iof;
+        autoRelWas.current = { ...NEW_RELATIVE, place: f.place ?? "", rank: f.rank ?? "" };
       })
       .catch((e) => report("Не удалось найти отца по записи о рождении", e));
   }
@@ -922,6 +941,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
       autoRel.current = null;
       autoPlace.current = null;
     autoRank.current = null;
+    picked.current = null;
       if (editingId === null)
         beforeEdit.current = { page, count, year, deathMonth, burialMonth };
       const iof = (m: MentionOut) => [m.first_name, m.patronymic, m.surname].filter(Boolean).join(" ");
@@ -1009,6 +1029,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     autoRel.current = null;
     autoPlace.current = null;
     autoRank.current = null;
+    picked.current = null;
     wifeSurnameDone.current = null; // следующая «Мария Иванова» — с фамилией своего мужа (проверяющий 30.11.2026)
     relPlaceManual.current = false;
     rankManual.current = false;
@@ -1054,6 +1075,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     autoRel.current = null;
     autoPlace.current = null;
     autoRank.current = null;
+    picked.current = null;
   }
 
   // --- «Незаконнорожденный» у умершего (Роман 12.11.2026) ---

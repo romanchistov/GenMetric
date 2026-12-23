@@ -4350,6 +4350,8 @@ def incident_20261223_pravki_pered_1_1():
     check("имя умершего стёрли — подставленное по нему уходит",
           "if (!text) { deadErased(); return; }" in death
           and 'rank: rank !== null && s.rank === rank ? "" : s.rank' in death)
+    check("НП и звание взрослого из подсказки — тоже; у родителя правка остаётся",
+          "picked.current?.rank" in death and 'rank: r.rank === was.rank ? "" : r.rank' in death)
     check("замок — свой рисунок, а не символ шрифта системы",
           not [f.name for f in sorted((REPO / "src").glob("*.ts*"))
                if any(c in f.read_text(encoding="utf-8") for c in "\U0001F512\U0001F513")]
@@ -4372,6 +4374,12 @@ def incident_20261222_mat_ot_prezhnego_otca():
     pick = src[src.find("function pickFather("):src.find("const latestMother = useRef(")]
     check("подстановка матери запоминает отца", "autoMother.current = { father: hint.iof.trim()," in pick)
     reset = src[src.find("function next() {"):]
+    # Ревьюер и проверяющий 23.12.2026: возврат матери затирал поправленное
+    # руками; стёртый отец, набранный с фамилией, получал жену тёзки.
+    check("вернувшаяся мать не затирает поправленное руками",
+          "auto.kept = m;" in rule and "m.rank === left.rank" in rule and "rank: auto.rank" not in rule)
+    check("стёртый и набранный заново отец с фамилией — другой человек",
+          "if (!now) auto.erased = true;" in rule and "!auto.erased ||" in rule)
     check("очистка формы забывает подставленную мать", "autoMother.current = null;" in reset[:reset.find("setMother(")])
 
 

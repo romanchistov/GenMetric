@@ -467,7 +467,13 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
    *  сменили — его жена уходит, иначе она сохранялась женой нового. `out` —
    *  убрана, вернётся, если ИОФ отца снова станет прежним. */
   const autoMother = useRef<{ father: string; iof: string; nameSurname: boolean; place: string; rank: string;
-                              confession: string; confessionBefore: string; out: boolean } | null>(null);
+                              confession: string; confessionBefore: string; out: boolean;
+                              /** Какой мать была перед уходом и что осталось в полях после него:
+                               *  вернётся с правками человека (ревьюер 23.12.2026). */
+                              kept?: Person; left?: Person;
+                              /** Поле отца опустошали: набирают заново, и дописанная фамилия — уже
+                               *  другой человек, тёзка (проверяющий 23.12.2026). */
+                              erased?: boolean } | null>(null);
   /** Отец другой — подставленную мать убрать; прежний вернулся — вернуть. */
   function motherFollowsFather(next: Person) {
     const auto = autoMother.current;
@@ -475,7 +481,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     const now = next.iof.trim();
     // Окно сверки заменило написание — человек тот же.
     if (now && !auto.out && document.querySelector(".modal")) { auto.father = now; return; }
-    const same = sameFather(auto.father, now);
+    if (!now) auto.erased = true;
+    const same = sameFather(auto.father, now) && (!auto.erased || sameFather(now, auto.father));
     if (!same && !auto.out) {
       // Мать набрали или поправили руками — она уже не наша.
       if (latestMother.current.iof.trim() !== auto.iof) { autoMother.current = null; return; }
@@ -484,19 +491,31 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
       setMother((m) => {
         const ours = m.place === auto.place;
         if (ours) copiedPlace.current = now ? next.place || null : null;
-        return {
+        auto.kept = m;
+        auto.left = {
           ...m, iof: "", parsed: null, nameSurname: false, docPicked: undefined,
           place: ours ? (now ? next.place : "") : m.place,
           rank: m.rank === auto.rank ? (now ? MOTHER_RANK : "") : m.rank,
           confession: m.confession === auto.confession ? auto.confessionBefore : m.confession,
         };
+        return auto.left;
       });
     } else if (same && auto.out) {
       if (latestMother.current.iof.trim()) { autoMother.current = null; return; }
       auto.out = false;
       motherGone.disarm();
-      setMother((m) => ({ ...m, iof: auto.iof, parsed: null, nameSurname: auto.nameSurname,
-                          place: auto.place, rank: auto.rank, confession: auto.confession }));
+      // Поле, которое после ухода матери никто не трогал, — каким было до
+      // ухода, вместе с правкой человека; набранное за это время — остаётся.
+      setMother((m) => {
+        const kept = auto.kept, left = auto.left;
+        if (!kept || !left) return m;
+        return {
+          ...m, iof: auto.iof, parsed: null, nameSurname: kept.nameSurname, docPicked: kept.docPicked,
+          place: !m.place || m.place === left.place || m.place === copiedPlace.current ? kept.place : m.place,
+          rank: !m.rank || m.rank === left.rank || m.rank === MOTHER_RANK ? kept.rank : m.rank,
+          confession: m.confession === left.confession ? kept.confession : m.confession,
+        };
+      });
     }
   }
 
@@ -551,6 +570,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     }));
     if (hint.place) copiedPlace.current = hint.place;
     motherGone.disarm();
+    if (autoMother.current) autoMother.current.erased = false; // выбран сам, а не набран заново
     setMother((m) => ({
       ...m,
       place: hint.place ?? m.place,
@@ -579,6 +599,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
         const named = wifeWithHusbandSurname(wife.iof, hint.iof,
           { wifeIF: !!wife.name_surname, husbandIF: !!hint.name_surname });
         wife = { ...wife, iof: named.iof, name_surname: named.nameSurname };
+        const before = autoMother.current; // прошлая жена того же отца
         setMother((m) => {
           const put: Person = {
             ...m,
@@ -601,7 +622,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
           if (editingId === null && (chosen || !m.iof)) {
             autoMother.current = { father: hint.iof.trim(), iof: put.iof.trim(), nameSurname: !!put.nameSurname,
                                    place: put.place, rank: put.rank, confession: put.confession,
-                                   confessionBefore: m.confession, out: false };
+                                   confessionBefore: before && !before.out && m.iof.trim() === before.iof && m.confession === before.confession
+                                     ? before.confessionBefore : m.confession, out: false };
           }
           return put;
         });
@@ -901,6 +923,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
         const full = `${mother.iof.trim()} ${feminineSurname(fathers)}`;
         surnameDoneFor.current = mother.iof.trim();
         const asSurname = soleName(mother.parsed) || !!mother.nameSurname;
+        if (autoMother.current?.iof === mother.iof.trim()) autoMother.current = { ...autoMother.current, iof: full, nameSurname: asSurname };
         mother = { ...mother, iof: full, nameSurname: asSurname,
                    parsed: await invoke<Parsed>("parse_iof", { text: full, nameSurname: asSurname }) };
         setMother(mother);

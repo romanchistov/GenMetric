@@ -40,7 +40,7 @@
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 63, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 263, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 859, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 862, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -198,7 +198,7 @@ Excel — `excel_bytes` по `db/export/list_template.xlsx`. Стенд s130.
 `db/export/perepis_template.xlsx` (листы about, location, PEREPIS; у about
 ввод в колонке D — D4–D9, согласие D29–D31 по `CONSENT_OK` образца, не
 B, как у метрик), `lists::familio_bytes`, команда
-`list_export_familio`; кнопка «Выгрузить список в Familio» (`data-list-familio`),
+`list_export_familio`; кнопка «Выгрузить список в файл для Familio» (`data-list-familio`),
 каждый список — своим файлом. С 22.12.2026 (Роман, п. 212) обе кнопки блока
 «Выгрузка» видны всегда, список выбирают в окне (`data-list-pick`: только со
 строками, открытый — заранее); кнопки «Выгрузить в Excel» нет, команды

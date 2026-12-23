@@ -112,7 +112,7 @@ function kinGender(k: string): "М" | "Ж" | undefined {
   return undefined;
 }
 
-export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened, onNewYear, onYear }: FormProps) {
+export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq, onOpened, onNewYear, onYear }: FormProps & { visible: boolean }) {
   // Год на форме сменили на год без записей — форма встаёт на него с
   // (с 24.11.2026 — только эта форма, другие стоят, где были; Роман)
   // чистого листа, а если у года нет папки сканов — окно выбора папки
@@ -274,6 +274,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
                                deathMonth: number | null; burialMonth: number | null; burialPlace: string; byHand: boolean } | null>(null);
   // «Где погребён» само — см. `autoBurial`.
   useEffect(() => {
+    if (!visible) return; // вернулись на вкладку — заново: место могли исправить заменой
     const mine = ++burialSeq.current;
     if (editingId !== null || burialByHand.current) return;
     burialPending.current = autoBurial && year !== null
@@ -283,7 +284,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     void burialPending.current.then((v) => {
       if (mine === burialSeq.current && !burialByHand.current && !beforeEdit.current) setBurialPlace(v);
     });
-  }, [autoBurial, year, editingId, burialTurn, mkCase.id]);
+  }, [autoBurial, year, editingId, burialTurn, mkCase.id, visible]);
   const [saved, setSaved] = useState<Brief[]>([]);
   const knownSheets = useMemo(() => knownPages(saved), [saved]);
   // «Набрано» по вводу или по книге (задача 19): saved — всегда по вводу.
@@ -749,7 +750,19 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
     };
   }
 
+  /** Сохранили раньше, чем место подставилось, — дождаться его. */
+  async function burialToSave(): Promise<string> {
+    return editingId !== null || burialByHand.current ? burialPlace : burialPending.current;
+  }
+  // Второй Ctrl+Enter, пока первый ждёт базу, записал бы человека дважды:
+  // `busy` встаёт только перед самой записью (ревьюер 23.12.2026).
+  const saving = useRef(false);
   async function save() {
+    if (saving.current) return;
+    saving.current = true;
+    try { await saveNow(); } finally { saving.current = false; }
+  }
+  async function saveNow() {
     // Месяц, отложенный на первой цифре дня: Ctrl+Enter прямо из поля дня
     // ухода из поля не даёт — решаем сейчас и пишем решённое.
     const months = autoMonths() ? settle(null) : { eventMonth: deathMonth, riteMonth: burialMonth };
@@ -762,8 +775,7 @@ export default function DeathForm({ mkCase, onSaved, workYear, openReq, onOpened
       d = latestDead.current;
     }
     let c0 = conf;
-    // Сохранили раньше, чем место подставилось, — дождаться его.
-    const burial = editingId !== null || burialByHand.current ? burialPlace : await burialPending.current;
+    const burial = await burialToSave();
     let ws = witCount >= 3 ? [wit1, wit2, wit3] : [wit1, wit2];
     try {
       // Свёрнутый родственник: поля ИОФ на экране нет, разбор мог устареть.

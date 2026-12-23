@@ -636,7 +636,7 @@ export default function App() {
             {/* Дело вкладки ещё не прочитано (только что создано) — форма
                 появится, когда список дел его покажет. */}
             {caseFor(3) && <CaseLine section={3} rows={mkRows} value={tabArch[3]!} year={formYears[3] ?? null} onChange={(id, y) => chooseArch(3, id, y)} />}
-            {caseFor(3) && <DeathForm key={`d${tabArch[3]}-${tabYear[3]?.n ?? 0}`} mkCase={caseFor(3)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onOpened={entryOpened} onNewYear={(y, f) => newYear(y, f, 3)} onYear={formYear} />}
+            {caseFor(3) && <DeathForm key={`d${tabArch[3]}-${tabYear[3]?.n ?? 0}`} visible={screen === "deaths"} mkCase={caseFor(3)!} onSaved={entrySaved} workYear={workYear} openReq={openReq} onOpened={entryOpened} onNewYear={(y, f) => newYear(y, f, 3)} onYear={formYear} />}
           </div>
         </ClergyProvider>
       )}

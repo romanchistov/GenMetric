@@ -2902,8 +2902,6 @@ mod tests {
         std::mem::drop(conn);
         let _ = std::fs::remove_file(path);
     }
-    /// П. 150 (аудит 15.11.2026): пересохранение не завышает частоты звания,
-    /// НП, причины, родства, вероисповедания; удаление снимает их совсем.
     #[test]
     fn burial_default_is_most_common_nearby() {
         let conn = Connection::open_in_memory().unwrap();
@@ -2922,6 +2920,8 @@ mod tests {
         assert_eq!(place(2, 1890).as_deref(), Some("в другом деле"));
     }
 
+    /// П. 150 (аудит 15.11.2026): пересохранение не завышает частоты звания,
+    /// НП, причины, родства, вероисповедания; удаление снимает их совсем.
     #[test]
     fn resave_keeps_counts() {
         let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/seed.sqlite");

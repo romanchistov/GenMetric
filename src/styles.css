@@ -1539,6 +1539,6 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
 .foldrow .foldline h2 { white-space: nowrap; flex: none; }
 .foldrow .foldsummary:not(.has) { display: none; }
 .foldrow [data-fold-open] { margin-left: auto; }
-.burialplace { display: flex; align-items: center; gap: 0.6em; }
+.burialplace { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em; }
 .burialplace[hidden] { display: none; }
-.burialplace > .field { flex: 1; min-width: 0; }
+.burialplace > .field { flex: 1 1 15em; min-width: 0; }

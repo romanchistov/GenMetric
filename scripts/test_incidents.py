@@ -4351,6 +4351,11 @@ def incident_20261223_vashe_slovo():
     check("место погребения само — изначально выключено, набранное руками и правку не трогает",
           'useParishFlag(AUTO_BURIAL, "место погребения само", false)' in death
           and "if (editingId !== null || burialByHand.current) return;" in death)
+    check("место погребения само — перечитано при возврате на вкладку (после «Найти и заменить»)",
+          "burialTurn, mkCase.id, visible]" in death and 'visible={screen === "deaths"} mkCase' in read("src/App.tsx"))
+    check("второй Ctrl+Enter до ответа базы смерть дважды не пишет",
+          "if (saving.current) return;" in death and "finally { saving.current = false; }" in death
+          and "try { await saveNow(); }" in death and death.count("saveNow()") == 2)
     check("место погребения новой записи возвращается после правки",
           "setBurialPlace(b.burialPlace)" in death and "beforeEdit.current = { ...workNow.current, byHand: burialByHand.current };" in death
           and "if (beforeEdit.current) { beforeEdit.current = { ...beforeEdit.current, ...fill(beforeEdit.current) }; return; }" in death)

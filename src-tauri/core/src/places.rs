@@ -95,6 +95,9 @@ mod tests {
             INSERT INTO list_row (arch_id, place, vals) VALUES (50, 'Бухарино', '{"c1":"Бухарино"}');
             INSERT INTO list_row (arch_id, place, vals) VALUES (50, 'Шишкино', '{"c1":"Бухарино","c2":"Шишкино"}');
             INSERT INTO list_row (arch_id, place, vals) VALUES (50, NULL, '{"c2":"Бухарино"}');
+            INSERT INTO list_row (arch_id, place, vals) VALUES (50, NULL, '{битая');
+            INSERT INTO arch_case (id, doc_kind, list_columns) VALUES (51, 'list', '');
+            INSERT INTO list_row (arch_id, place, vals) VALUES (51, NULL, '');
         "#).unwrap();
         let rows = directory(&conn).unwrap();
         assert_eq!((rows[0].uses, rows[1].uses), (2, 3), "строки списков — к записям");

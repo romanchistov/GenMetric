@@ -68,13 +68,18 @@ pub(crate) fn rows_total(all: &[TheirList]) -> i64 {
 struct Home {
     case: ArchCase,
     columns: Vec<Column>,
+    /// Значения строки с ключами самого помощника.
+    vals: BTreeMap<String, String>,
 }
 
 /// Строка помощника, какой она ляжет у нас: дело, пункты и ключи колонок
 /// наши. В таком виде ждёт решения в `merge_list_origin.pending`.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct Line {
+    /// Наше дело и время его создания: номер удалённого дела достаётся
+    /// следующему. 0 — дело заводилось только на время слияния.
     arch: i64,
+    made: String,
     place: Option<String>,
     block: Option<String>,
     no: Option<i64>,
@@ -87,8 +92,26 @@ struct Line {
     mapped: Vec<String>,
     /// Колонки помощника, которых у нас нет, — только с значением в строке.
     extra: Vec<Column>,
-    #[serde(default)]
+    /// Колонки, к которым относятся ключи `vals`: пока правка ждёт, свои
+    /// колонки могли убрать или завести заново.
+    cols: Vec<Column>,
     home: Option<Home>,
+}
+
+/// Ключи строки — под нынешние колонки дела; колонка, которой в деле больше
+/// нет, а значение есть, — в `extra`: «Взять правку» её вернёт.
+fn rekey(line: &mut Line, columns: &[Column]) {
+    let (map, extra) = map_columns(columns, &line.cols);
+    line.vals = std::mem::take(&mut line.vals).into_iter().map(|(k, v)| (map.get(&k).cloned().unwrap_or(k), v)).collect();
+    line.extra = extra.into_iter().filter(|c| line.vals.contains_key(&c.id)).collect();
+    line.mapped = map.into_values().collect();
+    line.mapped.sort();
+    line.cols = columns.iter().filter(|c| line.mapped.contains(&c.id)).chain(&line.extra).cloned().collect();
+}
+
+/// Время создания дела-списка; `None` — дела нет или это не список.
+fn made(conn: &Connection, arch: i64) -> Result<Option<String>, String> {
+    conn.query_row(&statement("list_case_made")?, rusqlite::named_params! { ":arch": arch }, |r| r.get(0)).optional().map_err(s)
 }
 
 /// Отпечаток строки помощника — по его собственным ключам колонок, без файла
@@ -438,6 +461,7 @@ pub(crate) fn merge(conn: &Connection, theirs: &[TheirList], uid: &str, report: 
         };
         taken.insert(arch);
         let case = cases::by_id(conn, arch)?.ok_or("дело-список пропало при слиянии")?;
+        let born = if created { String::new() } else { made(conn, arch)?.unwrap_or_default() };
         let mut columns = lists::case_get(conn, arch)?.columns;
         let (map, extra) = map_columns(&columns, &list.columns);
         let ours = lists::rows(conn, arch)?;
@@ -458,9 +482,9 @@ pub(crate) fn merge(conn: &Connection, theirs: &[TheirList], uid: &str, report: 
             seen.insert(r.id);
             let print = fingerprint(r);
             let mut line = Line {
-                arch, place: r.place.clone(), block: r.block.clone(), no: r.no, page: r.page.clone(), note: r.note.clone(),
+                arch, made: born.clone(), place: r.place.clone(), block: r.block.clone(), no: r.no, page: r.page.clone(), note: r.note.clone(),
                 scan_file: r.scan_file.clone(), vals: BTreeMap::new(), mapped: map.values().cloned().collect(),
-                extra: Vec::new(), home: None,
+                extra: Vec::new(), cols: Vec::new(), home: None,
             };
             line.mapped.sort();
             for (id, v) in r.vals.iter().filter(|(_, v)| !v.trim().is_empty()) {
@@ -471,6 +495,7 @@ pub(crate) fn merge(conn: &Connection, theirs: &[TheirList], uid: &str, report: 
                     line.extra.push(c.clone());
                 }
             }
+            line.cols = columns.iter().filter(|c| line.mapped.contains(&c.id)).chain(&line.extra).cloned().collect();
             spell_line(conn, &mut line, &columns)?;
             let fio = {
                 let all: Vec<Column> = columns.iter().chain(&line.extra).cloned().collect();
@@ -497,6 +522,9 @@ pub(crate) fn merge(conn: &Connection, theirs: &[TheirList], uid: &str, report: 
                     Some((our_arch, row)) => {
                         // Строка могла лежать в другом нашем деле — колонки его.
                         let own = if *our_arch == arch { columns.clone() } else { lists::case_get(conn, *our_arch)?.columns };
+                        if *our_arch != arch {
+                            rekey(&mut line, &own);
+                        }
                         let lines: Vec<String> = diffs(row, &own, &line).iter().map(Diff::line).collect();
                         if lines.is_empty() {
                             accept(conn, o.id, row.id, &print)?;
@@ -510,7 +538,10 @@ pub(crate) fn merge(conn: &Connection, theirs: &[TheirList], uid: &str, report: 
                         report.edits += 1;
                     }
                     None => {
-                        line.home = Some(Home { case: t.clone(), columns: list.columns.clone() });
+                        line.home = Some(Home { case: t.clone(), columns: list.columns.clone(), vals: r.vals.clone() });
+                        if created {
+                            line.arch = 0; // нет других новых строк — дело уйдёт, а номер достанется другому
+                        }
                         drop_open(conn, o.id)?;
                         review(conn, "merge_deleted", &format!(
                             "у вас эта строка удалена, а в файле помощника она есть: {where_}{}{}",
@@ -628,10 +659,13 @@ fn pending(conn: &Connection, origin: i64) -> Result<Option<Pending>, String> {
     let Some((row_id, Some(json), Some(print))) = row else { return Ok(None) };
     let mut line: Line = serde_json::from_str(&json).map_err(|e| format!("строка помощника не читается: {e}"))?;
     let ours = row_of(conn, row_id)?;
-    let arch = ours.as_ref().map(|o| o.0).unwrap_or(line.arch);
-    // Пункт, объединённый у нас, пока правка ждала, — под оставшимся названием.
-    let columns = if cases::by_id(conn, arch)?.is_some() { lists::case_get(conn, arch)?.columns } else { Vec::new() };
-    spell_line(conn, &mut line, &columns)?;
+    // Удалённую строку раскладывает `settle`: дело для неё ещё не выбрано.
+    if let Some((arch, _)) = &ours {
+        let columns = lists::case_get(conn, *arch)?.columns;
+        rekey(&mut line, &columns);
+        // Пункт, объединённый у нас, пока правка ждала, — под оставшимся названием.
+        spell_line(conn, &mut line, &columns)?;
+    }
     Ok(Some(Pending { origin, print, ours, line }))
 }
 
@@ -649,9 +683,7 @@ pub(crate) fn take(conn: &Connection, origin: i64) -> Result<Taken, String> {
             lists::row_save(&tx, &patched(*arch, row, &p.line, &all.iter().collect::<Vec<_>>()))?
         }
         None => {
-            if cases::by_id(&tx, p.line.arch)?.is_none_or(|c| !c.is_list()) {
-                rehome(&tx, &mut p.line)?;
-            }
+            settle(&tx, &mut p.line)?;
             add_columns(&tx, p.line.arch, &p.line.extra)?;
             lists::row_save(&tx, &new_input(&p.line))?
         }
@@ -661,20 +693,22 @@ pub(crate) fn take(conn: &Connection, origin: i64) -> Result<Taken, String> {
     Ok(Taken { entry_id: id, section: lists::SECTION, restored: p.ours.is_none() })
 }
 
-/// Дела, где лежала удалённая строка, уже нет: подходящее наше или новое.
-fn rehome(conn: &Connection, line: &mut Line) -> Result<(), String> {
+/// Место удалённой строки: прежнее дело, а если его удалили — подходящее наше
+/// или новое. Ключи — всегда от колонок помощника: с тех пор могли поменяться
+/// и дело, и его колонки (проверяющий и ревьюер 24.12.2026).
+fn settle(conn: &Connection, line: &mut Line) -> Result<(), String> {
     let home = line.home.clone().ok_or("дела-списка, где была эта строка, у вас уже нет: слейте файл помощника ещё раз")?;
-    let arch = match find_case(conn, &home.case, &HashSet::new())?.0 {
-        Some(id) => id,
-        None => new_case(conn, &home.case, &home.columns)?,
-    };
-    // Ключи строки — уходившего дела; у дела, заведённого по файлу, это
-    // ключи помощника.
-    let (map, extra) = map_columns(&lists::case_get(conn, arch)?.columns, &home.columns);
-    line.vals = std::mem::take(&mut line.vals).into_iter().map(|(k, v)| (map.get(&k).cloned().unwrap_or(k), v)).collect();
-    line.extra = extra.into_iter().filter(|c| line.vals.contains_key(&c.id)).collect();
-    line.arch = arch;
-    Ok(())
+    if made(conn, line.arch)?.is_none_or(|m| m != line.made) {
+        line.arch = match find_case(conn, &home.case, &HashSet::new())?.0 {
+            Some(id) => id,
+            None => new_case(conn, &home.case, &home.columns)?,
+        };
+    }
+    line.vals = home.vals.into_iter().filter(|(_, v)| !v.trim().is_empty()).collect();
+    line.cols = home.columns;
+    let columns = lists::case_get(conn, line.arch)?.columns;
+    rekey(line, &columns);
+    spell_line(conn, line, &columns)
 }
 
 fn open_pieces(conn: &Connection, review_id: i64, arch: i64, ours: &Row, line: &Line) -> Result<Vec<Piece>, String> {
@@ -929,6 +963,90 @@ mod tests {
 
     /// Пункт, объединённый у нас, приходит под оставшимся названием; карточка
     /// пункта списка дополняется; имя, связанное помощником со словарём, узнаётся.
+    fn ids(conn: &Connection, sql: &str) -> Vec<i64> {
+        conn.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    }
+    fn drop_rows(conn: &Connection) {
+        for id in ids(conn, "SELECT id FROM list_row") { lists::row_delete(conn, id).unwrap(); }
+    }
+    fn drop_lists(conn: &Connection) {
+        for id in ids(conn, "SELECT id FROM arch_case WHERE doc_kind = 'list'") { assert!(cases::delete(conn, id).unwrap()); }
+    }
+    fn restore_all(conn: &Connection) {
+        for id in ids(conn, "SELECT id FROM review_item WHERE kind = 'merge_deleted' AND done = 0") { take(conn, id).unwrap(); }
+    }
+    /// Что видно в форме: «название списка: ФИО / занятие» по колонкам дела.
+    fn visible(conn: &Connection) -> Vec<String> {
+        let mut out = Vec::new();
+        for c in cases::all(conn).unwrap().into_iter().filter(ArchCase::is_list) {
+            let columns = lists::case_get(conn, c.id).unwrap().columns;
+            for r in lists::rows(conn, c.id).unwrap() {
+                let of = |kind: &str| columns.iter().find(|c| c.kind == kind).and_then(|c| r.vals.get(&c.id)).cloned().unwrap_or_default();
+                out.push(format!("{}: {} / {}", text(&c.list_title), of("fio"), of("occupation")));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// Номер удалённого дела достаётся следующему: «Вернуть» не кладёт строку
+    /// в чужой список (проверяющий и ревьюер 24.12.2026).
+    #[test]
+    fn restored_to_own_list() {
+        let (Some(ours), Some(theirs)) = (fresh("re-ours"), fresh("re-theirs")) else { return };
+        let a = list(&theirs, "7", "Избиратели", "Тестово", &[col("a", "fio", "ФИО")]);
+        row(&theirs, a, "1", Some(1), &[("a", "Аксенов Петр Иванов")]);
+        let b = list(&theirs, "8", "Перепись", "Тестово", &[col("b", "fio", "ФИО")]);
+        row(&theirs, b, "1", Some(1), &[("b", "Туев Иван Фомин")]);
+        run(&ours, &theirs, "п", true).unwrap();
+        drop_rows(&ours);
+        drop_lists(&ours);
+        assert_eq!(run(&ours, &theirs, "п", true).unwrap().deleted, 2);
+        let own = list(&ours, "99", "Исповедные", "Опытово", &[col("z", "fio", "Имя")]);
+        row(&ours, own, "5", Some(1), &[("z", "Рыбин Лука Ильин")]);
+        restore_all(&ours);
+        assert_eq!(visible(&ours), ["Избиратели: Аксенов Петр Иванов / ", "Исповедные: Рыбин Лука Ильин / ", "Перепись: Туев Иван Фомин / "]);
+
+        // Дело удалили, пока строки ждали, и номер занял другой список.
+        drop_rows(&ours);
+        run(&ours, &theirs, "п", true).unwrap();
+        drop_lists(&ours);
+        ours.execute("UPDATE arch_case SET created_at = '2000-01-01 00:00:00'", []).unwrap();
+        let own = list(&ours, "99", "Исповедные", "Опытово", &[col("z", "fio", "Имя")]);
+        ours.execute("UPDATE arch_case SET created_at = '2001-01-01 00:00:00' WHERE id = ?1", [own]).unwrap();
+        restore_all(&ours);
+        assert_eq!(visible(&ours), ["Избиратели: Аксенов Петр Иванов / ", "Перепись: Туев Иван Фомин / "]);
+    }
+
+    /// Колонки поменялись, пока правка или удалённая строка ждала.
+    #[test]
+    fn columns_changed_meanwhile() {
+        let (Some(ours), Some(theirs)) = (fresh("cm-ours"), fresh("cm-theirs")) else { return };
+        let mine = list(&ours, "7", "Избиратели", "Тестово", &[col("x2", "fio", "Фамилия, имя"), col("x1", "occupation", "Род занятий")]);
+        let a = list(&theirs, "7", "Избиратели", "Тестово", &[col("a", "fio", "ФИО"), col("b", "occupation", "Занятие")]);
+        let his = row(&theirs, a, "1", Some(1), &[("a", "Аксенов Петр Иванов"), ("b", "кузнец")]);
+        run(&ours, &theirs, "п", true).unwrap();
+        let old = visible(&ours);
+
+        // Правка ждёт, а колонки завели заново: имя — в новую «ФИО», занятие
+        // возвращается своей колонкой.
+        theirs.execute("UPDATE list_row SET vals = '{\"a\":\"Аксенов Павел Иванов\",\"b\":\"пахарь\"}' WHERE id = ?1", [his]).unwrap();
+        assert_eq!(run(&ours, &theirs, "п", true).unwrap().edits, 1);
+        lists::columns_set(&ours, mine, &[col("y", "fio", "ФИО")]).unwrap();
+        take(&ours, ids(&ours, "SELECT id FROM review_item WHERE kind = 'merge_edit' AND done = 0")[0]).unwrap();
+        assert_eq!(visible(&ours), ["Избиратели: Аксенов Павел Иванов / пахарь"]);
+
+        // Строка удалена, затем и дело с нашими ключами: видно всё.
+        drop_rows(&ours);
+        run(&ours, &theirs, "п", true).unwrap();
+        drop_lists(&ours);
+        restore_all(&ours);
+        assert_eq!(visible(&ours), ["Избиратели: Аксенов Павел Иванов / пахарь"]);
+        assert_ne!(old, visible(&ours));
+        let r = run(&ours, &theirs, "п", true).unwrap();
+        assert_eq!((r.added, r.edits, r.deleted, r.known), (0, 0, 0, 1), "взятое больше не спрашивается");
+    }
+
     #[test]
     fn places_and_aliases() {
         let (Some(ours), Some(theirs)) = (fresh("pl-ours"), fresh("pl-theirs")) else { return };

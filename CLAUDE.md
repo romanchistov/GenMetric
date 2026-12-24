@@ -41,7 +41,7 @@
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 276, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу, отличие в имени жены)
     node --experimental-strip-types scripts/test_scanrow.mjs    # → «Итог: успешно 40, ошибок 0» (рамка строки на скане: место, подгонка, сдвиг, подстройка шага, память, Ctrl+стрелки)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 911, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 915, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -59,7 +59,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 181 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 183 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -338,7 +338,8 @@ AM/AN и AY, блок главнее прежней пометки «испов�
 `review_item` у строк списка свои колонки `list_row_id` и `list_origin_id`
 (номера строк и записей совпадают, в `entry_id` их не класть), раздел в окне
 сверки — 4. Ключи колонок у каждой программы свои — сопоставляет
-`map_columns`, правка ждёт уже под нашими ключами. Удаление строки
+`map_columns`, правка ждёт уже под нашими ключами. Номер дела удалённого
+достаётся следующему — «Вернуть» сверяет время создания (`settle`). Удаление строки
 (`lists::row_delete`) обнуляет номер в памяти, как у записей. Новая колонка
 `list_row` — осознанно в `merge_lists::fingerprint`. Настоящие снимки:
 `GENMETRIC_LIST_A` и `GENMETRIC_LIST_B`, `cargo test two_snapshots -- --ignored`.

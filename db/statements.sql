@@ -721,8 +721,8 @@ SELECT id, name FROM place WHERE name_norm = :name_norm
 WITH list_places AS (
   SELECT l.id, trim(l.place) AS name FROM list_row l WHERE trim(coalesce(l.place, '')) <> ''
   UNION
-  SELECT l.id, trim(json_extract(l.vals, '$."' || json_extract(c.value, '$.id') || '"'))
-    FROM list_row l JOIN arch_case a ON a.id = l.arch_id, json_each(coalesce(a.list_columns, '[]')) c
+  SELECT l.id, trim(json_extract(CASE WHEN json_valid(l.vals) THEN l.vals END, '$."' || json_extract(c.value, '$.id') || '"'))
+    FROM list_row l JOIN arch_case a ON a.id = l.arch_id, json_each(CASE WHEN json_valid(a.list_columns) THEN a.list_columns ELSE '[]' END) c
    WHERE json_extract(c.value, '$.kind') IN ('residence', 'birthplace', 'registry')
 ), found AS (
   SELECT q.name_norm, count(DISTINCT m.entry_id) AS n
@@ -890,8 +890,8 @@ SELECT id, name, name_norm, coalesce(np_type, ''), coalesce(guberniya, ''), coal
 WITH list_places AS (
   SELECT l.id, trim(l.place) AS name FROM list_row l WHERE trim(coalesce(l.place, '')) <> ''
   UNION
-  SELECT l.id, trim(json_extract(l.vals, '$."' || json_extract(c.value, '$.id') || '"'))
-    FROM list_row l JOIN arch_case a ON a.id = l.arch_id, json_each(coalesce(a.list_columns, '[]')) c
+  SELECT l.id, trim(json_extract(CASE WHEN json_valid(l.vals) THEN l.vals END, '$."' || json_extract(c.value, '$.id') || '"'))
+    FROM list_row l JOIN arch_case a ON a.id = l.arch_id, json_each(CASE WHEN json_valid(a.list_columns) THEN a.list_columns ELSE '[]' END) c
    WHERE json_extract(c.value, '$.kind') IN ('residence', 'birthplace', 'registry')
 )
 SELECT (SELECT count(DISTINCT m.entry_id) FROM person_mention m
@@ -3467,6 +3467,11 @@ SELECT id, place, block, no, page, note, scan_file, vals, surname, first_name, p
 SELECT id, place, block, no, page, note, scan_file, vals, surname, first_name, patronymic,
        first_name_modern, patronymic_modern, gender, age_years, age_months, birth_year
   FROM list_row WHERE id = :id;
+
+-- @list_case_made
+-- Время создания дела-списка: по нему слияние узнаёт дело — номер удалённого
+-- достаётся следующему.
+SELECT created_at FROM arch_case WHERE id = :arch AND doc_kind = 'list';
 
 -- @list_row_arch
 SELECT arch_id FROM list_row WHERE id = :id;

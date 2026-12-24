@@ -4692,7 +4692,7 @@ def incident_20261224_slijanie_spiskov():
           "data-merge-lists" in view and "seen.lists.length > 0" in view and '"Записей в файле помощника"' in view)
     form = read("src/lists.tsx")
     check("строка, открытая со сверки, возвращает на сверку",
-          "editEnded(editing);" in form and "notFromReview(); open(r);" in form
+          "editEnded(editing, true);" in form and "notFromReview(); open(r);" in form
           and '"Смерти", "Список"][section]' in read("src/CaseHeader.tsx"))
     for name in ("BirthForm", "MarriageForm", "DeathForm"):
         check(f"{name}: второе Ctrl+Enter, пока первое сохраняет, запись не удваивает (п. 223)",
@@ -4704,6 +4704,15 @@ def incident_20261224_slijanie_spiskov():
     check("рамка строки: сдвиги ждут свой лист и открывающийся лист (п. 222)",
           "rowLeft.current.set(" in read("src/scan.tsx") and "postpone(1, 0)" in read("src/RowFrame.tsx")
           and "postpone(0, by)" in read("src/RowFrame.tsx"))
+    # Находки проверяющего и ревьюера 24.12.2026.
+    check("«Вернуть» узнаёт дело не по одному номеру, ключи — от колонок помощника",
+          "statement(\"list_case_made\")" in lists and "line.cols = home.columns;" in lists
+          and all(f"fn {t}()" in lists for t in ("restored_to_own_list", "columns_changed_meanwhile")))
+    check("«Открыть строку» читает строку из базы: прежняя отменяла бы взятую правку",
+          'invoke<Row[]>("list_rows", { arch })' in form.split("if (!openRow ||", 1)[-1][:500])
+    check("возврат на сверку различает запись и строку списка с одним номером",
+          "waiting.row !== row" in read("src/reviewback.ts") and "editEnded(editing, true)" in form)
+    check("битый JSON одной строки справочник пунктов не закрывает", sql.count("json_valid(l.vals)") == 2)
     check("подсказка отца: отличие в имени жены выделено (п. 229)", "data-wife-diff" in read("src/IofField.tsx"))
 
 

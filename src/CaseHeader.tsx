@@ -214,7 +214,7 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
             setReview(false);
             setReviewPlace(null);
             onOpenEntry(section, id, arch);
-            openedFromReview(id, place);
+            openedFromReview(id, place, section === 4);
             return null;
           }}
         />

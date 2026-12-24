@@ -444,7 +444,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
     // Прежний жёлтый отказ («Несохранённое…») больше не нужен (п. 210).
     dismissWarn();
     // Строка, открытая со сверки, — снова список (п. 110).
-    editEnded(editing);
+    editEnded(editing, true);
     autoForm.current = {};
     if (editing !== null) {
       started.current = carried.current;
@@ -548,19 +548,35 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
     scan.peek(r.scan_file ?? null, null, arch);
     firstField();
   }
-  // «Открыть» у строки в «Поиске» (этап 2а): строка — когда строки дела
-  // прочитаны; один запрос — одно открытие.
+  // «Открыть» у строки в «Поиске» (этап 2а) и на сверке: строки дела — заново
+  // из базы («Взять правку» и «Вернуть» меняют их мимо формы, и сохранение
+  // прежних значений отменило бы взятое, проверяющий 24.12.2026); один запрос —
+  // одно открытие.
   const opened = useRef(0);
   useEffect(() => {
-    if (!openRow || opened.current === openRow.n) return;
-    const r = rows.find((x) => x.id === openRow.id);
-    if (!r) return;
+    if (!openRow || opened.current === openRow.n || cols.length === 0) return;
     opened.current = openRow.n;
-    open(r);
+    const { id, n } = openRow;
+    Promise.all([invoke<{ columns: Column[] }>("list_case", { arch }), invoke<Row[]>("list_rows", { arch })])
+      .then(([c, all]) => {
+        if (opened.current !== n) return;
+        setCols(c.columns);
+        setRows(all);
+        setFresh({ n, row: all.find((x) => x.id === id) ?? null });
+      })
+      .catch((e) => report("Не удалось открыть строку", e));
+  });
+  // Прочитанное — уже в форме: открываем с нынешними, а не прежними полями.
+  const [fresh, setFresh] = useState<{ n: number; row: Row | null } | null>(null);
+  useEffect(() => {
+    if (!fresh) return;
+    setFresh(null);
+    if (fresh.row) open(fresh.row);
+    else warn("Строки уже нет", "её удалили");
     // Запрос исполнен — снять: форма, созданная заново при возврате в это
     // дело, не открывала бы строку второй раз (проверяющий 16.12.2026).
     onRowOpened?.();
-  });
+  }, [fresh]);
 
   async function remove() {
     if (editing === null || !await ask("Удалить эту строку списка? Отменить удаление нельзя.", { yes: "Да, удалить", danger: true })) return;

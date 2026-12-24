@@ -17,6 +17,7 @@ pub mod import;
 pub mod import_familio;
 pub mod lists;
 pub mod merge;
+mod merge_lists;
 pub mod parish;
 pub mod pdf;
 pub mod places;

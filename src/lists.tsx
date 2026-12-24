@@ -8,6 +8,7 @@ import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { SAVE_KEY } from "./keys";
 import { capFirst, genderForm, maskFragment, rankListHints, sexWord, showNoNameFio, titleCase, type ListHint } from "./names";
+import { editEnded, notFromReview } from "./reviewback";
 import { useEntryScan, useScan } from "./scan";
 import { ask } from "./ask";
 import NumberField from "./NumberField";
@@ -434,7 +435,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
   }, [rowSex, editing, cols, vals]);
   useEffect(() => {
     setDirty(FORM, typed || editing !== null);
-    setClearer(FORM, (next) => clear(!!next));
+    setClearer(FORM, (next) => { notFromReview(); clear(!!next); });
     return () => { setDirty(FORM, false); setClearer(FORM, null); };
   });
 
@@ -442,6 +443,8 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
   function clear(keep: boolean) {
     // Прежний жёлтый отказ («Несохранённое…») больше не нужен (п. 210).
     dismissWarn();
+    // Строка, открытая со сверки, — снова список (п. 110).
+    editEnded(editing);
     autoForm.current = {};
     if (editing !== null) {
       started.current = carried.current;
@@ -777,7 +780,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
                   <td>№ {r.no ?? "—"} · {who(r)}{r.age_years !== null && <span className="sub"> · {r.age_years}</span>}
                     {(r.place || r.block) && <span className="sub"> · {[r.place, r.block].filter(Boolean).join(", ")}</span>}</td>
                   <td>стр. {r.page || "—"}</td>
-                  <td><button type="button" className="linkish" onClick={() => open(r)}>Открыть</button></td>
+                  <td><button type="button" className="linkish" onClick={() => { notFromReview(); open(r); }}>Открыть</button></td>
                 </tr>
               ))}
             </tbody>

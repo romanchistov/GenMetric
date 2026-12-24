@@ -721,6 +721,40 @@ def main() -> int:
         check("дел не прибавилось", db.execute("SELECT count(*) FROM mk_case").fetchone()[0] == 3)
         db.close()
 
+        # Схема 21 (24.12.2026, слияние списков): приход, где уже сливали
+        # метрики, получает память слитых строк; прежняя память цела.
+        print("\n7. Слияние списков: память слитых строк (схема 21)")
+        list_db = tmp / "list.sqlite"
+        shutil.copy(seed, list_db)
+        db = sqlite3.connect(list_db)
+        # Прежняя review_item: колонок списка нет (DROP COLUMN спотыкается о комментарии схемы).
+        old = db.execute("SELECT sql FROM sqlite_master WHERE name = 'review_item'").fetchone()[0].split("list_row_id")[0]
+        old = old[:old.rindex("kept        TEXT")] + "kept TEXT);"
+        db.executescript("DROP TABLE review_item;" + old + """
+            DROP TABLE merge_list_origin;
+            INSERT INTO arch_case (id, doc_kind, list_title, list_columns) VALUES (5, 'list', 'Список', '[]');
+            INSERT INTO list_row (id, arch_id, no, vals) VALUES (7, 5, 1, '{}');
+            INSERT INTO merge_origin (id, source_uid, source_entry, entry_id, fingerprint) VALUES (3, 'u', 9, NULL, 'f');
+            INSERT INTO review_item (id, kind, text) VALUES (4, 'note', 'Проверьте');
+            PRAGMA user_version = 20;
+        """)
+        db.commit()
+        db.close()
+        upgrade(list_db, seed)
+        db = sqlite3.connect(list_db)
+        check("прежние память слияния, список на сверку и строки списка целы",
+              db.execute("SELECT source_uid, source_entry, fingerprint FROM merge_origin").fetchall() == [("u", 9, "f")]
+              and db.execute("SELECT text, list_row_id, list_origin_id FROM review_item").fetchall() == [("Проверьте", None, None)]
+              and db.execute("SELECT id, arch_id, no FROM list_row").fetchall() == [(7, 5, 1)])
+        db.execute("INSERT INTO merge_list_origin (source_uid, source_row, row_id, fingerprint) VALUES ('u', 1, 7, 'f')")
+        try:
+            db.execute("INSERT INTO merge_list_origin (source_uid, source_row, row_id, fingerprint) VALUES ('u', 1, 8, 'f')")
+            twice = True
+        except sqlite3.IntegrityError:
+            twice = False
+        check("строка помощника помнится один раз", not twice)
+        db.close()
+
     print(f"\nИтог: успешно {ok_count}, ошибок {fail_count}\n")
     return 1 if fail_count else 0
 

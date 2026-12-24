@@ -55,6 +55,18 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
   const held = useRef<RowPlace | null>(null);
   /** Какая просьба «вернуть строку» выполнена. */
   const applied = useRef(-1);
+  /** Сохранили или нажали Ctrl+стрелку, пока лист ещё открывается, — сдвиги
+   *  ждут его (п. 222); ушли на другой лист — ни к чему. */
+  const late = useRef({ page: -1, saved: 0, by: 0 });
+  /** Лист ещё открывается — отложить; false — уже открыт. */
+  const postpone = (saved: number, by: number): boolean => {
+    const v = viewer.current, { row, loaded } = now.current;
+    if (!v || !row.on || row.hidden || (loaded !== null && v.currentPage() === page.current)) return false;
+    if (late.current.page !== v.currentPage()) late.current = { page: v.currentPage(), saved: 0, by: 0 };
+    late.current.saved += saved;
+    late.current.by += by;
+    return true;
+  };
 
   // Отпустили край — новая рамка пришла из окна программы: черновик не нужен.
   useEffect(() => { setDraft(null); }, [row.frame]);
@@ -98,6 +110,7 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
     v.viewport.applyConstraints(instant);
   };
   const saved = () => {
+    if (postpone(1, 0)) return;
     const v = viewer.current, o = osd();
     if (!now.current.shown) return;
     const span = v && o ? sheetSpan(v, o, false) : null;
@@ -124,6 +137,7 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
     liveRow.saved = saved;
     liveRow.ready = () => now.current.shown;
     liveRow.nudge = (by, instant) => {
+      if (postpone(0, by)) return;
       if (!now.current.shown) return;
       applied.current = now.current.row.restore.n;
       lift(by * now.current.frame.h, instant);
@@ -189,19 +203,32 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
   // Вернуть строку в рамку: запуск, другая вкладка, конец правки записи.
   useEffect(() => {
     if (!shown || !loaded) return;
+    /** Отложенное, пока лист открывался, — после возврата строки. */
+    const catchUp = () => {
+      const l = late.current, v = viewer.current;
+      if (!v || v.currentPage() !== page.current) return;
+      late.current = { page: -1, saved: 0, by: 0 };
+      if (l.page !== page.current) return;
+      for (let i = 0; i < l.saved; i++) saved();
+      // Не мгновенно: мгновенный сдвиг считается от места, где лист сейчас, и
+      // съел бы предыдущий, ещё едущий.
+      if (l.by) liveRow.nudge?.(l.by, false);
+    };
     const { n, place, owed } = row.restore;
     if (applied.current !== n) {
       // Лист места ещё не открылся — ждём его.
-      if (place && place.file !== loaded) return;
+      if (place && place.file !== loaded) { catchUp(); return; }
       applied.current = n;
       if (place) putPlace(place);
       for (let i = 0; i < owed; i++) saved();
       report();
+      catchUp();
       return;
     }
     const back = worked.current.get(`${row.slot}|${loaded}`);
     const next = keepPlace && first.current?.slot === row.slot && first.current.place.file !== loaded ? first.current.place : null;
     if (back ?? next) { putPlace((back ?? next)!); report(); }
+    catchUp();
   }, [shown, loaded, row.restore.n]);
 
   if (!shown || !box || box.hgt <= 0) return null;

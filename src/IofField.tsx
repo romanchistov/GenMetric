@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { feminineSurname, masculineSurname, maskFragment, noNameWord, onlyFeminineOf, showNoName, showNoNameFio, titleCase, typedCase } from "./names";
+import { feminineSurname, masculineSurname, maskFragment, nameDiff, noNameWord, onlyFeminineOf, showNoName, showNoNameFio, titleCase, typedCase } from "./names";
 import { focusNextField, focusNextEmptyField, scrollInList, toScanNo } from "./focus";
 import type { Item } from "./Suggest";
 import { report } from "./errors";
@@ -887,6 +887,9 @@ export default function IofField({
     && value.trim().split(/\s+/).length >= 2;
   const surnameNew = left && !noSurnameMark && !!parsed?.surname && !!parsed.surname_new;
 
+  /** Жёны других строк того же мужа — отличие в имени выделяется (п. 229). */
+  const otherWives = (p: PersonHint) => persons.filter((x) => x !== p && x.iof === p.iof && x.place === p.place && x.wife)
+    .map((x) => x.wife!.iof);
   const personRows = persons.map((p, i) => (
               <li
                 key={`p${i}`}
@@ -907,9 +910,12 @@ export default function IofField({
                         p.infant.place, p.infant.born && `род. ${p.infant.born}`].filter(Boolean).join(" · ")}
                     </span>
                   ) : (p.place || p.rank || (p.wife && !p.lone_wife)) && (
-                    <span className="sub" data-wife={p.wife && !p.lone_wife ? p.wife.iof : undefined}>
+                    <span className={p.wife && !p.lone_wife && otherWives(p).length > 0 ? "sub wrap" : "sub"} data-wife={p.wife && !p.lone_wife ? p.wife.iof : undefined}>
                       {[[p.rank, p.place].filter(Boolean).join(", "),
-                        p.wife && !p.lone_wife && `жена ${p.wife.iof}`].filter(Boolean).join(" · ")}
+                        p.wife && !p.lone_wife && "жена "].filter(Boolean).join(" · ")}
+                      {p.wife && !p.lone_wife && nameDiff(p.wife.iof, otherWives(p)).map((w, j) => (
+                        <Fragment key={j}>{j > 0 && " "}{w.diff ? <b data-wife-diff>{w.word}</b> : w.word}</Fragment>
+                      ))}
                     </span>
                   )}
                   {!p.infant && p.died ? <span className="died" data-died> † {p.died}</span> : null}

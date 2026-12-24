@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints, notPlace } from "../src/names.ts";
+import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints, nameDiff, notPlace } from "../src/names.ts";
 import { staleGuard } from "../src/staleguard.ts";
 
 let ok = 0, fail = 0;
@@ -288,6 +288,20 @@ same("жена «Ольга» одним словом — фамилия муж�
   for (const [text, want] of [["Там же", true], ["там же..", true], ["—", true], ["?", true], ["Бетино, ул. Ямская, д. 5", true],
                              ["Альфино", false], ["д. Альфино", false], ["Выселки 1-е", false]])
     t(`не пункт, а отсылка, прочерк или адрес: «${text}»`, notPlace(text), want);
+}
+
+{
+  // Отличие в имени жены (Роман 24.12.2026, п. 229). Имена выдуманы.
+  const t = (name, got, want) => {
+    if (got === want) { ok++; console.log(`  [ок]     ${name}`); } else { fail++; console.log(`  [ОШИБКА] ${name}: ${got}, ждали ${want}`); }
+  };
+  const d = (name, ...others) => nameDiff(name, others).map((w) => (w.diff ? `[${w.word}]` : w.word)).join(" ");
+  t("отчества разные — выделено отчество", d("Анна Ильина Сомова", "Анна Игнатьева Сомова"), "Анна [Ильина] Сомова");
+  t("жена одна — без выделения", d("Анна Ильина Сомова"), "Анна Ильина Сомова");
+  t("ё и е — одно", d("Фёкла Ильина", "Фекла Петрова"), "Фёкла [Ильина]");
+  t("лишнее слово — только в длинной строке", d("Анна Ильина", "Анна Ильина Сомова") + " / " + d("Анна Ильина Сомова", "Анна Ильина"),
+    "Анна Ильина / Анна Ильина [Сомова]");
+  t("три жены — всё, что не у всех", d("Анна Ильина Сомова", "Анна Петрова Сомова", "Мария Ильина Сомова"), "[Анна] [Ильина] Сомова");
 }
 
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);

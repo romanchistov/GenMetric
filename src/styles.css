@@ -354,6 +354,9 @@ button.primary:disabled { opacity: 0.6; cursor: default; }
 .suggest li.person.active { background: var(--accent); }
 .suggest .sub { display: block; font-size: 0.72rem; color: var(--muted); }
 .suggest li.active .sub { color: rgba(255, 255, 255, 0.8); }
+/* Чем отличаются жёны одного мужа (п. 229). */
+.suggest .sub b { font-weight: 700; color: var(--ink); }
+.suggest li.active .sub b { color: #fff; }
 /* Строка младенца: родитель, НП и дата рождения — целиком, с переносом: дата
    различает тёзок и стоит последней, обрезать её нельзя. */
 .suggest .sub.wrap { white-space: normal; overflow-wrap: anywhere; }

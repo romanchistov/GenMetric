@@ -35,7 +35,7 @@ pub const COLUMN_KINDS: &[&str] = &[
 
 /// Виды, которых в деле может быть не больше одной колонки: из них
 /// разбирается человек строки.
-const SINGLE: &[&str] = &["fio", "age", "sex"];
+pub(crate) const SINGLE: &[&str] = &["fio", "age", "sex"];
 
 /// Колонка дела-списка.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -219,18 +219,25 @@ pub struct Row {
 /// Строки дела в порядке набора.
 pub fn rows(conn: &Connection, arch: i64) -> Result<Vec<Row>, String> {
     let mut stmt = conn.prepare(&statement("list_rows")?).map_err(e)?;
-    let out = stmt.query_map(rusqlite::named_params! { ":arch": arch }, |r| {
-        let vals: String = r.get(7)?;
-        Ok(Row {
-            id: r.get(0)?, place: r.get(1)?, block: r.get(2)?, no: r.get(3)?, page: r.get(4)?,
-            note: r.get(5)?, scan_file: r.get(6)?,
-            vals: parse_vals(&vals),
-            surname: r.get(8)?, first_name: r.get(9)?, patronymic: r.get(10)?,
-            first_name_modern: r.get(11)?, patronymic_modern: r.get(12)?, gender: r.get(13)?,
-            age_years: r.get(14)?, age_months: r.get(15)?, birth_year: r.get(16)?,
-        })
-    }).map_err(e)?;
+    let out = stmt.query_map(rusqlite::named_params! { ":arch": arch }, read_row).map_err(e)?;
     out.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+fn read_row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
+    let vals: String = r.get(7)?;
+    Ok(Row {
+        id: r.get(0)?, place: r.get(1)?, block: r.get(2)?, no: r.get(3)?, page: r.get(4)?,
+        note: r.get(5)?, scan_file: r.get(6)?,
+        vals: parse_vals(&vals),
+        surname: r.get(8)?, first_name: r.get(9)?, patronymic: r.get(10)?,
+        first_name_modern: r.get(11)?, patronymic_modern: r.get(12)?, gender: r.get(13)?,
+        age_years: r.get(14)?, age_months: r.get(15)?, birth_year: r.get(16)?,
+    })
+}
+
+/// Одна строка по номеру.
+pub(crate) fn row_get(conn: &Connection, id: i64) -> Result<Option<Row>, String> {
+    conn.query_row(&statement("list_row_get")?, rusqlite::named_params! { ":id": id }, read_row).optional().map_err(e)
 }
 
 /// Строка из окна.
@@ -654,7 +661,7 @@ pub fn surname_counts(conn: &Connection, prefix: &str, gender: Option<&str>) -> 
 }
 
 /// Разобрать человека всех строк дела заново (сменились колонки).
-fn reparse(conn: &Connection, arch: i64) -> Result<(), String> {
+pub(crate) fn reparse(conn: &Connection, arch: i64) -> Result<(), String> {
     for row in rows(conn, arch)? {
         row_save(conn, &RowInput {
             id: Some(row.id), arch, place: row.place, block: row.block, no: row.no, page: row.page,
@@ -664,9 +671,15 @@ fn reparse(conn: &Connection, arch: i64) -> Result<(), String> {
     Ok(())
 }
 
-/// Удалить строку. false — её уже нет.
+/// Удалить строку. false — её уже нет. Память слияния остаётся без номера
+/// («у вас удалено, у помощника есть»), строки сверки о ней — сделаны.
 pub fn row_delete(conn: &Connection, id: i64) -> Result<bool, String> {
-    Ok(conn.execute(&statement("list_row_delete")?, rusqlite::named_params! { ":id": id }).map_err(e)? > 0)
+    let tx = conn.unchecked_transaction().map_err(e)?;
+    tx.execute(&statement("list_row_delete_origin")?, rusqlite::named_params! { ":id": id }).map_err(e)?;
+    tx.execute(&statement("list_row_delete_review")?, rusqlite::named_params! { ":id": id }).map_err(e)?;
+    let gone = tx.execute(&statement("list_row_delete")?, rusqlite::named_params! { ":id": id }).map_err(e)? > 0;
+    tx.commit().map_err(e)?;
+    Ok(gone)
 }
 
 /// Номер новой строки — номер последней набранной строки + 1 (п. 133:
@@ -785,7 +798,7 @@ pub const PEREPIS_CONSENT: [&str; 3] = ["D29", "D30", "D31"];
 
 /// Последняя колонка шаблона — AN «Комментарий наборщика»; свои — с AO.
 const PEREPIS_LAST: u32 = 40;
-const PLACE_KINDS: &[&str] = &["residence", "birthplace", "registry"];
+pub(crate) const PLACE_KINDS: &[&str] = &["residence", "birthplace", "registry"];
 /// Флажки списка — «1» в базе, «да» в файле.
 const CHECK_KINDS: &[&str] = &["bool", "confession"];
 

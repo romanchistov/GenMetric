@@ -16,7 +16,8 @@ pub struct PlaceRow {
     pub uyezd: Option<String>,
     pub guberniya: Option<String>,
     pub familio_url: Option<String>,
-    /// Записей, где у кого-то этот пункт, — по всем строкам с тем же названием.
+    /// Записей и строк списков, где есть этот пункт, — по всем строкам
+    /// справочника с тем же названием.
     pub uses: i64,
     /// Пусто хоть одно из: тип, волость, уезд, губерния, ссылка Familio.
     pub gaps: bool,
@@ -85,6 +86,20 @@ mod tests {
         assert!(!sh.gaps, "всё заполнено");
         assert!(rows[0].gaps, "у Бухарино нет волости и ссылки");
         assert_eq!(rows[0].uses, 0);
+
+        // Строки списков (п. 226): место жительства и колонки-места; два
+        // одинаковых места одной строки — одна запись, чужая колонка — нет.
+        conn.execute_batch(r#"
+            INSERT INTO arch_case (id, doc_kind, list_title, list_columns) VALUES (50, 'list', 'Список',
+              '[{"id":"c1","title":"Прописка","kind":"registry"},{"id":"c2","title":"Занятие","kind":"text"}]');
+            INSERT INTO list_row (arch_id, place, vals) VALUES (50, 'Бухарино', '{"c1":"Бухарино"}');
+            INSERT INTO list_row (arch_id, place, vals) VALUES (50, 'Шишкино', '{"c1":"Бухарино","c2":"Шишкино"}');
+            INSERT INTO list_row (arch_id, place, vals) VALUES (50, NULL, '{"c2":"Бухарино"}');
+        "#).unwrap();
+        let rows = directory(&conn).unwrap();
+        assert_eq!((rows[0].uses, rows[1].uses), (2, 3), "строки списков — к записям");
+        assert_eq!(crate::place_merge::uses(&conn, "бухарино").unwrap(), 2, "окно объединения считает так же");
+        assert_eq!(crate::place_merge::uses(&conn, "шишкино").unwrap(), 3);
         drop(conn);
         let _ = std::fs::remove_dir_all(&dir);
     }

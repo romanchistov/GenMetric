@@ -21,6 +21,8 @@ type Item = {
   section: number | null; year: number | null; page: string | null; no: number | null;
   /** «Помощник поправил запись» по полям (merge::edit_view, пп. 156–157). */
   view: EditView | null;
+  /** Дело строки списка (раздел 4, слияние 24.12.2026) — для «Открыть». */
+  arch?: number | null;
 };
 type Piece = { key: string; who: string[] };
 type EditView = { head: string; pieces: Piece[]; other: string[] };
@@ -49,14 +51,14 @@ function source(sheet: string, row: number | null): string {
   const [name, file] = sheet.split(" | ");
   return file ? `файл «${file}», лист «${name}», строка ${row}` : `Excel: лист «${sheet}», строка ${row}`;
 }
-const SECTION = ["", "рождение", "брак", "смерть"];
+const SECTION = ["", "рождение", "брак", "смерть", "список"];
 
 export default function ReviewDialog({ onClose, onOpenEntry, place }: {
   onClose: () => void;
   /** Открыть запись в форме. Возвращает название формы, если она занята
    *  (в ней набрана или открыта другая запись) — тогда окно остаётся.
    *  `place` — где стоит список: после правки записи окно вернётся туда (п. 110). */
-  onOpenEntry: (section: number, id: number, place: ReviewPlace) => string | null;
+  onOpenEntry: (section: number, id: number, place: ReviewPlace, arch?: number | null) => string | null;
   /** Возврат после правки записи, открытой отсюда: прежнее место списка. */
   place?: ReviewPlace | null;
 }) {
@@ -244,8 +246,8 @@ export default function ReviewDialog({ onClose, onOpenEntry, place }: {
   });
   const openEntry = (i: Item) => i.entry_id !== null && i.section !== null && (
     <button type="button" className="toggle small" onClick={() => setBusyForm(onOpenEntry(i.section!, i.entry_id!,
-      { showDone, groups: [...openGroups], scroll: scroller.current?.scrollTop ?? 0 }))}>
-      Открыть запись
+      { showDone, groups: [...openGroups], scroll: scroller.current?.scrollTop ?? 0 }, i.arch))}>
+      {i.section === 4 ? "Открыть строку" : "Открыть запись"}
     </button>
   );
 

@@ -861,7 +861,15 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     return { ...p, parsed };
   }
 
+  // Второй Ctrl+Enter, пока первый ждёт базу, записал бы её дважды: `busy`
+  // встаёт только перед самой записью (ревьюер 23.12.2026, п. 223).
+  const saving = useRef(false);
   async function save() {
+    if (saving.current) return;
+    saving.current = true;
+    try { await saveNow(); } finally { saving.current = false; }
+  }
+  async function saveNow() {
     // Новый пункт в поле, из которого сохраняют, — сначала его карточка.
     if (await placeCardFirst()) return;
     // Месяц, отложенный на первой цифре дня: Ctrl+Enter прямо из поля дня

@@ -405,7 +405,7 @@ def incident_20260922_prichjt_bez_imeni():
     """
     form = strip_comments(read("src/BirthForm.tsx"))
     check("перед сохранением персоны без разбора разбираются", "async function withParsed(" in form)
-    i = form.find("async function save()")
+    i = form.find("async function saveNow()")  # save() — только замок от второго Ctrl+Enter (п. 223)
     check("save() ждёт разбор всех персон", i >= 0 and "map(withParsed)" in form[i:i + 1200])
     check("записи с причтом без имени считаются при обновлении",
           "repair_clergy_noname" in read("db/migrate.sql"))
@@ -1191,10 +1191,10 @@ def incident_20261008_chistaya_postavka():
     check("«законная жена его» вне поля матери — по званию мужа",
           'hint.rank = Some(genmetric_core::records::wife_rank(rank.as_deref()).to_string());' in main_rs
           and "keepWifeRank" in read("src/BirthForm.tsx").split('title="Мать"', 1)[-1][:500])
-    check("версия схемы 20 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
+    check("версия схемы 21 — в сборщике и в программе (10 — комментарий пункта, 11 — файл скана у записи, "
           "12 — объединённые пункты, 13 — слияние приходов, 14 — «чей родственник», 15 — архивные дела, "
-          "16 — вероисповедание в памяти персон, 17 — «дело набрано», 18 — документы-списки, 19 — волость дела, 20 — где погребён)",
-          "SCHEMA_VERSION = 20" in build and "SCHEMA_VERSION: i64 = 20" in read("src-tauri/core/src/db.rs"))
+          "16 — вероисповедание в памяти персон, 17 — «дело набрано», 18 — документы-списки, 19 — волость дела, 20 — где погребён, 21 — слияние списков)",
+          "SCHEMA_VERSION = 21" in build and "SCHEMA_VERSION: i64 = 21" in read("src-tauri/core/src/db.rs"))
 
 
 def incident_20261009_otvet_na_sborku_08_10():
@@ -4675,7 +4675,40 @@ def incident_20261216_ramka_stroki() -> None:
           "keep_search_fresh(" in body[:body.find("\n}\n")] and "            scan_row_remember,\n" in rust)
 
 
+def incident_20261224_slijanie_spiskov():
+    """Слияние приходов вместе со списками (спека 2026-12-24-sliyanie-spiskov)
+    и мелочи того же спринта: пп. 222, 223, 226, 229."""
+    lists = read("src-tauri/core/src/merge_lists.rs")
+    merge = read("src-tauri/core/src/merge.rs")
+    sql = read("db/statements.sql")
+    check("строки списков помощника сливаются, а не остаются в файле с предупреждением",
+          "merge_lists::merge(" in merge and "строки списков не попадут" not in merge)
+    check("правка строки списка — на сверку, как у метрических записей; «Взять» и «по полям» знают строку списка",
+          "merge_list_review_add" in lists and merge.count("list_origin(") >= 3)
+    check("удалили строку — память слияния снята, строка сверки сделана",
+          all(b in read("src-tauri/core/src/lists.rs") for b in ("list_row_delete_origin", "list_row_delete_review")))
+    view = read("src/MergeView.tsx")
+    check("окно слияния показывает списки, а без списков говорит прежними словами",
+          "data-merge-lists" in view and "seen.lists.length > 0" in view and '"Записей в файле помощника"' in view)
+    form = read("src/lists.tsx")
+    check("строка, открытая со сверки, возвращает на сверку",
+          "editEnded(editing);" in form and "notFromReview(); open(r);" in form
+          and '"Смерти", "Список"][section]' in read("src/CaseHeader.tsx"))
+    for name in ("BirthForm", "MarriageForm", "DeathForm"):
+        check(f"{name}: второе Ctrl+Enter, пока первое сохраняет, запись не удваивает (п. 223)",
+              "if (saving.current) return;\n    saving.current = true;" in read(f"src/{name}.tsx"))
+    blocks = {b.split("\n", 1)[0].strip(): b for b in sql.split("-- @")[1:]}
+    check("число записей у пункта — вместе со строками списков (п. 226)",
+          all("FROM list_row l" in blocks[b] and "'birthplace', 'registry'" in blocks[b]
+              for b in ("place_directory", "place_merge_uses")))
+    check("рамка строки: сдвиги ждут свой лист и открывающийся лист (п. 222)",
+          "rowLeft.current.set(" in read("src/scan.tsx") and "postpone(1, 0)" in read("src/RowFrame.tsx")
+          and "postpone(0, by)" in read("src/RowFrame.tsx"))
+    check("подсказка отца: отличие в имени жены выделено (п. 229)", "data-wife-diff" in read("src/IofField.tsx"))
+
+
 ИНЦИДЕНТЫ = [
+    incident_20261224_slijanie_spiskov,
     incident_20261223_vashe_slovo,
     incident_20261221_otchestvo_v_familiyu,
     incident_20261221_sverka_ne_snimaet,

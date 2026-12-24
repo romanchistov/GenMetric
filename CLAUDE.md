@@ -26,7 +26,7 @@
 
     python3 db/build_seed.py src-tauri/resources/seed.sqlite   # собрать базу поставки
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 57, ошибок 0»
-    python3 db/test_upgrade.py                                  # → «Итог: успешно 114, ошибок 0»
+    python3 db/test_upgrade.py                                  # → «Итог: успешно 116, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 146, ошибок 0»
     python3 db/test_suggest.py                                  # → «Итого: 98 ок, 0 ошибок»
@@ -39,9 +39,9 @@
     node --experimental-strip-types scripts/test_month.mjs      # → «Итог: успешно 75, ошибок 0» (месяц сам: по дню обряда, первая цифра дня, смена года)
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 64, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
-    node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 271, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу)
+    node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 276, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу, отличие в имени жены)
     node --experimental-strip-types scripts/test_scanrow.mjs    # → «Итог: успешно 40, ошибок 0» (рамка строки на скане: место, подгонка, сдвиг, подстройка шага, память, Ctrl+стрелки)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 900, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 911, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -59,7 +59,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 178 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 181 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -331,6 +331,17 @@ AM/AN и AY, блок главнее прежней пометки «испов�
 виды `merge_edit`, `merge_deleted`; `merge::take` — «Взять правку» /
 «Вернуть запись»); «одно место в книге — две записи» — `merge_twin`.
 Перед слиянием — копия «-до-слияния-приходов-» (`db::JOIN_MARK`).
+**Списки сливаются вместе с метриками** (с 24.12.2026, схема 21, спека
+2026-12-24-sliyanie-spiskov; `core/src/merge_lists.rs`, зовётся из
+`merge::run`) — по тем же правилам: новые строки добавляются, правки помощника
+и удалённое у нас ждут на сверке. Память — `merge_list_origin`; в
+`review_item` у строк списка свои колонки `list_row_id` и `list_origin_id`
+(номера строк и записей совпадают, в `entry_id` их не класть), раздел в окне
+сверки — 4. Ключи колонок у каждой программы свои — сопоставляет
+`map_columns`, правка ждёт уже под нашими ключами. Удаление строки
+(`lists::row_delete`) обнуляет номер в памяти, как у записей. Новая колонка
+`list_row` — осознанно в `merge_lists::fingerprint`. Настоящие снимки:
+`GENMETRIC_LIST_A` и `GENMETRIC_LIST_B`, `cargo test two_snapshots -- --ignored`.
 **Удаление записи** (с 11.11.2026, `records::delete_entry`, кнопка — в
 записи на правке, `src/DeleteEntry.tsx`): `entry.id` без AUTOINCREMENT, а
 `merge_origin.entry_id` без внешнего ключа — поэтому удаление обнуляет номер
@@ -462,7 +473,7 @@ Tauri завершает процесс, не освобождая состоя�
 2026-11-26-spravochnik-np): блок на «ⓘ О программе» (`src/PlacesBlock.tsx`),
 окно — список по одному пункту на название (лучшая строка по правилу
 `place_find`, блок `place_directory`, `places::directory`), число записей —
-по всем двойникам; правка — готовой `PlaceCard` с `existing`, после неё —
+по всем двойникам и вместе со строками списков (п. 226); правка — готовой `PlaceCard` с `existing`, после неё —
 снова справочник; переименование и объединение шлют `PLACE_RENAMED` формам
 (они скрыты, а не закрыты). Своей записи в `place` у окна нет. Окно не шире колонки
 программы (модальные окна живут внутри `.shell`) — строки в два яруса.

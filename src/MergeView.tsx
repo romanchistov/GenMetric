@@ -12,6 +12,8 @@
 
 type YearRow = { year: number | null; ours: number[]; theirs: number[]; added: number[] };
 
+type ListRow = { title: string; ours: number; theirs: number; added: number };
+
 export type MergeSeen = {
   source: string; indexers: string; years: YearRow[];
   total: number; added: number; duplicates: number; known: number;
@@ -19,6 +21,8 @@ export type MergeSeen = {
   cases_new: string[]; case_filled: string[]; case_diffs: string[];
   places_new: number; place_filled: string[]; place_diffs: string[];
   aliases: number; warnings: string[];
+  /** Списки файла (24.12.2026): строк у нас, в файле, новых; колонки, добавленные в наши списки. */
+  lists: ListRow[]; columns_new: string[];
   parish_name: string; copy: string | null;
 };
 
@@ -49,6 +53,8 @@ export default function MergeView({ seen, fileName, merged, busy, onRun, onBack,
   const toReview = seen.edits + seen.deleted + seen.twins;
   // Дубли тоже стоит записать: слияние запомнит их, и правка помощника в такой записи потом придёт на сверку.
   const nothing = seen.added === 0 && toReview === 0 && seen.duplicates === 0 && seen.case_filled.length === 0 && seen.aliases === 0;
+  // Списков в файле нет — окно говорит прежними словами.
+  const withLists = seen.lists.length > 0;
   return (
     <div data-merge={merged ? "done" : "plan"}>
       <p data-merge-head>
@@ -62,7 +68,7 @@ export default function MergeView({ seen, fileName, merged, busy, onRun, onBack,
 
       <table className="facts merge" data-merge-counts>
         <tbody>
-          <tr><td>Записей в файле помощника</td><td>{seen.total}</td></tr>
+          <tr><td>{withLists ? "Записей и строк списков в файле помощника" : "Записей в файле помощника"}</td><td>{seen.total}</td></tr>
           <tr><td><b>{merged ? "Добавлено новых" : "Будет добавлено новых"}</b></td><td data-merge-added><b>{seen.added}</b></td></tr>
           {seen.known > 0 && <tr><td>Уже слиты прошлыми слияниями и с тех пор у помощника не менялись</td><td data-merge-known>{seen.known}</td></tr>}
           {seen.duplicates > 0 && (
@@ -103,6 +109,25 @@ export default function MergeView({ seen, fileName, merged, busy, onRun, onBack,
         </>
       )}
 
+      {withLists && (
+        <>
+          <p className="hint">Списки — строк:</p>
+          <table className="facts merge years" data-merge-lists>
+            <thead>
+              <tr><th>Список</th><th>У вас{merged ? " было" : ""}</th><th>В файле</th><th>{merged ? "Добавлено" : "Новых"}</th></tr>
+            </thead>
+            <tbody>
+              {seen.lists.map((l, i) => (
+                <tr key={i} className={l.added > 0 ? "" : "dim"}>
+                  <td>{l.title}</td><td>{l.ours || "—"}</td><td>{l.theirs}</td><td>{l.added || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <List title={merged ? "В ваши списки добавлены колонки" : "В ваши списки добавятся колонки"} lines={seen.columns_new} mark="data-merge-columns" />
       <List title={merged ? "Заведены дела" : "Будут заведены дела"} lines={seen.cases_new} mark="data-merge-cases" />
       <List title={merged ? "Пустые реквизиты ваших дел дополнены из файла" : "Пустые реквизиты ваших дел дополнятся из файла"}
             lines={seen.case_filled} mark="data-merge-case-filled" />
@@ -131,7 +156,7 @@ export default function MergeView({ seen, fileName, merged, busy, onRun, onBack,
         ) : (
           <>
             <button type="button" className="primary" data-merge-go disabled={busy || nothing} onClick={onRun}>
-              {busy ? "Сливаю…" : `Слить (новых записей: ${seen.added}${toReview > 0 ? `, на сверку: ${toReview}` : ""})`}
+              {busy ? "Сливаю…" : `Слить (новых записей${withLists ? " и строк" : ""}: ${seen.added}${toReview > 0 ? `, на сверку: ${toReview}` : ""})`}
             </button>
             <button type="button" className="toggle" data-autofocus disabled={busy} onClick={onBack}>Назад</button>
           </>

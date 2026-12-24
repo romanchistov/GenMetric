@@ -512,7 +512,12 @@ CREATE TABLE review_item (
   origin_id   INTEGER,
   -- Правки помощника, которые человек решил оставить своими («Оставить мою»
   -- по одной правке, 17.11.2026, п. 157): ключи правок, по строке на ключ.
-  kept        TEXT
+  kept        TEXT,
+  -- Слияние списков (схема 21, спека 2026-12-24-sliyanie-spiskov): строка
+  -- списка и её строка merge_list_origin. Отдельно от entry_id и origin_id:
+  -- номера у записей и строк свои, в одной колонке они бы совпали.
+  list_row_id    INTEGER,
+  list_origin_id INTEGER
 );
 CREATE INDEX ix_review_open ON review_item (done, id);
 
@@ -538,6 +543,20 @@ CREATE TABLE merge_origin (
   pending_fp    TEXT,
   merged_at     TEXT    NOT NULL DEFAULT (datetime('now')),
   UNIQUE (source_uid, source_entry)
+);
+
+-- То же для строк документов-списков (схема 21, 24.12.2026): какая строка
+-- файла помощника какой нашей строкой стала.
+CREATE TABLE merge_list_origin (
+  id            INTEGER PRIMARY KEY,
+  source_uid    TEXT    NOT NULL,
+  source_row    INTEGER NOT NULL,
+  row_id        INTEGER,
+  fingerprint   TEXT    NOT NULL,
+  pending       TEXT,
+  pending_fp    TEXT,
+  merged_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (source_uid, source_row)
 );
 
 CREATE TABLE setting (

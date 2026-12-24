@@ -82,7 +82,7 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
   onCreated: (id: number, list: boolean) => string;
   reload: number; parishName: string;
   /** «Открыть запись» из списка на сверку. */
-  onOpenEntry: (section: number, id: number) => void;
+  onOpenEntry: (section: number, id: number, arch?: number | null) => void;
   /** «Открыть» у дела: вкладки его вида, форма — на нём (п. 100). */
   onOpenCase: (id: number, list: boolean) => void;
   /** Дело, открытое сейчас в формах (п. 197) — его строка подсвечена. */
@@ -208,12 +208,12 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
           place={reviewPlace}
           onClose={() => { setReview(false); setReviewPlace(null); invoke<number>("review_count").then(setToReview)
             .catch((e) => report("Не удалось прочитать список на сверку", e)); }}
-          onOpenEntry={(section, id, place) => {
-            const form = ["", "Рождения", "Браки", "Смерти"][section] ?? "";
+          onOpenEntry={(section, id, place, arch) => {
+            const form = ["", "Рождения", "Браки", "Смерти", "Список"][section] ?? "";
             if (dirtyForms().includes(form)) return form;
             setReview(false);
             setReviewPlace(null);
-            onOpenEntry(section, id);
+            onOpenEntry(section, id, arch);
             openedFromReview(id, place);
             return null;
           }}

@@ -592,10 +592,6 @@ SELECT value FROM lookup WHERE kind = :kind;
 -- @list_vals_set
 UPDATE list_row SET vals = :vals WHERE id = :id;
 
--- @list_rows_total
--- Строки списков в файле (слияние приходов их пока не переносит).
-SELECT count(*) FROM list_row;
-
 -- @arch_scan_prefix
 -- Переход (п. 27): папки лет одного дела — вложенные в общей папке дела; к
 -- скану записи года дописывается путь от папки дела до папки года.
@@ -719,11 +715,25 @@ SELECT id, name FROM place WHERE name_norm = :name_norm
 -- Справочник населённых пунктов (задача 9, 26.11.2026): одна строка на
 -- название — лучшая по правилу place_find; записей — по всем строкам с этим
 -- названием (двойники одного пункта), одним проходом; запись с отцом и
--- матерью из одного пункта — одна (как place_merge_uses).
-WITH uses AS (
+-- матерью из одного пункта — одна (как place_merge_uses). Строки списков —
+-- тоже записи (п. 226): пункт у них — текстом, в «Место жительства» и в
+-- колонках-местах; строка с двумя одинаковыми местами — одна.
+WITH list_places AS (
+  SELECT l.id, trim(l.place) AS name FROM list_row l WHERE trim(coalesce(l.place, '')) <> ''
+  UNION
+  SELECT l.id, trim(json_extract(l.vals, '$."' || json_extract(c.value, '$.id') || '"'))
+    FROM list_row l JOIN arch_case a ON a.id = l.arch_id, json_each(coalesce(a.list_columns, '[]')) c
+   WHERE json_extract(c.value, '$.kind') IN ('residence', 'birthplace', 'registry')
+), found AS (
   SELECT q.name_norm, count(DISTINCT m.entry_id) AS n
     FROM person_mention m JOIN place q ON q.id = m.place_id
    GROUP BY q.name_norm
+  UNION ALL
+  SELECT q.name_norm, count(DISTINCT lp.id)
+    FROM list_places lp JOIN (SELECT DISTINCT name, name_norm FROM place) q ON q.name = lp.name
+   GROUP BY q.name_norm
+), uses AS (
+  SELECT name_norm, sum(n) AS n FROM found GROUP BY name_norm
 )
 SELECT p.name, p.np_type, p.volost, p.uyezd, p.guberniya, p.familio_url, coalesce(u.n, 0)
   FROM place p LEFT JOIN uses u ON u.name_norm = p.name_norm
@@ -875,10 +885,20 @@ SELECT id, name, name_norm, coalesce(np_type, ''), coalesce(guberniya, ''), coal
 
 -- @place_merge_uses
 -- Сколько записей прихода стоит у пункта (у всех строк с этим названием) —
--- для выбора, какой пункт остаётся, и для отчёта.
-SELECT count(DISTINCT m.entry_id) FROM person_mention m
-  JOIN place p ON p.id = m.place_id
- WHERE p.name_norm = :name_norm;
+-- для выбора, какой пункт остаётся, и для отчёта. Со строками списков, как
+-- в place_directory (п. 226).
+WITH list_places AS (
+  SELECT l.id, trim(l.place) AS name FROM list_row l WHERE trim(coalesce(l.place, '')) <> ''
+  UNION
+  SELECT l.id, trim(json_extract(l.vals, '$."' || json_extract(c.value, '$.id') || '"'))
+    FROM list_row l JOIN arch_case a ON a.id = l.arch_id, json_each(coalesce(a.list_columns, '[]')) c
+   WHERE json_extract(c.value, '$.kind') IN ('residence', 'birthplace', 'registry')
+)
+SELECT (SELECT count(DISTINCT m.entry_id) FROM person_mention m
+          JOIN place p ON p.id = m.place_id
+         WHERE p.name_norm = :name_norm)
+     + (SELECT count(DISTINCT id) FROM list_places
+         WHERE name IN (SELECT name FROM place WHERE name_norm = :name_norm));
 
 -- @place_merge_old_names
 -- Написания ушедшего пункта: память подсказок хранит название текстом.
@@ -2107,7 +2127,37 @@ DELETE FROM review_item WHERE origin_id = :origin_id AND done = 0;
 UPDATE review_item SET done = 1 WHERE origin_id = :origin_id AND done = 0;
 
 -- @merge_review_origin
-SELECT kind, origin_id FROM review_item WHERE id = :id;
+SELECT kind, origin_id, list_origin_id FROM review_item WHERE id = :id;
+
+-- @merge_list_origins
+-- Память слияния строк списков (схема 21): всё, что уже пришло из прихода :uid.
+SELECT source_row, id, row_id, fingerprint, pending_fp FROM merge_list_origin WHERE source_uid = :uid;
+
+-- @merge_list_origin_by_id
+SELECT row_id, pending, pending_fp FROM merge_list_origin WHERE id = :id;
+
+-- @merge_list_origin_add
+INSERT INTO merge_list_origin (source_uid, source_row, row_id, fingerprint)
+VALUES (:uid, :source_row, :row_id, :fingerprint);
+
+-- @merge_list_origin_pending
+UPDATE merge_list_origin SET pending = :pending, pending_fp = :pending_fp WHERE id = :id;
+
+-- @merge_list_origin_accept
+UPDATE merge_list_origin
+   SET row_id = :row_id, fingerprint = :fingerprint, pending = NULL, pending_fp = NULL,
+       merged_at = datetime('now')
+ WHERE id = :id;
+
+-- @merge_list_review_add
+INSERT INTO review_item (kind, text, sheet, row, list_row_id, list_origin_id)
+VALUES (:kind, :text, NULL, NULL, :row_id, :origin_id);
+
+-- @merge_list_review_drop_open
+DELETE FROM review_item WHERE list_origin_id = :origin_id AND done = 0;
+
+-- @merge_list_review_close
+UPDATE review_item SET done = 1 WHERE list_origin_id = :origin_id AND done = 0;
 
 -- @merge_note_add
 -- Расхождение реквизитов дела или карточки пункта — в список на сверку, но
@@ -2136,13 +2186,18 @@ SELECT coalesce(max(id), 0) FROM mk_case;
 
 -- @review_list
 -- :done = 0 — только несделанное; 1 — всё. Раздел, год и счёт записи — чтобы
--- человек понял, о какой записи речь, не открывая её.
-SELECT r.id, r.kind, r.text, r.sheet, r.row, r.entry_id, r.done,
-       e.section, coalesce(e.rite_year, e.event_year) AS year, e.page,
-       coalesce(e.no_male, e.no_female) AS no
-  FROM review_item r LEFT JOIN entry e ON e.id = r.entry_id
+-- человек понял, о какой записи речь, не открывая её. Строка списка (схема
+-- 21) — раздел 4, вместо номера записи — номер строки и её дело (arch).
+SELECT r.id, r.kind, r.text, r.sheet, r.row, coalesce(r.entry_id, l.id) AS entry_id, r.done,
+       CASE WHEN l.id IS NOT NULL THEN 4 ELSE e.section END AS section,
+       coalesce(e.rite_year, e.event_year, a.list_year) AS year, coalesce(e.page, l.page) AS page,
+       coalesce(e.no_male, e.no_female, l.no) AS no, l.arch_id AS arch
+  FROM review_item r
+       LEFT JOIN entry e ON e.id = r.entry_id
+       LEFT JOIN list_row l ON l.id = r.list_row_id
+       LEFT JOIN arch_case a ON a.id = l.arch_id
  WHERE (:done = 1 OR r.done = 0)
- ORDER BY r.done, (r.kind = 'skipped') DESC, e.section, r.row, r.id;
+ ORDER BY r.done, (r.kind = 'skipped') DESC, section, r.row, r.id;
 
 -- @review_open_words
 -- Список на сверку снимает исправленное (п. 200, 21.12.2026, `review::prune_fixed`):
@@ -3408,6 +3463,11 @@ SELECT id, place, block, no, page, note, scan_file, vals, surname, first_name, p
        first_name_modern, patronymic_modern, gender, age_years, age_months, birth_year
   FROM list_row WHERE arch_id = :arch ORDER BY id;
 
+-- @list_row_get
+SELECT id, place, block, no, page, note, scan_file, vals, surname, first_name, patronymic,
+       first_name_modern, patronymic_modern, gender, age_years, age_months, birth_year
+  FROM list_row WHERE id = :id;
+
 -- @list_row_arch
 SELECT arch_id FROM list_row WHERE id = :id;
 
@@ -3429,6 +3489,13 @@ UPDATE list_row
 
 -- @list_row_delete
 DELETE FROM list_row WHERE id = :id;
+
+-- @list_row_delete_origin
+-- Как entry_delete_origin: память слияния о строке остаётся без номера.
+UPDATE merge_list_origin SET row_id = NULL, pending = NULL, pending_fp = NULL WHERE row_id = :id;
+
+-- @list_row_delete_review
+UPDATE review_item SET done = 1, list_row_id = NULL WHERE list_row_id = :id;
 
 -- @list_next_no
 -- Номер новой строки — номер последней набранной строки дела + 1 (Олег и

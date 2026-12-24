@@ -82,6 +82,10 @@ pub struct Report {
     pub place_diffs: Vec<String>,
     /// Связанных со словарём написаний имён, взятых из файла.
     pub aliases: i64,
+    /// Списки: строк у нас, в файле, новых (24.12.2026).
+    pub lists: Vec<crate::merge_lists::ListCount>,
+    /// Колонки, добавленные в наши списки из файла.
+    pub columns_new: Vec<String>,
     /// Что стоит прочитать до «Слить».
     pub warnings: Vec<String>,
 }
@@ -236,6 +240,10 @@ pub fn fingerprint(e: &EntryInput) -> String {
     if let Some(v) = e.burial_place.as_deref().filter(|v| !v.trim().is_empty()) {
         parts.push(format!("погребён:{v}"));
     }
+    hash_parts(&parts)
+}
+
+pub(crate) fn hash_parts(parts: &[String]) -> String {
     // FNV-1a, 64 бита: одинаков на любой машине и в любой сборке (хеш
     // стандартной библиотеки этого не обещает).
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -351,18 +359,16 @@ impl Diff {
     /// Правка без того, у кого она: «НП: «с.Горелое» → «Горелое»». Одинаковая
     /// у разных людей и в разных записях — одна правка.
     fn key(&self) -> String {
-        let quote = |v: &str| if v.is_empty() { "пусто".to_string() } else { format!("«{v}»") };
-        format!("{}: {} → {}", self.field, quote(&self.ours), quote(&self.theirs))
+        format!("{}: {} → {}", self.field, quoted(&self.ours), quoted(&self.theirs))
     }
     /// Прежняя строка списка: «Отец — НП: у вас «…», у помощника «…»».
     fn line(&self) -> String {
-        let quote = |v: &str| if v.is_empty() { "пусто".to_string() } else { format!("«{v}»") };
         let label = match (&self.role, self.field) {
             (None, f) => f.to_string(),
             (Some(_), "ИОФ") => self.who.clone(),
             (Some(_), f) => format!("{} — {f}", self.who),
         };
-        format!("{label}: у вас {}, у помощника {}", quote(&self.ours), quote(&self.theirs))
+        format!("{label}: у вас {}, у помощника {}", quoted(&self.ours), quoted(&self.theirs))
     }
 }
 
@@ -375,10 +381,15 @@ const PERSON_FIELDS: [&str; 14] = ["ИОФ", "НП", "звание", "возра
                                    "вероисповедание", "девичья фамилия", "примечание", "современное написание", "пол",
                                    "сомнение", "чей родственник"];
 
+/// Значение для отличий: «в кавычках» или «пусто».
+pub(crate) fn quoted(v: &str) -> String {
+    if v.is_empty() { "пусто".to_string() } else { format!("«{v}»") }
+}
+
 /// Сравнение для отличий: как набрано, без лишних пробелов (и в одной
 /// юникод-форме). Регистр и «ё» — отличие: «владимир» → «Владимир» у Олега
 /// пряталось за «отличия в полях, которые здесь не показаны» (п. 5).
-fn squash(v: &str) -> String {
+pub(crate) fn squash(v: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     v.nfc().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -540,7 +551,7 @@ fn differences(ours: &EntryInput, theirs: &EntryInput, roles: &HashMap<String, S
     d.iter().map(Diff::line).chain(other).collect()
 }
 
-fn brief(lines: &[String]) -> String {
+pub(crate) fn brief(lines: &[String]) -> String {
     const SHOWN: usize = 5;
     let mut shown = lines.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("; ");
     if lines.len() > SHOWN {
@@ -597,7 +608,7 @@ fn save_case_row(conn: &Connection, c: &Case) -> Result<(), String> {
 /// Название пункта у нас: пункт, который у нас объединён с другим
 /// («Глинница» → «Глиница»), приходит под оставшимся названием — иначе
 /// слияние завело бы ушедший пункт заново.
-fn our_place(conn: &Connection, name: &str) -> Result<String, String> {
+pub(crate) fn our_place(conn: &Connection, name: &str) -> Result<String, String> {
     let name = name.trim();
     let into: Option<String> = conn
         .query_row(&statement("place_merged_into")?, rusqlite::named_params! { ":old_norm": normalize(name) }, |r| r.get(0))
@@ -646,7 +657,8 @@ fn merge_in_tx(conn: &Connection, src: &Connection, uid: &str, _file: &str) -> R
     let mut report = Report::default();
     let their_cases: Vec<CaseRow> = read_cases(src)?.into_iter().filter(|c| c.entries > 0).collect();
     let their_entries = read_entries(src, None)?;
-    report.total = their_entries.len() as i64;
+    let their_lists = crate::merge_lists::read(src)?;
+    report.total = their_entries.len() as i64 + crate::merge_lists::rows_total(&their_lists);
     let most = |values: Vec<String>| -> String {
         let mut count: BTreeMap<String, usize> = BTreeMap::new();
         for v in values.into_iter().filter(|v| !v.is_empty()) {
@@ -656,32 +668,28 @@ fn merge_in_tx(conn: &Connection, src: &Connection, uid: &str, _file: &str) -> R
         all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         all.into_iter().map(|a| a.0).collect::<Vec<_>>().join(", ")
     };
-    report.source = [most(their_cases.iter().map(|c| text(&c.case.village)).collect()),
-                     most(their_cases.iter().map(|c| text(&c.case.church)).collect())]
+    let their_villages: Vec<String> = their_cases.iter().map(|c| text(&c.case.village))
+        .chain(their_lists.iter().map(|l| text(&l.case.village))).collect();
+    report.source = [most(their_villages.clone()),
+                     most(their_cases.iter().map(|c| text(&c.case.church)).chain(their_lists.iter().map(|l| text(&l.case.church))).collect())]
         .into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" — ");
     report.indexers = most(their_cases.iter().map(|c| text(&c.case.indexer)).collect());
-    if their_entries.is_empty() {
+    if report.total == 0 {
         report.warnings.push("В файле нет ни одной записи — сливать нечего.".into());
-    }
-    // Документы-списки (схема 18) слияние пока не переносит — сказать, а не
-    // молчать (ревьюер 09.12.2026; перенос — этап 3 спеки).
-    let their_lists: i64 = src.query_row(&statement("list_rows_total")?, [], |r| r.get(0)).map_err(s)?;
-    if their_lists > 0 {
-        report.warnings.push(format!(
-            "В файле есть строки документов-списков ({their_lists}). Слияние пока переносит только записи метрических книг — строки списков в открытый приход не попадут."));
     }
 
     // --- Дела: год есть только в файле — заводится; у обоих — сверяются. ---
     let mut ours = read_cases(conn)?;
     let had_cases = !ours.is_empty();
     {
-        let mine: HashSet<String> = ours.iter().map(|c| normalize(&text(&c.case.village))).filter(|v| !v.is_empty()).collect();
-        let theirs: HashSet<String> = their_cases.iter().map(|c| normalize(&text(&c.case.village))).filter(|v| !v.is_empty()).collect();
+        let our_villages: Vec<String> = ours.iter().map(|c| text(&c.case.village))
+            .chain(crate::cases::all(conn)?.iter().filter(|c| c.is_list()).map(|c| text(&c.village))).collect();
+        let mine: HashSet<String> = our_villages.iter().map(|v| normalize(v)).filter(|v| !v.is_empty()).collect();
+        let theirs: HashSet<String> = their_villages.iter().map(|v| normalize(v)).filter(|v| !v.is_empty()).collect();
         if !mine.is_empty() && !theirs.is_empty() && mine.is_disjoint(&theirs) {
             report.warnings.push(format!(
                 "Село в делах файла — «{}», а в открытом приходе — «{}». Проверьте, что сливаете в нужный приход: записи файла станут записями открытого прихода.",
-                most(their_cases.iter().map(|c| text(&c.case.village)).collect()),
-                most(ours.iter().map(|c| text(&c.case.village)).collect())));
+                most(their_villages), most(our_villages)));
         }
     }
     let mut case_map: HashMap<i64, i64> = HashMap::new();
@@ -996,6 +1004,9 @@ fn merge_in_tx(conn: &Connection, src: &Connection, uid: &str, _file: &str) -> R
         }
     }
 
+    // --- Строки списков (схема 21): до карточек — пункты строк тоже дополняются. ---
+    let grown_lists = crate::merge_lists::merge(conn, &their_lists, uid, &mut report, &mut touched_places)?;
+
     // --- Карточки пунктов: пустые поля наших дополняются, расхождения — в отчёт. ---
     for c in &their_cases {
         if let Some(v) = c.case.village.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
@@ -1095,6 +1106,14 @@ fn merge_in_tx(conn: &Connection, src: &Connection, uid: &str, _file: &str) -> R
         }
     }
 
+    // Имена, связанные помощником со словарём, известны только теперь — строки
+    // списков разбираются заново.
+    if report.aliases > 0 {
+        for arch in grown_lists {
+            crate::lists::reparse(conn, arch)?;
+        }
+    }
+
     // Расхождения дел и карточек — и в список на сверку: отчёт закроют, а
     // поправить реквизиты можно потом. Одно расхождение — одна строка навсегда.
     for line in report.case_diffs.iter().chain(&report.place_diffs) {
@@ -1137,6 +1156,9 @@ pub struct Taken {
 /// «Взять правку» / «Вернуть запись» в списке на сверку: запись помощника,
 /// ждавшая решения, становится нашей. Строка списка отмечается сделанной.
 pub fn take(conn: &Connection, review_id: i64) -> Result<Taken, String> {
+    if let Some(origin) = list_origin(conn, review_id)? {
+        return crate::merge_lists::take(conn, origin);
+    }
     let (kind, origin_id): (String, Option<i64>) = conn
         .query_row(&statement("merge_review_origin")?, rusqlite::named_params! { ":id": review_id }, |r| Ok((r.get(0)?, r.get(1)?)))
         .optional().map_err(s)?
@@ -1207,6 +1229,12 @@ pub fn take(conn: &Connection, review_id: i64) -> Result<Taken, String> {
     Ok(Taken { entry_id: saved.id, section: entry.section, restored: !alive })
 }
 
+/// Строка сверки о строке списка (схема 21) — её память слияния.
+fn list_origin(conn: &Connection, review_id: i64) -> Result<Option<i64>, String> {
+    Ok(conn.query_row(&statement("merge_review_origin")?, rusqlite::named_params! { ":id": review_id }, |r| r.get(2))
+        .optional().map_err(s)?.flatten())
+}
+
 /// Правка помощника на сверке — по полям (пп. 156–157, Роман 16.11.2026).
 #[derive(Serialize, Debug, Clone)]
 pub struct Piece {
@@ -1257,7 +1285,7 @@ fn head(e: &EntryInput, roles: &HashMap<String, String>) -> String {
 }
 
 /// Решённые «оставить мою» правки строки.
-fn kept(conn: &Connection, review_id: i64) -> Result<Vec<String>, String> {
+pub(crate) fn kept(conn: &Connection, review_id: i64) -> Result<Vec<String>, String> {
     let v: Option<String> = conn
         .query_row(&statement("review_kept")?, rusqlite::named_params! { ":id": review_id }, |r| r.get(0))
         .optional().map_err(s)?.flatten();
@@ -1319,6 +1347,9 @@ fn open_pieces(conn: &Connection, review_id: i64, ours: &EntryInput, theirs: &En
 
 /// Строка «помощник поправил запись» для окна сверки. Правки уже нет — `None`.
 pub fn edit_view(conn: &Connection, review_id: i64, roles: &HashMap<String, String>) -> Result<Option<EditView>, String> {
+    if let Some(origin) = list_origin(conn, review_id)? {
+        return crate::merge_lists::edit_view(conn, review_id, origin);
+    }
     let Some((_, _, _, ours, theirs)) = pending_pair(conn, review_id)? else { return Ok(None) };
     let (pieces, other) = open_pieces(conn, review_id, &ours, &theirs, roles)?;
     Ok(Some(EditView { head: head(&ours, roles), pieces, other }))
@@ -1404,7 +1435,11 @@ pub fn piece_many(conn: &Connection, review_ids: &[i64], key: &str, take: bool) 
     let roles = roles(conn)?;
     let mut out = ManyDone::default();
     for id in review_ids {
-        let r = if take { take_piece(conn, *id, key, &roles) } else { keep_piece(conn, *id, key, &roles) };
+        let r = match list_origin(conn, *id)? {
+            Some(origin) => crate::merge_lists::piece(conn, *id, origin, key, take),
+            None if take => take_piece(conn, *id, key, &roles),
+            None => keep_piece(conn, *id, key, &roles),
+        };
         match r {
             Ok(true) => out.closed += 1,
             Ok(false) => out.left += 1,

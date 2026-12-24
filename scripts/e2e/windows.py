@@ -1977,6 +1977,15 @@ def join_parishes(driver, wait):
         return
     helper = Path(os.environ.get("TEMP", str(data))) / "помощник.sqlite"
     helper.write_bytes(found[-1].read_bytes())
+    # И дело-список с двумя строками (24.12.2026): списки сливаются вместе с метриками.
+    import sqlite3
+    db = sqlite3.connect(helper)
+    db.execute("INSERT INTO arch_case (id, doc_kind, list_title, list_year, list_columns) VALUES "
+               "(9001, 'list', 'Список проба', 1917, '[{\"id\":\"c1\",\"title\":\"ФИО\",\"kind\":\"fio\"}]')")
+    db.executemany("INSERT INTO list_row (arch_id, no, page, vals) VALUES (9001, ?, '1', ?)",
+                   [(1, '{"c1":"Сомов Иван Петров"}'), (2, '{"c1":"Сомова Анна Ильина"}')])
+    db.commit()
+    db.close()
 
     def number(css):
         cells = driver.find_elements(By.CSS_SELECTOR, css)
@@ -2013,6 +2022,9 @@ def join_parishes(driver, wait):
           (plan[0].replace("\n", " | ")[:500] if plan else "предпросмотра нет") + " | " + error_details(driver))
     if not plan:
         return
+    rows = [e.text for e in driver.find_elements(By.CSS_SELECTOR, "[data-merge-lists] tbody tr")]
+    check("предпросмотр слияния: список файла — отдельной строкой, обе строки новые",
+          len(rows) == 1 and "Список проба" in rows[0] and rows[0].split()[-2:] == ["2", "2"], str(rows))
     before = driver.execute_async_script(
         "const done = arguments[arguments.length - 1];"
         "window.__TAURI_INTERNALS__.invoke('entry_list', {section: 1, year: null}).then((r) => done(r.length), () => done(-1));")

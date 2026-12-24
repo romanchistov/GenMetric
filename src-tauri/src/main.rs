@@ -2213,6 +2213,8 @@ struct ReviewItem {
     /// Правка помощника по полям (`merge::edit_view`, пп. 156–157) — у
     /// несделанных строк «помощник поправил запись».
     view: Option<genmetric_core::merge::EditView>,
+    /// Дело строки списка (раздел 4) — для «Открыть».
+    arch: Option<i64>,
 }
 
 /// `async` (п. 165): с 17.11 разбирает правки каждой строки по полям — на
@@ -2226,7 +2228,7 @@ fn review_list(app: State<App>, done: bool) -> Result<Vec<ReviewItem>, String> {
             .query_map(rusqlite::named_params! { ":done": done as i64 }, |r| Ok(ReviewItem {
                 id: r.get(0)?, kind: r.get(1)?, text: r.get(2)?, sheet: r.get(3)?, row: r.get(4)?,
                 entry_id: r.get(5)?, done: r.get::<_, i64>(6)? != 0, section: r.get(7)?, year: r.get(8)?,
-                page: r.get(9)?, no: r.get(10)?, view: None,
+                page: r.get(9)?, no: r.get(10)?, arch: r.get(11)?, view: None,
             }))
             .map_err(|e| e.to_string())?;
         let mut items = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;

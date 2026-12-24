@@ -511,3 +511,13 @@ export function notPlace(text: string): boolean {
   const s = text.trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").replace(/\.+$/, "");
   return !/\p{L}/u.test(s) || s.includes(",") || ["там же", "то же", "тоже", "та же", "тот же"].includes(s);
 }
+
+/** Чем имя жены отличается от имён других жён того же мужа — слова по
+ *  порядку, отличие отмечено (Роман 24.12.2026, п. 229: «не вижу разницы
+ *  между жёнами» — у «Ильиной» и «Игнатьевой» всё остальное совпало).
+ *  Других нет — отмечать нечего. */
+export function nameDiff(name: string, others: string[]): { word: string; diff: boolean }[] {
+  const plain = (w: string) => w.toLowerCase().replace(/ё/g, "е");
+  const sets = others.map((o) => new Set(o.split(/\s+/).map(plain)));
+  return name.split(/\s+/).filter(Boolean).map((word) => ({ word, diff: sets.some((s) => !s.has(plain(word))) }));
+}

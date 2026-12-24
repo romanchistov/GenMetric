@@ -210,6 +210,9 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
    *  раздела свои: сдвиги «Смертей» уезжали в «Рождения» (проверяющий
    *  23.12.2026). Списываются, когда рамка ответила на просьбу. */
   const rowOwed = useRef(new Map<string, number>());
+  /** С листа ушли листанием, а сохранённое ещё не сдвинуло строку: сдвиги ждут
+   *  этот лист вместе с его строкой (п. 222). */
+  const rowLeft = useRef(new Map<string, { place: RowPlace; owed: number }>());
   const rowAcked = useRef(-1);
   /** Какое дело было на вкладке раздела — для ответа базы, пришедшего после
    *  ухода на другую вкладку. */
@@ -822,12 +825,16 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     };
     /** Перелистнули руками. Пришли на рабочий лист — то же, что «к набору»:
      *  прежняя строка и сдвиги за сохранённое без рамки. На другой лист —
-     *  прежнюю строку не возвращать, и её сдвиги там ни к чему. */
+     *  прежнюю строку не возвращать: её сдвиги ждут своего листа. */
     const leaveRow = (to: number) => {
       if (away === "edit" || rowHeld || visitBase.current) return;
       if (rowPlace.current?.file !== state.files[to]) {
-        rowPlace.current = null;
-        rowOwed.current.delete(slotKey());
+        const key = slotKey(), was = rowPlace.current, owed = rowOwed.current.get(key) ?? 0;
+        if (was && owed > 0) rowLeft.current.set(`${key}|${was.file}`, { place: was, owed });
+        const back = rowLeft.current.get(`${key}|${state.files[to]}`);
+        rowLeft.current.delete(`${key}|${state.files[to]}`);
+        rowPlace.current = back?.place ?? null;
+        if (back) rowOwed.current.set(key, back.owed); else rowOwed.current.delete(key);
       }
       restoreRow();
     };
@@ -865,7 +872,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       row,
       setRowOn: (value) => {
         // Включили — рамка ложится на то, что видно сейчас.
-        if (value) { rowPlace.current = null; restoreRow(); }
+        if (value) { rowPlace.current = null; rowLeft.current.clear(); restoreRow(); }
         setRowOnState(value);
         invoke("set_setting", { key: "ui_scan_row", value: value ? "1" : "0" })
           .catch((e) => report("Рамка строки переключена, но это не сохранено", e));

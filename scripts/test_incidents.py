@@ -4580,6 +4580,20 @@ def incident_20261217_zamki_spiska():
     check("закрытое поле с перечнем: выбор не меняет, «▾» скрыта (ревьюер)",
           "if (lock?.on) { closeList(); return; }" in sug and "{browse && !lock?.on && (" in sug)
 
+def incident_20261224_zhena_dvazhdy() -> None:
+    """24.12.2026. Подсказка отца показывала одного человека дважды: жена из
+    венчания под девичьей фамилией и она же из рождений под мужниной (п. 224).
+
+    Поведение — тест крейта wives_of_collapses_spellings и стенд s97."""
+    rust = read("src-tauri/core/src/records.rs")
+    body = rust[rust.find("pub fn wives_of("):].split("\n}\n")[0]
+    check("девичья и мужнина фамилия — одна жена, две девичьи — разные",
+          "crate::wife_surnames::feminine(&s)" in body and "if married.contains(&surname) && others.len() == 1 {" in body)
+    check("сведение — до предела в три жены",
+          0 < body.find("married.contains(") < body.find(".take(WIVES_SHOWN)"))
+    check("случай в тесте крейта", "девичья и мужнина — одна жена, с фамилией мужа" in rust)
+
+
 def incident_20261216_ramka_stroki() -> None:
     """16.12.2026. Рамка строки на скане (Олег): стоит на экране, лист едет.
 
@@ -4783,6 +4797,7 @@ def incident_20261216_ramka_stroki() -> None:
     incident_20260918_razbor_stiraet_poslednyuyu_bukvu,
     incident_20260922_prichjt_bez_imeni,
     incident_20261216_ramka_stroki,
+    incident_20261224_zhena_dvazhdy,
 ]
 
 

@@ -77,6 +77,8 @@ export function dragFrame(f: RowFrame, b: RowBox, part: RowPart, dy: number): Ro
 export type RowLearn = { n: number; expect: number | null; last?: { off: number; n: number; used: boolean } };
 /** Поправки дальше друг от друга — не сигнал менять высоту. */
 const NEAR_ROWS = 10;
+/** Выше — запись метрики, ниже — строка списка (`defaultFrame`: 0,17 и 0,03). */
+const TALL = 0.08;
 export const LEARN_0: RowLearn = { n: 0, expect: null };
 
 /**
@@ -100,9 +102,11 @@ export function nextRow(f: RowFrame, at: number, was: RowLearn): { by: number; f
   const last = was.last;
   if (last && last.off * off > 0 && was.n <= NEAR_ROWS) {
     // Первая могла поправить не шаг, а то, как поставили, — из двух оценок
-    // берётся меньшая.
+    // берётся меньшая. В метриках записи разной высоты — берётся половина,
+    // иначе рамка скачет за каждой (ревьюер 24.12.2026); в списках строки
+    // ровные, и половина прибавляла бы поправок (замер на странице списка).
     const one = off / was.n, both = last.used ? one : (last.off + off) / (last.n + was.n);
-    const next = near(Math.abs(one) < Math.abs(both) ? one : both);
+    const next = near((Math.abs(one) < Math.abs(both) ? one : both) / (f.h > TALL ? 2 : 1));
     return { by: next, frame: { ...f, h: next, step: next }, learn: { n: 1, expect: at + next, last: { off, n: was.n, used: true } } };
   }
   // Поправка на первых строках говорит о том, как поставили, а не о шаге.

@@ -84,7 +84,7 @@ check("строки ровно по рамке — ничего не меняе�
   let g = m, l = LEARN_0, where = 0, row = 0, lo = 1, hi = 1;
   for (let i = 1; i <= 120; i++) {
     const n = nextRow(g, where, l); g = n.frame; l = n.learn; where += n.by;
-    row += (1 + 0.25 * Math.sin(i * 2.4) * Math.cos(i * 1.1)) * m.h;
+    row += (1 + 0.4 * Math.sin(i * 2.4) * Math.cos(i * 1.1)) * m.h;
     let e = row - where;
     while (Math.abs(e) > m.h * 0.15) { const s = Math.sign(e) * g.h / 8; where += s; e -= s; }
     lo = Math.min(lo, g.h / m.h); hi = Math.max(hi, g.h / m.h);

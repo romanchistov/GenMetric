@@ -108,12 +108,13 @@ export function RowOverlay({ viewer, osd, row, loaded, keepPlace, onFrame, onPla
     applied.current = now.current.row.restore.n;
     if (first.current?.slot !== slot || first.current.place.file !== was.file) { first.current = { slot, place: was }; learn.current = LEARN_0; }
     worked.current.set(`${slot}|${was.file}`, was);
-    const r = nextRow(now.current.frame, (mid(v, o).y - span.top) / span.height, learn.current);
-    lift(r.by, false);
+    const from = mid(v, o).y, r = nextRow(now.current.frame, (from - span.top) / span.height, learn.current);
+    if (r.frame !== now.current.frame) { now.current.frame = r.frame; now.current.onFrame(r.frame); }
+    // Рамка у края блока, меняя высоту, сдвигает и свою середину.
+    lift(r.by - (mid(v, o).y - from) / span.height, false);
     // Лист мог упереться в предел — это не поправка шага.
     const end = sheetSpan(v, o, false) ?? span;
     learn.current = { ...r.learn, expect: (mid(v, o).y - end.top) / end.height };
-    if (r.frame !== now.current.frame) now.current.onFrame(r.frame);
     report();
   };
 

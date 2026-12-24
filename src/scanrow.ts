@@ -72,8 +72,11 @@ export function dragFrame(f: RowFrame, b: RowBox, part: RowPart, dy: number): Ro
   return part === "bottom" ? out : { ...out, h: f.h, step: f.step };
 }
 
-/** Подгонка шага: сколько строк прошло с прошлой поправки и где ждали лист. */
-export type RowLearn = { n: number; expect: number | null };
+/** Подгонка шага: сколько строк прошло с прошлой поправки и где ждали лист.
+ *  `last` — прошлая поправка: на сколько, за сколько строк, вошла ли в шаг. */
+export type RowLearn = { n: number; expect: number | null; last?: { off: number; n: number; used: boolean } };
+/** Поправки дальше друг от друга — не сигнал менять высоту. */
+const NEAR_ROWS = 10;
 export const LEARN_0: RowLearn = { n: 0, expect: null };
 
 /**
@@ -82,6 +85,9 @@ export const LEARN_0: RowLearn = { n: 0, expect: null };
  * вверху: человек подправил лист — разница делится на пройденные строки и
  * входит в шаг. На сканах списков Романа это 3–4 поправки на страницу вместо
  * 4–11 (замер в спеке). Большой сдвиг — другая страница или строка, не поправка.
+ *
+ * Вторая поправка подряд в ту же сторону, даже через одну строку, меняет и
+ * высоту рамки: она становится равной шагу (Олег 24.12.2026, п. 228).
  */
 export function nextRow(f: RowFrame, at: number, was: RowLearn): { by: number; frame: RowFrame; learn: RowLearn } {
   const step = f.step ?? f.h;
@@ -89,11 +95,20 @@ export function nextRow(f: RowFrame, at: number, was: RowLearn): { by: number; f
   const off = at - was.expect;
   if (Math.abs(off) > step * 0.7) return { by: step, frame: f, learn: { n: 1, expect: at + step } };
   // Не трогали лист (или чуть-чуть) — шаг прежний, счёт строк идёт.
-  if (Math.abs(off) < step * 0.03) return { by: step, frame: f, learn: { n: was.n + 1, expect: at + step } };
+  if (Math.abs(off) < step * 0.03) return { by: step, frame: f, learn: { ...was, n: was.n + 1, expect: at + step } };
+  const near = (d: number) => Math.min(clamp(step + d, f.h * 0.75, f.h * 1.35), 1);
+  const last = was.last;
+  if (last && last.off * off > 0 && was.n <= NEAR_ROWS) {
+    // Первая могла поправить не шаг, а то, как поставили, — из двух оценок
+    // берётся меньшая.
+    const one = off / was.n, both = last.used ? one : (last.off + off) / (last.n + was.n);
+    const next = near(Math.abs(one) < Math.abs(both) ? one : both);
+    return { by: next, frame: { ...f, h: next, step: next }, learn: { n: 1, expect: at + next, last: { off, n: was.n, used: true } } };
+  }
   // Поправка на первых строках говорит о том, как поставили, а не о шаге.
-  if (was.n < 3) return { by: step, frame: f, learn: { n: 1, expect: at + step } };
-  const next = clamp(step + off / was.n, f.h * 0.75, f.h * 1.35);
-  return { by: next, frame: { ...f, step: next }, learn: { n: 1, expect: at + next } };
+  if (was.n < 3) return { by: step, frame: f, learn: { n: 1, expect: at + step, last: { off, n: was.n, used: false } } };
+  const next = near(off / was.n);
+  return { by: next, frame: { ...f, step: next }, learn: { n: 1, expect: at + next, last: { off, n: was.n, used: true } } };
 }
 
 /** Место строки на листе — вернуть её в рамку после правки и перезапуска. */

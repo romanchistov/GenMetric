@@ -3,7 +3,7 @@ import { FormNew, FormYear } from "./formyear";
 import { invoke } from "@tauri-apps/api/core";
 import Suggest from "./Suggest";
 import IofField, { pickedNote, type Parsed, type PersonHint } from "./IofField";
-import PlaceCard, { lastPlace, type LastPlace, type LastPlaceReply, type PlaceInfo, type Similar } from "./PlaceCard";
+import { PLACE_RENAMED, usePlaceCard, usePlaceRenamed } from "./placefield";
 import { focusNextField } from "./focus";
 import { report } from "./errors";
 import { appendNote, placeCase } from "./names";
@@ -206,22 +206,7 @@ function rankDefault(role: string, gender: string, year: number | null): Promise
   return value;
 }
 
-/** Событие окна: пункт переименован в карточке; слушают обе формы. */
-export const PLACE_RENAMED = "genmetric:place-renamed";
-
-/** Подписка формы на переименование пункта где угодно в программе. */
-export function usePlaceRenamed(apply: (oldName: string, newName: string) => void) {
-  const ref = useRef(apply);
-  ref.current = apply;
-  useEffect(() => {
-    const on = (e: Event) => {
-      const d = (e as CustomEvent<{ oldName: string; newName: string }>).detail;
-      ref.current(d.oldName, d.newName);
-    };
-    window.addEventListener(PLACE_RENAMED, on);
-    return () => window.removeEventListener(PLACE_RENAMED, on);
-  }, []);
-}
+export { PLACE_RENAMED, usePlaceRenamed };
 
 // Правило — в names.ts (там его проверяет test_names.mjs).
 export { appendNote } from "./names";
@@ -301,14 +286,11 @@ export default function PersonBlock({
   const docFor = useRef<DocFor>({});
   const Frame = compact ? "div" : "section";
 
-  // Карточка населённого пункта при первом вводе — по уходу из поля НП.
-  // После «Исправить название» (Esc) не открывается снова, пока название
-  // не изменится.
-  const [placeCard, setPlaceCard] = useState<{ name: string; similar: Similar[]; existing?: PlaceInfo;
-                                                lastVolost?: string; last?: LastPlace; twin?: boolean } | null>(null);
-  const placeSkip = useRef(false);
-  useEffect(() => { placeSkip.current = false; }, [person.place]);
-  const placeRef = useRef<HTMLInputElement | null>(null);
+  // Карточка населённого пункта при первом вводе — по уходу из поля НП
+  // (общая со списком — placefield.tsx).
+  const { ref: placeRef, check: checkPlace, open: openPlaceCard, card: placeCard } = usePlaceCard({
+    value: person.place, set: (place) => set({ place }), defaults: placeDefaults, onRenamed: onPlaceRenamed,
+  });
   const placeNow = useRef(person.place);
   placeNow.current = person.place;
   // НП, подставленный формой при уходе из ИОФ (восприемник — НП отца), —
@@ -356,60 +338,6 @@ export default function PersonBlock({
     const el = placeRef.current;
     if (el && document.activeElement === el && el.value === want) el.select();
   }, [person.place]);
-
-  async function checkPlace(name: string, related: EventTarget | null, typed: boolean) {
-    const text = name.trim();
-    // Не при потере фокуса окном и не поверх другого окна — см. IofField.
-    if ((related === null && !document.hasFocus()) || document.querySelector(".modal")) return;
-    if (!text || placeSkip.current || placeCard) return;
-    try {
-      const r = await invoke<{ known: boolean; canonical?: string | null; similar: Similar[] } & LastPlaceReply>("place_check", { name: text });
-      // Известный пункт набран по-своему («заборье (нежитино)») — в поле
-      // встаёт написание справочника: иначе в память персон легло бы
-      // набранное, и подсказка разошлась бы с пунктом. Только набранное в
-      // этот заход в поле: проход по старой записи её не меняет.
-      if (r.known && typed && r.canonical && r.canonical !== text && placeNow.current.trim() === text)
-        set({ place: r.canonical });
-      // Пока ждали ответ, поле могло измениться — карточка на прежнее не нужна.
-      if (r.known || placeNow.current.trim() !== text || document.querySelector(".modal")) return;
-      // Форма уже скрыта (ушли на другую вкладку) — карточку не показывать.
-      if (placeRef.current?.offsetParent == null) return;
-      setPlaceCard({ name: text, similar: r.similar, lastVolost: r.last_volost, last: lastPlace(r) });
-    } catch (e) {
-      report(`Не удалось проверить населённый пункт «${text}»`, e);
-    }
-  }
-
-  /** «Карточка» у поля НП: известный пункт — на правку, иначе обычный путь. */
-  async function openPlaceCard() {
-    const text = person.place.trim();
-    if (!text || document.querySelector(".modal")) return;
-    try {
-      const existing = await invoke<PlaceInfo | null>("place_get", { name: text });
-      if (existing) {
-        setPlaceCard({ name: existing.name, similar: [], existing });
-        return;
-      }
-      const r = await invoke<{ known: boolean; similar: Similar[] } & LastPlaceReply>("place_check", { name: text });
-      setPlaceCard({ name: text, similar: r.similar, lastVolost: r.last_volost, last: lastPlace(r) });
-    } catch (e) {
-      report(`Не удалось открыть карточку «${text}»`, e);
-    }
-  }
-
-  function placeDone(name: string) {
-    setPlaceCard(null);
-    set({ place: name });
-    const el = placeRef.current;
-    if (el) setTimeout(() => focusNextField(el), 0);
-  }
-
-  function placeCancel() {
-    placeSkip.current = true;
-    setPlaceCard(null);
-    const el = placeRef.current;
-    if (el) setTimeout(() => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }, 0);
-  }
 
   /**
    * Пол персоны. У отца и матери его задаёт роль, у ребёнка и восприемников —
@@ -609,43 +537,7 @@ export default function PersonBlock({
           action={{ label: "карточка", onClick: () => void openPlaceCard() }}
         />
       )}
-      {placeCard && (
-        <PlaceCard
-          // Карточка тёзки — новое окно со своим состоянием полей.
-          key={placeCard.twin ? "twin" : "card"}
-          name={placeCard.name}
-          similar={placeCard.similar}
-          existing={placeCard.existing}
-          twin={placeCard.twin}
-          onTwin={placeCard.existing
-            ? () => setPlaceCard({ name: placeCard.existing!.clean || placeCard.existing!.name, similar: [],
-                                   lastVolost: placeCard.existing!.volost ?? "", twin: true })
-            : undefined}
-          lastVolost={placeCard.lastVolost}
-          last={placeCard.last}
-          defaults={placeDefaults ?? { guberniya: "", uyezd: "" }}
-          onPick={placeDone}
-          onSaved={(saved) => {
-            const old = placeCard.existing?.name;
-            if (old && old !== saved) {
-              onPlaceRenamed?.(old, saved);
-              // И во все формы разом: рождения и браки живут рядом, и
-              // недонабранная запись в другой форме со старым названием
-              // при сохранении завела бы пункт заново (проверяющий 25.09.2026).
-              window.dispatchEvent(new CustomEvent(PLACE_RENAMED, { detail: { oldName: old, newName: saved } }));
-            }
-            placeDone(saved);
-          }}
-          onMerged={(kept, dropped) => {
-            // Ушедший пункт мог стоять в любой открытой форме — как при
-            // переименовании, все формы получают оставшийся.
-            onPlaceRenamed?.(dropped, kept);
-            window.dispatchEvent(new CustomEvent(PLACE_RENAMED, { detail: { oldName: dropped, newName: kept } }));
-            placeDone(kept);
-          }}
-          onCancel={placeCancel}
-        />
-      )}
+      {placeCard}
       <Suggest
         label="Звание"
         kind={ranks}

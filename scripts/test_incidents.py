@@ -1948,7 +1948,9 @@ def incident_20261103_obedinenie_punktov():
     card = read("src/PlaceCard.tsx")
     check("кнопка — только в карточке известного пункта, и обе карточки (НП и «Село») её показывают",
           "existing && onMerge" in card and "data-place-merge" in card
-          and "onMerged=" in read("src/PersonBlock.tsx") and "onMerged=" in read("src/CaseHeader.tsx"))
+          # С 24.12.2026 карточка НП — в placefield.tsx, общая со списком (п. 225).
+          and "onMerged=" in read("src/placefield.tsx") and "= usePlaceCard({" in read("src/PersonBlock.tsx")
+          and "\n      {placeCard}\n" in read("src/PersonBlock.tsx") and "onMerged=" in read("src/CaseHeader.tsx"))
     # Находки агентов 03.11.2026.
     check("шаги окна объединения — разные окна: фокус встаёт, Esc и Enter работают (проверяющий)",
           all(f'<Modal key="{k}"' in card for k in ("pick", "choose", "done")))
@@ -4580,6 +4582,29 @@ def incident_20261217_zamki_spiska():
     check("закрытое поле с перечнем: выбор не меняет, «▾» скрыта (ревьюер)",
           "if (lock?.on) { closeList(); return; }" in sug and "{browse && !lock?.on && (" in sug)
 
+def incident_20261223_np_v_spiske() -> None:
+    """23.12.2026. В списке новый населённый пункт не заводился (Олег, п. 225).
+
+    Поведение — тесты крейта new_places_reach_directory и
+    open_adds_list_places_once, вид — стенд s178."""
+    lists = strip_comments(read("src/lists.tsx"))
+    field = strip_comments(read("src/placefield.tsx"))
+    check("все поля-пункты списка — с карточкой: НП и колонки мест",
+          lists.count("<PlaceField ") == 2 and 'kind="place"' not in lists
+          and 'const PLACE_KINDS = ["residence", "birthplace", "registry"];' in lists)
+    check("поле открывает карточку по уходу и по слову «карточка», закрытое замком — нет",
+          "onLeave={(v, related, typed) => { if (!lock?.on) void check(v, related, typed); }}" in field
+          and 'action={{ label: "карточка", onClick: () => void open() }}' in field and "{card}" in field)
+    check("переименованный пункт меняется и в недонабранной строке", "usePlaceRenamed((oldName, newName) => {" in lists)
+    rust = read("src-tauri/core/src/lists.rs")
+    body = rust[rust.find("pub fn row_save("):].split("\n}\n")[0]
+    check("сохранение строки кладёт пункты в справочник, и карточка не обязательна",
+          body.count("known_place(conn, ") == 2)
+    check("пункты прежних строк добавляются один раз",
+          "crate::lists::places_to_directory(&conn)" in read("src-tauri/core/src/parish.rs")
+          and "setting_set(&conn, crate::lists::PLACES_DONE, \"1\")" in read("src-tauri/core/src/parish.rs"))
+
+
 def incident_20261224_zhena_dvazhdy() -> None:
     """24.12.2026. Подсказка отца показывала одного человека дважды: жена из
     венчания под девичьей фамилией и она же из рождений под мужниной (п. 224).
@@ -4798,6 +4823,7 @@ def incident_20261216_ramka_stroki() -> None:
     incident_20260922_prichjt_bez_imeni,
     incident_20261216_ramka_stroki,
     incident_20261224_zhena_dvazhdy,
+    incident_20261223_np_v_spiske,
 ]
 
 

@@ -497,6 +497,9 @@ button.linkish {
    под неё (проверяющий 24.09.2026). */
 .fieldbody input.withaction { padding-right: 4.5em; }
 .fieldbody .browse.action { font-size: 0.75em; line-height: 1.4; padding-top: 0.15em; text-decoration: underline; }
+/* Место жительства в списке: «карточка» левее замка (п. 225). */
+.fieldbody .browse.action.besidelock { right: 2.7em; }
+.fieldbody input.withaction.besidelock { padding-right: 6.2em; }
 
 /* «Добавить восприемника» — между блоками, без лишней высоты. */
 .addrow { display: flex; justify-content: flex-end; margin: 0.15em 0 0.3em; }

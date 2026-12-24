@@ -263,7 +263,7 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
         data-skip={lock?.on || (skipFilled && value.trim()) ? "" : undefined}
         data-auto={auto ? "" : undefined}
         title={auto ? "Поле изменила программа сама (например, сняла «младенец» по возрасту) — проверьте" : undefined}
-        className={[action && value.trim() ? "withaction" : browse || lock ? "withbrowse" : "", browse && lock && !lock.on ? "withtwo" : "", lock?.on ? "locked" : "", auto ? "auto" : ""]
+        className={[action && value.trim() ? (lock ? "withaction besidelock" : "withaction") : browse || lock ? "withbrowse" : "", browse && lock && !lock.on ? "withtwo" : "", lock?.on ? "locked" : "", auto ? "auto" : ""]
           .filter(Boolean).join(" ") || undefined}
         value={value}
         placeholder={placeholder}
@@ -330,7 +330,7 @@ const Suggest = forwardRef<HTMLInputElement, Props>(function Suggest(
       {action && value.trim() && (
         <button
           type="button"
-          className="browse action"
+          className={lock ? "browse action besidelock" : "browse action"}
           tabIndex={-1}
           onMouseDown={(e) => { e.preventDefault(); action.onClick(); }}
         >

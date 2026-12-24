@@ -61,6 +61,9 @@ pub struct ListCase {
     pub columns: Vec<Column>,
     /// Село дела — НП строки, пока строк нет (п. 196).
     pub village: Option<String>,
+    /// Губерния и уезд дела — в карточку нового пункта (п. 225).
+    pub guberniya: Option<String>,
+    pub uyezd: Option<String>,
 }
 
 fn e(err: rusqlite::Error) -> String {
@@ -117,17 +120,20 @@ pub fn rename_place(conn: &Connection, old: &str, new: &str) -> Result<(), Strin
 
 /// Дело-список по номеру. Дела нет — ошибка; дело-метрика — `is_list = false`.
 pub fn case_get(conn: &Connection, arch: i64) -> Result<ListCase, String> {
-    let row: Option<(Option<String>, Option<String>, Option<i64>, Option<String>, Option<String>)> = conn
+    type Head = (Option<String>, Option<String>, Option<i64>, Option<String>, Option<String>, Option<String>, Option<String>);
+    let row: Option<Head> = conn
         .query_row(&statement("list_case_get")?, rusqlite::named_params! { ":arch": arch },
-                   |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+                   |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
         .optional().map_err(e)?;
-    let (kind, title, year, columns, village) = row.ok_or_else(|| format!("Дела {arch} нет"))?;
+    let (kind, title, year, columns, village, guberniya, uyezd) = row.ok_or_else(|| format!("Дела {arch} нет"))?;
     Ok(ListCase {
         is_list: kind.as_deref() == Some(KIND_LIST),
         title,
         year,
         columns: columns_strict(columns.as_deref())?,
         village: nz(&village),
+        guberniya: nz(&guberniya),
+        uyezd: nz(&uyezd),
     })
 }
 
@@ -345,6 +351,38 @@ fn person_of(conn: &Connection, columns: &[Column], vals: &BTreeMap<String, Stri
     Ok(p)
 }
 
+/// Пункт есть в справочнике — его написание; нет — заводится без
+/// подробностей (`place_id_for`), они дописываются карточкой.
+fn known_place(conn: &Connection, name: &str) -> Result<String, String> {
+    crate::records::place_id_for(conn, name)?;
+    Ok(crate::records::place_spelling(conn, Some(name))?.unwrap_or_else(|| name.to_string()))
+}
+
+/// Отметка прихода: пункты прежних строк уже в справочнике.
+pub const PLACES_DONE: &str = "list_places_done";
+
+/// Пункты строк, набранных до п. 225, — в справочник: до того в списке новый
+/// пункт не заводился. Один раз на приход (иначе вернулся бы пункт, который
+/// человек сам убрал); сами строки не меняются. Без транзакции.
+pub fn places_to_directory(conn: &Connection) -> Result<(), String> {
+    let mut stmt = conn.prepare(&statement("list_rows_places")?).map_err(e)?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))
+        .map_err(e)?.collect::<Result<Vec<_>, _>>().map_err(e)?;
+    let mut seen = std::collections::HashSet::new();
+    for (place, vals, cols) in rows {
+        let mut vals = parse_vals(&vals);
+        let own = parse_columns(cols.as_deref()).into_iter().filter(|c| PLACE_KINDS.contains(&c.kind.as_str()))
+            .filter_map(|c| vals.remove(&c.id)).collect::<Vec<_>>();
+        for name in place.into_iter().chain(own) {
+            let name = name.trim();
+            if !crate::text::normalize(name).is_empty() && seen.insert(name.to_string()) {
+                crate::records::place_id_for(conn, name)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Сохранить строку. Возвращает её номер в базе.
 pub fn row_save(conn: &Connection, input: &RowInput) -> Result<i64, String> {
     let case = case_get(conn, input.arch)?;
@@ -359,16 +397,24 @@ pub fn row_save(conn: &Connection, input: &RowInput) -> Result<i64, String> {
         }
     }
     // Пустые значения не храним: «колонка с набранным» — только непустая.
-    let vals: BTreeMap<String, String> = input.vals.iter()
+    let mut vals: BTreeMap<String, String> = input.vals.iter()
         .filter(|(_, v)| !v.trim().is_empty())
         .map(|(k, v)| (k.clone(), v.trim().to_string()))
         .collect();
+    // Пункты строки — в справочник, как у записи метрической книги: карточку
+    // могли закрыть или не дождаться (Олег 23.12.2026, п. 225).
+    let place = nz(&input.place).map(|p| known_place(conn, &p)).transpose()?;
+    for c in case.columns.iter().filter(|c| PLACE_KINDS.contains(&c.kind.as_str())) {
+        if let Some(v) = vals.get_mut(&c.id) {
+            *v = known_place(conn, v)?;
+        }
+    }
     let p = person_of(conn, &case.columns, &vals, case.year)?;
     remember_values(conn, &case.columns, &vals)?;
     let json = serde_json::to_string(&vals).map_err(|e| e.to_string())?;
     let scan = input.scan_file.clone().flatten().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let params = rusqlite::named_params! {
-        ":arch": input.arch, ":place": nz(&input.place), ":block": nz(&input.block), ":no": input.no,
+        ":arch": input.arch, ":place": place, ":block": nz(&input.block), ":no": input.no,
         ":page": nz(&input.page), ":note": nz(&input.note), ":scan_file": scan, ":vals": json,
         ":surname": p.surname, ":first_name": p.first_name, ":patronymic": p.patronymic,
         ":first_name_modern": p.first_name_modern, ":patronymic_modern": p.patronymic_modern,
@@ -1326,6 +1372,33 @@ mod tests {
         assert_eq!(rows(&conn, arch).unwrap()[0].scan_file.as_deref(), Some("0001.jpg"));
         crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Add("Горелое/".into())).unwrap();
         assert_eq!(rows(&conn, arch).unwrap()[0].scan_file.as_deref(), Some("Горелое/0001.jpg"));
+    }
+
+    /// Олег 23.12.2026 (п. 225): новый пункт из любого поля списка — в
+    /// справочник; известный встаёт написанием справочника; пункты прежних
+    /// строк добавляются сами, второй раз — не добавляются.
+    #[test]
+    fn new_places_reach_directory() {
+        let conn = base();
+        let arch = list_case(&conn, Some(1917));
+        columns_set(&conn, arch, &[col("f", "fio", "ФИО"), col("r", "residence", "Живёт"), col("b", "birthplace", "Родился"),
+                                   col("g", "registry", "Приписан"), col("t", "text", "Своя")]).unwrap();
+        let known = |n: &str| -> i64 {
+            conn.query_row("SELECT count(*) FROM place WHERE name = ?1", [n], |r| r.get(0)).unwrap()
+        };
+        let input = |place: &str, v: &[(&str, &str)]| RowInput { arch, place: Some(place.into()), vals: vals(v), ..Default::default() };
+        row_save(&conn, &input("Опытово", &[("f", "Губарев Петр"), ("r", "Пробово"), ("b", "Рожново"), ("g", "Припискино"), ("t", "Не Пункт")])).unwrap();
+        assert_eq!(["Опытово", "Пробово", "Рожново", "Припискино", "Не Пункт"].map(known), [1, 1, 1, 1, 0]);
+        row_save(&conn, &input("опытово", &[("f", "Губарев Иван"), ("r", "ПРОБОВО")])).unwrap();
+        let last = rows(&conn, arch).unwrap().pop().unwrap();
+        assert_eq!((last.place.as_deref(), last.vals.get("r").map(String::as_str)), (Some("Опытово"), Some("Пробово")));
+        assert_eq!(["опытово", "ПРОБОВО"].map(known), [0, 0]);
+
+        // Строки, набранные прежней программой: пунктов в справочнике нет.
+        conn.execute("DELETE FROM place WHERE name IN ('Опытово', 'Рожново')", []).unwrap();
+        places_to_directory(&conn).unwrap();
+        places_to_directory(&conn).unwrap();
+        assert_eq!(["Опытово", "Пробово", "Рожново", "Припискино", "Не Пункт"].map(known), [1, 1, 1, 1, 0]);
     }
 
     #[test]

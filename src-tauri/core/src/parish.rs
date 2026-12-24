@@ -367,6 +367,19 @@ pub fn open(dir: &Path, bundled: &Path, id: i64) -> Result<Opened, String> {
     })()
     .err()
     .map(|e| format!("Папки сканов дел не починены: {e}"));
+    // Пункты строк списков, набранных до п. 225, — в справочник, один раз.
+    let places = (|| -> Result<(), String> {
+        if setting_get(&conn, crate::lists::PLACES_DONE)?.as_deref() == Some("1") {
+            return Ok(());
+        }
+        conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
+        match crate::lists::places_to_directory(&conn).and_then(|_| setting_set(&conn, crate::lists::PLACES_DONE, "1")) {
+            Ok(()) => conn.execute_batch("COMMIT").map_err(|e| { let _ = conn.execute_batch("ROLLBACK"); e.to_string() }),
+            Err(e) => { let _ = conn.execute_batch("ROLLBACK"); Err(e) }
+        }
+    })()
+    .err()
+    .map(|e| format!("Пункты списков не добавлены в справочник: {e}"));
     // Записи не в деле своего года (п. 119, Мария 14.12.2026): импорт клал
     // многолетнее дело в одно дело года. Есть что разложить — сначала копия.
     let years = (|| -> Result<(), String> {
@@ -383,6 +396,10 @@ pub fn open(dir: &Path, bundled: &Path, id: i64) -> Result<Opened, String> {
     })()
     .err()
     .map(|e| format!("Записи не разложены по годам дел: {e}"));
+    let fixed = match (fixed, places) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (a, b) => a.or(b),
+    };
     let fixed = match (fixed, years) {
         (Some(a), Some(b)) => Some(format!("{a} {b}")),
         (a, b) => a.or(b),
@@ -1093,6 +1110,37 @@ mod tests {
     /// транзакции `open`): копия «-до-дел-», дел года без дела нет, записи и
     /// их дела года не тронуты, папка года — у дела; повторное открытие — без
     /// новой копии и без изменений.
+    /// П. 225: пункты строк списка, набранных прежней программой, при первом
+    /// открытии прихода — в справочник, один раз.
+    #[test]
+    fn open_adds_list_places_once() {
+        let Some(seed) = seed() else {
+            crate::seed_missing("тест пунктов списка пропущен");
+            return;
+        };
+        let dir = temp_dir("listplaces");
+        let first = open_current(&dir, &seed).unwrap();
+        first.conn.execute_batch(
+            r#"INSERT INTO arch_case (id, title, doc_kind, list_title, list_year, list_columns)
+                    VALUES (77, 'Опытово 1917', 'list', 'перепись', 1917, '[{"id":"r","kind":"residence","title":"Живёт","repeat":false}]');
+               INSERT INTO list_row (arch_id, place, vals) VALUES (77, 'Опытово', '{"r":"Пробово Дальнее"}');
+               DELETE FROM setting WHERE key = 'list_places_done';"#).unwrap();
+        drop(first);
+        let known = |c: &Connection| -> i64 {
+            c.query_row("SELECT count(*) FROM place WHERE name IN ('Опытово', 'Пробово Дальнее')", [], |r| r.get(0)).unwrap()
+        };
+        let opened = open(&dir, &seed, 1).unwrap();
+        assert!(opened.warning.is_none(), "{:?}", opened.warning);
+        assert_eq!(known(&opened.conn), 2);
+        // Второе открытие строки уже не перебирает: иначе убранный человеком
+        // пункт возвращался бы каждый раз.
+        opened.conn.execute("INSERT INTO list_row (arch_id, place, vals) VALUES (77, 'Поздняково Опытное', '{}')", []).unwrap();
+        drop(opened);
+        let again = open(&dir, &seed, 1).unwrap();
+        assert_eq!(known(&again.conn), 2);
+        assert_eq!(again.conn.query_row("SELECT count(*) FROM place WHERE name = 'Поздняково Опытное'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
     #[test]
     fn open_moves_old_base_to_arch_cases() {
         let Some(seed) = seed() else {

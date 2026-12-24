@@ -7,8 +7,7 @@ import { focusNextField } from "./focus";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { SAVE_KEY } from "./keys";
-import { capFirst, genderForm, maskFragment, placeCase, rankListHints, sexWord, showNoNameFio, titleCase, type ListHint } from "./names";
-import { placeTypes } from "./placetypes";
+import { capFirst, genderForm, maskFragment, rankListHints, sexWord, showNoNameFio, titleCase, type ListHint } from "./names";
 import { useEntryScan, useScan } from "./scan";
 import { ask } from "./ask";
 import NumberField from "./NumberField";
@@ -21,6 +20,7 @@ import { useFillDown } from "./fill";
 import { staleGuard } from "./staleguard";
 import LockIcon from "./LockIcon";
 import { appendNote } from "./PersonBlock";
+import { PlaceField, usePlaceRenamed } from "./placefield";
 
 /**
  * Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski; Роман
@@ -268,6 +268,8 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
   const [cols, setCols] = useState<Column[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [place, setPlace] = useState("");
+  /** Губерния и уезд дела — в карточку нового пункта (п. 225). */
+  const [placeDefaults, setPlaceDefaults] = useState({ guberniya: "", uyezd: "" });
   const [page, setPage] = useState("");
   const [no, setNo] = useState("");
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -329,9 +331,10 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
     // Колонки и строки — вместе: значения «повторять» последней строки
     // подставляются по колонкам (Олег 14.12.2026, Бэклог р. 3 п. 123: при
     // первом открытии они были пусты).
-    Promise.all([invoke<{ columns: Column[]; village: string | null }>("list_case", { arch }), invoke<Row[]>("list_rows", { arch })])
+    Promise.all([invoke<{ columns: Column[]; village: string | null; guberniya?: string | null; uyezd?: string | null }>("list_case", { arch }), invoke<Row[]>("list_rows", { arch })])
       .then(([c, r]) => {
         setCols(c.columns);
+        setPlaceDefaults({ guberniya: c.guberniya ?? "", uyezd: c.uyezd ?? "" });
         setRows(r);
         // Начало работы — с места последней строки: НП, страница, «повторять».
         const last = r[r.length - 1];
@@ -363,6 +366,20 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
     if (!Object.keys(add).length) return;
     started.current = { ...started.current, ...add };
     setVals((v) => ({ ...v, ...add }));
+  });
+  // Пункт переименован или объединён где угодно — новое название и в
+  // недонабранной строке, и в том, что перейдёт в следующую; строки базы
+  // уже исправлены, «Набрано» перечитывается (п. 225).
+  usePlaceRenamed((oldName, newName) => {
+    const swap = (x: string) => (x.trim() === oldName ? newName : x);
+    const inVals = (v: Record<string, string>) => Object.fromEntries(Object.entries(v)
+      .map(([id, x]) => [id, PLACE_KINDS.includes(cols.find((c) => c.id === id)?.kind ?? "") ? swap(x) : x]));
+    setPlace(swap);
+    setVals(inVals);
+    started.current = inVals(started.current);
+    carried.current = inVals(carried.current);
+    if (placeBefore.current) placeBefore.current = { ...placeBefore.current, place: swap(placeBefore.current.place) };
+    load();
   });
   // «Колонки…» сохранили на «Делах» — форма перечитывает колонки.
   useEffect(() => {
@@ -604,8 +621,8 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
     const v = vals[c.id] ?? "";
     const set = (x: string) => setVals((p) => ({ ...p, [c.id]: x }));
     if (PLACE_KINDS.includes(c.kind)) {
-      return <Suggest label={c.title} kind="place" value={v} onChange={set} fix={(t, final) => placeCase(t, placeTypes(), final)}
-                      lock={{ on: locked(c), toggle: () => lockClick(c) }} />;
+      return <PlaceField label={c.title} value={v} set={set} defaults={placeDefaults}
+                         lock={{ on: locked(c), toggle: () => lockClick(c) }} />;
     }
     // ФИО — поле ИОФ «фамилия первой»: подсказка людей прихода (и из
     // списков) и сверка имени и отчества (этап 2б, Роман 16.12.2026: «Всех
@@ -708,7 +725,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
           {/* В столбик, у «Стр.» и «№» — «−» и «+», как в метрических книгах
               (Роман 14.12.2026). */}
           <div className="listhead">
-            <Suggest label="НП" kind="place" value={place} onChange={setPlace} fix={(t, final) => placeCase(t, placeTypes(), final)} />
+            <PlaceField label="НП" value={place} set={setPlace} defaults={placeDefaults} />
             <PageField label="Стр." value={page || null} onChange={(v) => setPage(v ?? "")} attrs={{ "data-list-page": "" }} />
             <NumberField label="№" value={no.trim() === "" ? null : Number(no)} onChange={(v) => setNo(v === null ? "" : String(v))}
                          min={1} attrs={{ "data-list-no": "" }} />

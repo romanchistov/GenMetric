@@ -567,6 +567,10 @@ UPDATE list_row SET place = :name WHERE place = :old_name;
 -- Все строки списков с колонками дела — для правки мест в значениях колонок.
 SELECT l.id, l.vals, a.list_columns FROM list_row l JOIN arch_case a ON a.id = l.arch_id;
 
+-- @list_rows_places
+-- Пункты строк списков (п. 225): НП над строкой и колонки мест в значениях.
+SELECT l.place, l.vals, a.list_columns FROM list_row l JOIN arch_case a ON a.id = l.arch_id;
+
 -- @list_rows_values
 -- Подсказки колонок списка (спринт И, 21.12.2026): значения всех строк
 -- списков прихода с полом строки; колонки — у дела.
@@ -1202,6 +1206,8 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value;
 -- волости/уезда»).
 SELECT coalesce(volost, ''), coalesce(np_type, ''), coalesce(guberniya, ''), coalesce(uyezd, '')
   FROM place WHERE origin = 'user'
+   -- Пункт без подробностей (заведён без карточки) ничего не подскажет (п. 225).
+   AND coalesce(volost, '') || coalesce(np_type, '') || coalesce(guberniya, '') || coalesce(uyezd, '') <> ''
  ORDER BY max(created_at, coalesce(updated_at, '')) DESC, id DESC LIMIT 1;
 
 -- @rank_default
@@ -3379,12 +3385,16 @@ SELECT name_norm, name, comment, np_type, guberniya, uyezd, volost, short_locati
   FROM (SELECT p.*, row_number() OVER (PARTITION BY p.name_norm
                                        ORDER BY (p.full_location IS NULL OR trim(p.full_location) = ''),
                                                 (p.np_type IS NULL OR trim(p.np_type) = ''), (p.origin = 'archive'), p.id) AS rn
-          FROM place p WHERE p.name_norm IN (SELECT value FROM json_each(:norms)))
+          FROM place p WHERE p.name_norm IN (SELECT value FROM json_each(:norms))
+           -- Пункт без подробностей (заведён без карточки, п. 225) — как голое
+           -- название: «д. Горелое» не встаёт второй строкой к «Горелое».
+           AND trim(coalesce(p.np_type, '') || coalesce(p.uyezd, '') || coalesce(p.guberniya, '') || coalesce(p.volost, '')
+                    || coalesce(p.full_location, '') || coalesce(p.familio_url, '') || coalesce(p.comment, '')) <> '')
  WHERE rn = 1;
 
 -- @list_case_get
 -- village — НП первой строки списка (Роман 18.12.2026, п. 196).
-SELECT doc_kind, list_title, list_year, list_columns, village FROM arch_case WHERE id = :arch;
+SELECT doc_kind, list_title, list_year, list_columns, village, guberniya, uyezd FROM arch_case WHERE id = :arch;
 
 -- @list_columns_set
 UPDATE arch_case SET list_columns = :columns, updated_at = datetime('now') WHERE id = :arch AND doc_kind = 'list';

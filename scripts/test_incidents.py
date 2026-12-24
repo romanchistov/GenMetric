@@ -4610,7 +4610,10 @@ def incident_20261223_np_v_spiske() -> None:
     check("пока ждём проверку пункта, повторное Ctrl+Enter не сохраняет",
           "if (waiting) return true;" in field and "return await checking;" in field)
     check("«там же», прочерк и адрес карточку не открывают и пунктом не становятся",
-          "&& !notPlace(v)" in field and rust.count("place_add(conn, name)?;") == 2)
+          "&& !notPlace(v)" in field and rust.count("place_add(conn, n") == 2)
+    check("Ctrl+Enter в карточке не выбирает похожий пункт за человека",
+          "if (!e.ctrlKey && !e.metaKey) onPick(similar[active].value);" in read("src/PlaceCard.tsx"))
+    check("два Ctrl+Enter без паузы — одна строка списка", "if (busy || saving.current) return;" in lists)
     check("пункты прежних строк добавляются один раз",
           "crate::lists::places_to_directory(&conn)" in read("src-tauri/core/src/parish.rs")
           and "setting_set(&conn, crate::lists::PLACES_DONE, \"1\")" in read("src-tauri/core/src/parish.rs"))

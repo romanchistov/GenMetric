@@ -271,7 +271,9 @@ function PlaceForm({ name, similar, defaults, existing, lastVolost, last, defaul
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => (i + 1) % similar.length); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => (i - 1 + similar.length) % similar.length); }
-              else if (e.key === "Enter") { e.preventDefault(); onPick(similar[active].value); }
+              // Ctrl+Enter — «сохранить», а не выбор: второе нажатие подряд
+              // подменяло набранный пункт первым похожим (проверяющий 24.12.2026).
+              else if (e.key === "Enter") { e.preventDefault(); if (!e.ctrlKey && !e.metaKey) onPick(similar[active].value); }
             }}
           >
             {similar.map((s, i) => (

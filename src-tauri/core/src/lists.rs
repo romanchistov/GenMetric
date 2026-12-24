@@ -392,6 +392,7 @@ pub fn places_to_directory(conn: &Connection) -> Result<(), String> {
     let rows = stmt.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))
         .map_err(e)?.collect::<Result<Vec<_>, _>>().map_err(e)?;
     let mut seen = std::collections::HashSet::new();
+    let mut names = Vec::new();
     for (place, vals, cols) in rows {
         let mut vals = parse_vals(&vals);
         let own = parse_columns(cols.as_deref()).into_iter().filter(|c| PLACE_KINDS.contains(&c.kind.as_str()))
@@ -399,11 +400,14 @@ pub fn places_to_directory(conn: &Connection) -> Result<(), String> {
         for name in place.into_iter().chain(own) {
             let name = name.trim();
             if !crate::text::normalize(name).is_empty() && seen.insert(name.to_string()) {
-                place_add(conn, name)?;
+                names.push(name.to_string());
             }
         }
     }
-    Ok(())
+    // Сначала названия без типа: «д. Горелое» при «Горелое» — не второй пункт,
+    // в каком бы порядке ни шли строки.
+    names.sort_by_key(|n| crate::text::strip_place_type(n) != n.as_str());
+    names.iter().try_for_each(|n| place_add(conn, n))
 }
 
 /// Сохранить строку. Возвращает её номер в базе.
@@ -1429,6 +1433,11 @@ mod tests {
         places_to_directory(&conn).unwrap();
         places_to_directory(&conn).unwrap();
         assert_eq!(["Опытово", "Пробово", "Рожново", "Припискино", "Не Пункт"].map(known), [1, 1, 1, 1, 0]);
+        // «д. Поздново» набрано раньше, чем «Поздново».
+        row_save(&conn, &input("д. Поздново", &[("r", "Поздново")])).unwrap();
+        conn.execute("DELETE FROM place WHERE name LIKE '%Поздново'", []).unwrap();
+        places_to_directory(&conn).unwrap();
+        assert_eq!(["д. Поздново", "Поздново"].map(known), [0, 1]);
     }
 
     #[test]

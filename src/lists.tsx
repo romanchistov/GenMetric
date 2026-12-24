@@ -485,8 +485,14 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
     }, 0);
   }
 
+  // Два Ctrl+Enter без паузы — одна строка (ревьюер 24.12.2026).
+  const saving = useRef(false);
   async function save() {
-    if (busy) return;
+    if (busy || saving.current) return;
+    saving.current = true;
+    try { await saveRow(); } finally { saving.current = false; }
+  }
+  async function saveRow() {
     // Новый пункт в поле, из которого сохраняют, — сначала его карточка.
     if (await placeCardFirst()) return;
     if (!typed) { warn("Строка пуста", "наберите хотя бы одну колонку"); return; }

@@ -4,7 +4,7 @@ import PlaceCard, { lastPlace, type LastPlace, type LastPlaceReply, type PlaceIn
 import Suggest from "./Suggest";
 import { focusNextField } from "./focus";
 import { report } from "./errors";
-import { placeCase } from "./names";
+import { notPlace, placeCase } from "./names";
 import { placeTypes } from "./placetypes";
 
 /** Событие окна: пункт переименован в карточке; слушают все формы. */
@@ -22,6 +22,23 @@ export function usePlaceRenamed(apply: (oldName: string, newName: string) => voi
     window.addEventListener(PLACE_RENAMED, on);
     return () => window.removeEventListener(PLACE_RENAMED, on);
   }, []);
+}
+
+/** Проверка пункта, начатая уходом из поля; true — открылась карточка. */
+let checking: Promise<boolean> | null = null;
+let waiting = false;
+
+/**
+ * Перед сохранением: Ctrl+Enter прямо из поля с новым пунктом. Ответ о пункте
+ * приходил после сохранения, и карточка вставала над следующей записью — её
+ * «Сохранить» писало туда чужой пункт (агенты 24.12.2026). true — сначала
+ * карточка, не сохранять; повторное нажатие, пока ждём, — тоже не сохранять.
+ */
+export async function placeCardFirst(): Promise<boolean> {
+  if (waiting) return true;
+  if (!checking) return false;
+  waiting = true;
+  try { return await checking; } finally { waiting = false; }
 }
 
 type CardOptions = {
@@ -53,10 +70,17 @@ export function usePlaceCard({ value, set, defaults, onRenamed }: CardOptions): 
   placeNow.current = value;
 
   async function checkPlace(name: string, related: EventTarget | null, typed: boolean) {
+    const before = checking;
+    const mine = checkNow(name, related, typed).then(async (opened) => (await before) || opened);
+    checking = mine;
+    try { await mine; } finally { if (checking === mine) checking = null; }
+  }
+
+  async function checkNow(name: string, related: EventTarget | null, typed: boolean): Promise<boolean> {
     const text = name.trim();
     // Не при потере фокуса окном и не поверх другого окна — см. IofField.
-    if ((related === null && !document.hasFocus()) || document.querySelector(".modal")) return;
-    if (!text || placeSkip.current || placeCard) return;
+    if ((related === null && !document.hasFocus()) || document.querySelector(".modal")) return false;
+    if (!text || placeSkip.current || placeCard) return false;
     try {
       const r = await invoke<{ known: boolean; canonical?: string | null; similar: Similar[] } & LastPlaceReply>("place_check", { name: text });
       // Известный пункт набран по-своему («заборье (нежитино)») — в поле
@@ -66,12 +90,14 @@ export function usePlaceCard({ value, set, defaults, onRenamed }: CardOptions): 
       if (r.known && typed && r.canonical && r.canonical !== text && placeNow.current.trim() === text)
         set(r.canonical);
       // Пока ждали ответ, поле могло измениться — карточка на прежнее не нужна.
-      if (r.known || placeNow.current.trim() !== text || document.querySelector(".modal")) return;
+      if (r.known || placeNow.current.trim() !== text || document.querySelector(".modal")) return false;
       // Форма уже скрыта (ушли на другую вкладку) — карточку не показывать.
-      if (placeRef.current?.offsetParent == null) return;
+      if (placeRef.current?.offsetParent == null) return false;
       setPlaceCard({ name: text, similar: r.similar, lastVolost: r.last_volost, last: lastPlace(r) });
+      return true;
     } catch (e) {
       report(`Не удалось проверить населённый пункт «${text}»`, e);
+      return false;
     }
   }
 
@@ -151,7 +177,11 @@ export function usePlaceCard({ value, set, defaults, onRenamed }: CardOptions): 
 export function PlaceField({ label, lock, ...options }: CardOptions & {
   label: string; lock?: { on: boolean; toggle: () => void };
 }) {
-  const { ref, check, open, card } = usePlaceCard(options);
+  const { ref, check, open, card } = usePlaceCard({
+    ...options,
+    // Закрытое поле выбор в карточке не меняет; переименование придёт событием.
+    set: lock?.on ? () => {} : options.set,
+  });
   return (
     <>
       <Suggest
@@ -162,7 +192,7 @@ export function PlaceField({ label, lock, ...options }: CardOptions & {
         onChange={options.set}
         // Заглавная буква, кроме названий с типа пункта (Роман 07.10.2026).
         fix={(text, final) => placeCase(text, placeTypes(), final)}
-        onLeave={(v, related, typed) => { if (!lock?.on) void check(v, related, typed); }}
+        onLeave={(v, related, typed) => { if (!lock?.on && !notPlace(v)) void check(v, related, typed); }}
         action={{ label: "карточка", onClick: () => void open() }}
         lock={lock}
       />

@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints } from "../src/names.ts";
+import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints, notPlace } from "../src/names.ts";
 import { staleGuard } from "../src/staleguard.ts";
 
 let ok = 0, fail = 0;
@@ -285,6 +285,9 @@ same("жена «Ольга» одним словом — фамилия муж�
   t("начинается с набранного — выше частого по слову внутри (проверяющий 21.12.2026)",
     rankListHints([{ value: "государственный крестьянин", m: 0, f: 0, u: 5 }, { value: "крестьянин", m: 0, f: 0, u: 1 }],
                   null, true, 8, "кр").map((r) => r.value), ["крестьянин", "государственный крестьянин"]);
+  for (const [text, want] of [["Там же", true], ["—", true], ["?", true], ["Бетино, ул. Ямская, д. 5", true],
+                             ["Альфино", false], ["д. Альфино", false], ["Выселки 1-е", false]])
+    t(`не пункт, а отсылка, прочерк или адрес: «${text}»`, notPlace(text), want);
 }
 
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);

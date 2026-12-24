@@ -504,3 +504,10 @@ export function rankListHints(hints: ListHint[], sex: "М" | "Ж" | null, gender
     .slice(0, limit)
     .map((r) => ({ value: r.value, tier: r.count > 0 ? 1 : 2, count: r.count }));
 }
+
+/** Не название пункта, а отсылка («там же»), прочерк или адрес с запятой: в
+ *  списке карточку на такое не открываем. Копия — `lists::not_place`. */
+export function notPlace(text: string): boolean {
+  const s = text.trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").replace(/\.$/, "");
+  return !/\p{L}/u.test(s) || s.includes(",") || ["там же", "то же", "тоже", "та же", "тот же"].includes(s);
+}

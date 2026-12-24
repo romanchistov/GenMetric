@@ -1080,7 +1080,7 @@ def incident_20261007_otvet_na_sborku_06_10():
     check("правило младенца — не у записи на правке и не поверх звания, тронутого руками",
           "if (editingId !== null || nameless || rankManual.current) return null;" in death)
     check("…и срабатывает при Ctrl+Enter прямо из ИОФ (итог не зависит от клавиши сохранения)",
-          "const babyRank = babyRankFor(d, sex);" in death.split("async function save()", 1)[-1][:3400])
+          "const babyRank = babyRankFor(d, sex);" in death.split("async function saveNow()", 1)[-1][:3400])
     check("подставленное формой звание и НП умершего блок персоны не затирает своей копией",
           "rank: p.rank === prev.rank ? s.rank : p.rank," in death and "place: p.place === prev.place ? s.place : p.place," in death)
     check("НП родственника, подставленный от умершего, не мешает подставить отца выбранного ребёнка",
@@ -4593,13 +4593,24 @@ def incident_20261223_np_v_spiske() -> None:
           lists.count("<PlaceField ") == 2 and 'kind="place"' not in lists
           and 'const PLACE_KINDS = ["residence", "birthplace", "registry"];' in lists)
     check("поле открывает карточку по уходу и по слову «карточка», закрытое замком — нет",
-          "onLeave={(v, related, typed) => { if (!lock?.on) void check(v, related, typed); }}" in field
+          "onLeave={(v, related, typed) => { if (!lock?.on && !notPlace(v)) void check(v, related, typed); }}" in field
           and 'action={{ label: "карточка", onClick: () => void open() }}' in field and "{card}" in field)
     check("переименованный пункт меняется и в недонабранной строке", "usePlaceRenamed((oldName, newName) => {" in lists)
     rust = read("src-tauri/core/src/lists.rs")
     body = rust[rust.find("pub fn row_save("):].split("\n}\n")[0]
     check("сохранение строки кладёт пункты в справочник, и карточка не обязательна",
           body.count("known_place(conn, ") == 2)
+    # Агенты 24.12.2026: карточка вставала над следующей записью и писала
+    # в неё пункт прошлого человека — во всех формах.
+    for name in ("BirthForm", "MarriageForm", "DeathForm", "lists"):
+        form = strip_comments(read(f"src/{name}.tsx"))
+        body = form[form.rfind("async function save"):]
+        i = body.find("if (await placeCardFirst()) return;")
+        check(f"{name}: сохранение из поля с новым пунктом сначала ждёт карточку", 0 <= i < 120)
+    check("пока ждём проверку пункта, повторное Ctrl+Enter не сохраняет",
+          "if (waiting) return true;" in field and "return await checking;" in field)
+    check("«там же», прочерк и адрес карточку не открывают и пунктом не становятся",
+          "&& !notPlace(v)" in field and rust.count("place_add(conn, name)?;") == 2)
     check("пункты прежних строк добавляются один раз",
           "crate::lists::places_to_directory(&conn)" in read("src-tauri/core/src/parish.rs")
           and "setting_set(&conn, crate::lists::PLACES_DONE, \"1\")" in read("src-tauri/core/src/parish.rs"))

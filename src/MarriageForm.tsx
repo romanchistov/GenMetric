@@ -12,6 +12,7 @@ import AgeYearsField from "./AgeYearsField";
 import { parseAge } from "./age";
 import PageField from "./PageField";
 import ClergyBlock from "./ClergyBlock";
+import { placeCardFirst } from "./placefield";
 import { useFormClergy } from "./clergy";
 import Suggest from "./Suggest";
 import { EntryOrderToggle, shownOrder, useEntryOrder } from "./entryorder";
@@ -343,6 +344,8 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
   }
 
   async function save() {
+    // Новый пункт в поле, из которого сохраняют, — сначала его карточка.
+    if (await placeCardFirst()) return;
     let g = groom, b = bride, gr = groomRel, br = brideRel;
     let ws = witnesses.slice(0, witnessCount), cl = [clergy1, clergy2, clergy3];
     let ks = [kin1, kin2];

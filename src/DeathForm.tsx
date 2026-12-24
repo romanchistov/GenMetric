@@ -18,6 +18,7 @@ import { useFullIof } from "./FullIof";
 import { columnSex, countOnSexChange, eventYearOf, isThrough, nextCount, riteBeforeEvent, rowSexClass, splitCount, THROUGH_TITLE, type Sex } from "./count";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
+import { placeCardFirst } from "./placefield";
 import { parseAge } from "./age";
 import { focusNextField } from "./focus";
 import NextYear from "./NextYear";
@@ -763,6 +764,8 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     try { await saveNow(); } finally { saving.current = false; }
   }
   async function saveNow() {
+    // Новый пункт в поле, из которого сохраняют, — сначала его карточка.
+    if (await placeCardFirst()) return;
     // Месяц, отложенный на первой цифре дня: Ctrl+Enter прямо из поля дня
     // ухода из поля не даёт — решаем сейчас и пишем решённое.
     const months = autoMonths() ? settle(null) : { eventMonth: deathMonth, riteMonth: burialMonth };

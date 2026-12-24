@@ -20,7 +20,7 @@ import { useFillDown } from "./fill";
 import { staleGuard } from "./staleguard";
 import LockIcon from "./LockIcon";
 import { appendNote } from "./PersonBlock";
-import { PlaceField, usePlaceRenamed } from "./placefield";
+import { PlaceField, placeCardFirst, usePlaceRenamed } from "./placefield";
 
 /**
  * Документы-списки (схема 18, спека 2026-12-09-dokumenty-spiski; Роман
@@ -487,6 +487,8 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
 
   async function save() {
     if (busy) return;
+    // Новый пункт в поле, из которого сохраняют, — сначала его карточка.
+    if (await placeCardFirst()) return;
     if (!typed) { warn("Строка пуста", "наберите хотя бы одну колонку"); return; }
     setBusy(true);
     try {

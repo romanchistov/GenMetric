@@ -16,6 +16,7 @@ import { useFormClergy } from "./clergy";
 import { columnSex, countOnSexChange, eventYearOf, isThrough, nextCount, riteBeforeEvent, rowSexClass, splitCount, THROUGH_TITLE, type Sex } from "./count";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
+import { placeCardFirst } from "./placefield";
 import { AUTO_RANK_GODPARENT, useParishFlag } from "./flags";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
@@ -861,6 +862,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
   }
 
   async function save() {
+    // Новый пункт в поле, из которого сохраняют, — сначала его карточка.
+    if (await placeCardFirst()) return;
     // Месяц, отложенный на первой цифре дня: Ctrl+Enter прямо из поля дня
     // ухода из поля не даёт — решаем сейчас и пишем решённое.
     const months = autoMonths() ? settle(null) : { eventMonth: birthMonth, riteMonth: riteMonth };

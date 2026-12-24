@@ -351,10 +351,33 @@ fn person_of(conn: &Connection, columns: &[Column], vals: &BTreeMap<String, Stri
     Ok(p)
 }
 
+/// Не название пункта, а отсылка («там же»), прочерк или адрес с запятой.
+/// Копия — `notPlace` в `names.ts`.
+fn not_place(name: &str) -> bool {
+    let s = name.to_lowercase().replace('ё', "е").split_whitespace().collect::<Vec<_>>().join(" ");
+    !s.chars().any(char::is_alphabetic) || s.contains(',')
+        || ["там же", "то же", "тоже", "та же", "тот же"].contains(&s.trim_end_matches('.'))
+}
+
+/// Пункт — в справочник без подробностей. Не пункт (`not_place`) и «д. Горелое»
+/// при известном «Горелое» не заводятся (агенты 24.12.2026).
+fn place_add(conn: &Connection, name: &str) -> Result<(), String> {
+    if not_place(name) {
+        return Ok(());
+    }
+    let bare = crate::text::strip_place_type(name);
+    let known = |n: &str| conn.query_row(&statement("place_find")?, rusqlite::named_params! { ":name_norm": crate::text::normalize(n) },
+                                         |_| Ok(())).optional().map(|r| r.is_some()).map_err(e);
+    if bare != name && !known(name)? && known(bare)? {
+        return Ok(());
+    }
+    crate::records::place_id_for(conn, name).map(|_| ())
+}
+
 /// Пункт есть в справочнике — его написание; нет — заводится без
-/// подробностей (`place_id_for`), они дописываются карточкой.
+/// подробностей (`place_add`), они дописываются карточкой.
 fn known_place(conn: &Connection, name: &str) -> Result<String, String> {
-    crate::records::place_id_for(conn, name)?;
+    place_add(conn, name)?;
     Ok(crate::records::place_spelling(conn, Some(name))?.unwrap_or_else(|| name.to_string()))
 }
 
@@ -376,7 +399,7 @@ pub fn places_to_directory(conn: &Connection) -> Result<(), String> {
         for name in place.into_iter().chain(own) {
             let name = name.trim();
             if !crate::text::normalize(name).is_empty() && seen.insert(name.to_string()) {
-                crate::records::place_id_for(conn, name)?;
+                place_add(conn, name)?;
             }
         }
     }
@@ -1393,6 +1416,13 @@ mod tests {
         let last = rows(&conn, arch).unwrap().pop().unwrap();
         assert_eq!((last.place.as_deref(), last.vals.get("r").map(String::as_str)), (Some("Опытово"), Some("Пробово")));
         assert_eq!(["опытово", "ПРОБОВО"].map(known), [0, 0]);
+
+        // Отсылка, прочерк, адрес и тот же пункт с типом — не новые пункты;
+        // в строке остаётся набранное.
+        row_save(&conn, &input("д. Опытово", &[("r", "Там же"), ("b", "—"), ("g", "Пробово, ул. Ямская, д. 5")])).unwrap();
+        assert_eq!(["д. Опытово", "Там же", "—", "Пробово, ул. Ямская, д. 5"].map(known), [0, 0, 0, 0]);
+        let last = rows(&conn, arch).unwrap().pop().unwrap();
+        assert_eq!((last.place.as_deref(), last.vals.get("r").map(String::as_str)), (Some("д. Опытово"), Some("Там же")));
 
         // Строки, набранные прежней программой: пунктов в справочнике нет.
         conn.execute("DELETE FROM place WHERE name IN ('Опытово', 'Рожново')", []).unwrap();

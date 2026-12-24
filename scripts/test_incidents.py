@@ -4707,7 +4707,8 @@ def incident_20261224_slijanie_spiskov():
     # Находки проверяющего и ревьюера 24.12.2026.
     check("«Вернуть» узнаёт дело не по одному номеру, ключи — от колонок помощника",
           "statement(\"list_case_made\")" in lists and "line.cols = home.columns;" in lists
-          and all(f"fn {t}()" in lists for t in ("restored_to_own_list", "columns_changed_meanwhile")))
+          and all(f"fn {t}()" in lists for t in ("restored_to_own_list", "columns_changed_meanwhile", "same_kind_columns",
+                                                     "restored_with_twin_lists")))
     check("«Открыть строку» читает строку из базы: прежняя отменяла бы взятую правку",
           'invoke<Row[]>("list_rows", { arch })' in form.split("if (!openRow ||", 1)[-1][:500])
     check("возврат на сверку различает запись и строку списка с одним номером",

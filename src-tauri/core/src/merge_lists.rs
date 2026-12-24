@@ -99,9 +99,11 @@ struct Line {
 }
 
 /// Ключи строки — под нынешние колонки дела; колонка, которой в деле больше
-/// нет, а значение есть, — в `extra`: «Взять правку» её вернёт.
-fn rekey(line: &mut Line, columns: &[Column]) {
-    let (map, extra) = map_columns(columns, &line.cols);
+/// нет, а значение есть, — в `extra`: «Взять правку» её вернёт. `whole` —
+/// `cols` перечисляют все колонки помощника; иначе в них только нужные этой
+/// строке, и «одна колонка этого вида» — не признак (ревьюер 24.12.2026).
+fn rekey(line: &mut Line, columns: &[Column], whole: bool) {
+    let (map, extra) = map_columns(columns, &line.cols, whole);
     line.vals = std::mem::take(&mut line.vals).into_iter().map(|(k, v)| (map.get(&k).cloned().unwrap_or(k), v)).collect();
     line.extra = extra.into_iter().filter(|c| line.vals.contains_key(&c.id)).collect();
     line.mapped = map.into_values().collect();
@@ -163,6 +165,16 @@ fn cipher(c: &ArchCase) -> [String; 3] {
 /// названию и году. Второй ответ — наши списки с тем же шифром, которые не
 /// подошли: о них окно скажет до «Слить».
 fn find_case(conn: &Connection, t: &ArchCase, taken: &HashSet<i64>) -> Result<(Option<i64>, Vec<String>), String> {
+    let (fits, exact, other) = fitting(conn, t, taken)?;
+    // Подошли два — не выбирать: заведётся новое дело.
+    Ok(match (fits.as_slice(), exact.as_slice()) {
+        ([one], _) | (_, [one]) => (Some(*one), Vec::new()),
+        _ => (None, other),
+    })
+}
+
+/// Подходящие дела, из них — совпавшие полностью, и названия всех с тем же шифром.
+fn fitting(conn: &Connection, t: &ArchCase, taken: &HashSet<i64>) -> Result<(Vec<i64>, Vec<i64>, Vec<String>), String> {
     let village = |c: &ArchCase| -> Result<String, String> {
         Ok(normalize(strip_place_type(&our_place(conn, &text(&c.village))?)))
     };
@@ -190,11 +202,7 @@ fn find_case(conn: &Connection, t: &ArchCase, taken: &HashSet<i64>) -> Result<(O
             other.push(label(&o));
         }
     }
-    // Подошли два — не выбирать: заведётся новое дело.
-    Ok(match (fits.as_slice(), exact.as_slice()) {
-        ([one], _) | (_, [one]) => (Some(*one), Vec::new()),
-        _ => (None, other),
-    })
+    Ok((fits, exact, other))
 }
 
 /// Наше дело: пустые реквизиты — из файла, разные — остаются наши (как у
@@ -261,8 +269,9 @@ fn new_case(conn: &Connection, t: &ArchCase, columns: &[Column]) -> Result<i64, 
 /// Колонка помощника → наша: тот же ключ; ФИО, возраст и пол — по виду (они
 /// в деле по одной); вид и название; один вид, если с обеих сторон осталось
 /// по одной колонке (своих — «текст», «число», «да/нет» — так не угадать).
+/// Последнее — только при `whole`: перечислены все колонки помощника.
 /// Второй ответ — колонки, которых у нас нет.
-fn map_columns(ours: &[Column], theirs: &[Column]) -> (HashMap<String, String>, Vec<Column>) {
+fn map_columns(ours: &[Column], theirs: &[Column], whole: bool) -> (HashMap<String, String>, Vec<Column>) {
     let mut map: HashMap<String, String> = HashMap::new();
     let mut used: HashSet<String> = HashSet::new();
     let same_title = |a: &Column, b: &Column| a.kind == b.kind && normalize_words(&a.title) == normalize_words(&b.title);
@@ -282,7 +291,7 @@ fn map_columns(ours: &[Column], theirs: &[Column]) -> (HashMap<String, String>, 
             }
         }
     }
-    for t in theirs.iter().filter(|t| !matches!(t.kind.as_str(), "text" | "number" | "bool")) {
+    for t in theirs.iter().filter(|t| whole && !matches!(t.kind.as_str(), "text" | "number" | "bool")) {
         if map.contains_key(&t.id) {
             continue;
         }
@@ -378,6 +387,11 @@ fn new_input(line: &Line) -> RowInput {
     }
 }
 
+/// Недостающие колонки, без которых правки `hit` не записать.
+fn needed(line: &Line, hit: &[&Diff]) -> Vec<Column> {
+    line.extra.iter().filter(|c| hit.iter().any(|d| d.field == Field::Col(c.id.clone()))).cloned().collect()
+}
+
 /// Наша строка с правками `hit`: скан и колонки, которых у помощника нет,
 /// остаются нашими.
 fn patched(arch: i64, ours: &Row, line: &Line, hit: &[&Diff]) -> RowInput {
@@ -463,7 +477,7 @@ pub(crate) fn merge(conn: &Connection, theirs: &[TheirList], uid: &str, report: 
         let case = cases::by_id(conn, arch)?.ok_or("дело-список пропало при слиянии")?;
         let born = if created { String::new() } else { made(conn, arch)?.unwrap_or_default() };
         let mut columns = lists::case_get(conn, arch)?.columns;
-        let (map, extra) = map_columns(&columns, &list.columns);
+        let (map, extra) = map_columns(&columns, &list.columns, true);
         let ours = lists::rows(conn, arch)?;
         let mut count = ListCount { title: label(&case).replacen("список ", "", 1), ours: ours.len() as i64,
                                     theirs: list.rows.len() as i64, added: 0 };
@@ -523,7 +537,7 @@ pub(crate) fn merge(conn: &Connection, theirs: &[TheirList], uid: &str, report: 
                         // Строка могла лежать в другом нашем деле — колонки его.
                         let own = if *our_arch == arch { columns.clone() } else { lists::case_get(conn, *our_arch)?.columns };
                         if *our_arch != arch {
-                            rekey(&mut line, &own);
+                            rekey(&mut line, &own, false);
                         }
                         let lines: Vec<String> = diffs(row, &own, &line).iter().map(Diff::line).collect();
                         if lines.is_empty() {
@@ -662,7 +676,7 @@ fn pending(conn: &Connection, origin: i64) -> Result<Option<Pending>, String> {
     // Удалённую строку раскладывает `settle`: дело для неё ещё не выбрано.
     if let Some((arch, _)) = &ours {
         let columns = lists::case_get(conn, *arch)?.columns;
-        rekey(&mut line, &columns);
+        rekey(&mut line, &columns, false);
         // Пункт, объединённый у нас, пока правка ждала, — под оставшимся названием.
         spell_line(conn, &mut line, &columns)?;
     }
@@ -677,9 +691,9 @@ pub(crate) fn take(conn: &Connection, origin: i64) -> Result<Taken, String> {
     let tx = conn.unchecked_transaction().map_err(s)?;
     let id = match &p.ours {
         Some((arch, row)) => {
-            add_columns(&tx, *arch, &p.line.extra)?;
             let columns = lists::case_get(&tx, *arch)?.columns;
             let all = diffs(row, &columns, &p.line);
+            add_columns(&tx, *arch, &needed(&p.line, &all.iter().collect::<Vec<_>>()))?;
             lists::row_save(&tx, &patched(*arch, row, &p.line, &all.iter().collect::<Vec<_>>()))?
         }
         None => {
@@ -699,15 +713,17 @@ pub(crate) fn take(conn: &Connection, origin: i64) -> Result<Taken, String> {
 fn settle(conn: &Connection, line: &mut Line) -> Result<(), String> {
     let home = line.home.clone().ok_or("дела-списка, где была эта строка, у вас уже нет: слейте файл помощника ещё раз")?;
     if made(conn, line.arch)?.is_none_or(|m| m != line.made) {
-        line.arch = match find_case(conn, &home.case, &HashSet::new())?.0 {
-            Some(id) => id,
-            None => new_case(conn, &home.case, &home.columns)?,
+        // Одинаковых два — первое: иначе каждая строка завела бы своё дело.
+        let (fits, exact, _) = fitting(conn, &home.case, &HashSet::new())?;
+        line.arch = match (exact.first(), fits.as_slice()) {
+            (Some(id), _) | (None, [id]) => *id,
+            _ => new_case(conn, &home.case, &home.columns)?,
         };
     }
     line.vals = home.vals.into_iter().filter(|(_, v)| !v.trim().is_empty()).collect();
     line.cols = home.columns;
     let columns = lists::case_get(conn, line.arch)?.columns;
-    rekey(line, &columns);
+    rekey(line, &columns, true);
     spell_line(conn, line, &columns)
 }
 
@@ -744,8 +760,7 @@ pub(crate) fn piece(conn: &Connection, review_id: i64, origin: i64, key: &str, t
         if hit.is_empty() {
             return Err("в записи этой правки уже нет — её поправили после слияния; решите строку по одной".into());
         }
-        let need: Vec<Column> = line.extra.iter().filter(|c| hit.iter().any(|d| d.field == Field::Col(c.id.clone()))).cloned().collect();
-        add_columns(&tx, arch, &need)?;
+        add_columns(&tx, arch, &needed(&line, &hit))?;
         lists::row_save(&tx, &patched(arch, &now, &line, &hit))?;
         now = lists::row_get(&tx, now.id)?.ok_or("строка пропала при сохранении")?;
     } else {
@@ -1045,6 +1060,61 @@ mod tests {
         assert_ne!(old, visible(&ours));
         let r = run(&ours, &theirs, "п", true).unwrap();
         assert_eq!((r.added, r.edits, r.deleted, r.known), (0, 0, 0, 1), "взятое больше не спрашивается");
+    }
+
+    /// Две колонки одного вида: ждущая правка ложится в свою (ревьюер 24.12.2026).
+    #[test]
+    fn same_kind_columns() {
+        let edit = "SELECT id FROM review_item WHERE kind = 'merge_edit' AND done = 0";
+        let vals = |conn: &Connection| conn.query_row("SELECT vals FROM list_row", [], |r| r.get::<_, String>(0)).unwrap();
+        // Колонки никто не менял: у нас одна «место жительства», у помощника две.
+        let (Some(ours), Some(theirs)) = (fresh("sk-ours"), fresh("sk-theirs")) else { return };
+        let mine = list(&ours, "7", "Избиратели", "Тестово", &[col("f", "fio", "ФИО"), col("j", "residence", "Жительство")]);
+        row(&ours, mine, "1", Some(1), &[("f", "Аксенов Петр Иванов"), ("j", "Бетино")]);
+        let a = list(&theirs, "7", "Избиратели", "Тестово", &[col("a", "fio", "ФИО"), col("b", "residence", "Откуда"), col("c", "residence", "Куда")]);
+        let his = row(&theirs, a, "1", Some(1), &[("a", "Аксенов Петр Иванов")]);
+        run(&ours, &theirs, "п", true).unwrap();
+        theirs.execute("UPDATE list_row SET vals = '{\"a\":\"Аксенов Петр Иванов\",\"c\":\"Альфино\"}' WHERE id = ?1", [his]).unwrap();
+        assert_eq!(run(&ours, &theirs, "п", true).unwrap().edits, 1);
+        take(&ours, ids(&ours, edit)[0]).unwrap();
+        assert_eq!(vals(&ours), r#"{"c":"Альфино","f":"Аксенов Петр Иванов","j":"Бетино"}"#);
+
+        // Свою колонку убрали, пока ждала правка одного ФИО: вторая того же
+        // вида цела, убранная не возвращается, если правка взята по полю.
+        let (Some(ours), Some(theirs)) = (fresh("sk2-ours"), fresh("sk2-theirs")) else { return };
+        let two = [col("a", "fio", "ФИО"), col("b", "residence", "Место"), col("c", "residence", "Второе место")];
+        let a = list(&theirs, "7", "Избиратели", "Тестово", &two);
+        let his = row(&theirs, a, "1", Some(1), &[("a", "Аксенов Петр Иванов"), ("b", "Бетино"), ("c", "Альфино")]);
+        run(&ours, &theirs, "п", true).unwrap();
+        theirs.execute("UPDATE list_row SET vals = replace(vals, 'Петр', 'Павел') WHERE id = ?1", [his]).unwrap();
+        run(&ours, &theirs, "п", true).unwrap();
+        let arch = ids(&ours, "SELECT arch_id FROM list_row")[0];
+        lists::columns_set(&ours, arch, &[two[0].clone(), two[2].clone()]).unwrap();
+        let id = ids(&ours, edit)[0];
+        let keys: Vec<String> = edit_view(&ours, id, &roles(&ours).unwrap()).unwrap().unwrap().pieces.into_iter().map(|p| p.key).collect();
+        assert!(!keys.iter().any(|k| k.starts_with("Второе место")), "{keys:?}");
+        take(&ours, id).unwrap();
+        assert!(vals(&ours).contains("\"c\":\"Альфино\"") && vals(&ours).contains("Павел"), "{}", vals(&ours));
+        // Правка только в ФИО — убранная колонка не возвращается.
+        assert_eq!(lists::case_get(&ours, arch).unwrap().columns.len(), 2);
+    }
+
+    /// Два одинаковых своих списка: «Вернуть» не заводит дело каждой строке.
+    #[test]
+    fn restored_with_twin_lists() {
+        let (Some(ours), Some(theirs)) = (fresh("tl-ours"), fresh("tl-theirs")) else { return };
+        let c = [col("a", "fio", "ФИО")];
+        let a = list(&theirs, "7", "Избиратели", "Тестово", &c);
+        for (n, name) in [(1, "Аксенов Петр Иванов"), (2, "Туев Иван Фомин"), (3, "Рыбин Лука Ильин")] {
+            row(&theirs, a, "1", Some(n), &[("a", name)]);
+        }
+        run(&ours, &theirs, "п", true).unwrap();
+        list(&ours, "7", "Избиратели", "Тестово", &c);
+        drop_rows(&ours);
+        run(&ours, &theirs, "п", true).unwrap();
+        restore_all(&ours);
+        assert_eq!(num(&ours, "SELECT count(*) FROM arch_case WHERE doc_kind = 'list'"), 2);
+        assert_eq!(num(&ours, "SELECT count(DISTINCT arch_id) FROM list_row"), 1);
     }
 
     #[test]

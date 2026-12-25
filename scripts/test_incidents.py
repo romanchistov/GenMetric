@@ -4745,6 +4745,23 @@ def incident_20261224_slijanie_spiskov():
     check("подсказка отца: отличие в имени жены выделено (п. 229)", "data-wife-diff" in read("src/IofField.tsx"))
 
 
+def incident_20261225_umershij_v_podskazke():
+    """25.12.2026 — прежний псаломщик и его тёзка в подсказке выше нынешнего (Роман, п. 238)"""
+    # Частота причта прибавлялась каждому пункту ИОФ; «†» не ставилась: запись
+    # восприемника 66 лет отрезана пределом роли 60 и считалась живым тёзкой.
+    # Сами правила — db/test_suggest.py (6б) и тест крейта рядом с died_of.
+    sql = (REPO / "db" / "statements.sql").read_text(encoding="utf-8")
+    one = "own + CASE WHEN row_number() OVER (PARTITION BY iof ORDER BY own DESC, place) = 1 THEN extra ELSE 0 END AS uses"
+    for b in ("person_suggest", "person_suggest_fio", "person_suggest_mask", "person_suggest_infant"):
+        body = sql.split(f"-- @{b}\n", 1)[1].split("\n-- @", 1)[0]
+        check(f"{b}: частота строки без НП — одному пункту", body.count(one) == 1)
+    core = REPO / "src-tauri" / "core" / "src"
+    search = (core / "search.rs").read_text(encoding="utf-8")
+    check("«†»: часть умершего, отрезанная пределом роли, — не живой тёзка",
+          "persons[n].died.or(persons[n].old_part)?" in search
+          and "fn old_part_of(" in (core / "search" / "family.rs").read_text(encoding="utf-8"))
+
+
 ИНЦИДЕНТЫ = [
     incident_20261224_slijanie_spiskov,
     incident_20261223_vashe_slovo,
@@ -4908,6 +4925,7 @@ def incident_20261224_slijanie_spiskov():
     incident_20260922_prichjt_bez_imeni,
     incident_20261216_ramka_stroki,
     incident_20261225_fokusirovanie,
+    incident_20261225_umershij_v_podskazke,
     incident_20261224_zhena_dvazhdy,
     incident_20261223_np_v_spiske,
 ]

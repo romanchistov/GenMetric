@@ -319,6 +319,22 @@ def main() -> int:
                   == [("Александр Флегонтов Златоустовский", "Бухарино", 5)], str(got))
             check(f"{block}: персона, у которой НП нет вовсе, остаётся",
                   [(r[0], r[1]) for r in got if "Рождественский" in r[0]] == [("Александр Рождественский", None)], str(got))
+        # П. 238 (Роман 25.12.2026): частота причта шла каждому пункту этого ИОФ —
+        # тёзка из другого пункта, набранный дважды, стоял выше нынешнего псаломщика.
+        db.executemany(
+            "INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses) VALUES (?,?,?,?,?,?)",
+            [("Вавила Ильин Промов", "вавила ильин промов", "", "псаломщик", "М", 300),
+             ("Вавила Ильин Промов", "вавила ильин промов", "Малово", "псаломщик", "М", 40),
+             ("Вавила Ильин Промов", "вавила ильин промов", "Бухарино", "столоначальник", "М", 2),
+             ("Вавила Андреев Хохлов", "вавила андреев хохлов", "Малово", "псаломщик", "М", 50)])
+        for block, params in (("person_suggest", {"prefix": "вавила%"}), ("person_suggest_infant", {"prefix": "вавила%"}),
+                              ("person_suggest_mask", {"name": "вавила", "rest": "%"}),
+                              ("person_suggest_fio", {"sur": "промов", "name": "вавила%"})):
+            got = [(r[0].split()[-1], r[1], r[4]) for r in
+                   db.execute(sql[block], {**params, "limit": 6, "gender": "М", "place": None})]
+            want = [("Промов", "Малово", 340), ("Хохлов", "Малово", 50), ("Промов", "Бухарино", 2)]
+            check(f"{block}: частота причта — одному пункту, где человек чаще (п. 238)",
+                  got == [w for w in want if block != "person_suggest_fio" or w[0] == "Промов"], str(got))
         check("память персон не переписана: обе строки на месте",
               db.execute("SELECT count(*) FROM person_index WHERE iof LIKE 'Александр Флегонтов%'").fetchone()[0] == 2)
         db.executemany("INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses) VALUES (?,?,?,?,?,?)",

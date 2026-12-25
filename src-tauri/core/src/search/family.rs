@@ -38,6 +38,9 @@ pub(super) struct Person {
     pub birth: Option<usize>,
     /// Год смерти, если она есть и после неё событий нет.
     pub died: Option<i64>,
+    /// Год смерти того, от кого эту часть отрезал только предел возраста роли
+    /// (`old_part_of`): подсказке такая часть «†» не мешает (п. 238).
+    pub old_part: Option<i64>,
     /// «Возможно, тот же человек» — индексы других персон.
     pub possible: BTreeSet<usize>,
     /// Персона влилась в другую (рождение — во взрослого): её ключ ведёт туда.
@@ -430,7 +433,7 @@ fn split_by_age(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], sp
         for (_, mut list) in parts.into_iter().skip(1) {
             list.sort_by_key(|&i| (rows[i].entry_id, i));
             let tag = stable(&rows[list[0]]);
-            persons.push(Person { key: format!("{key}~{tag}"), place: place.clone(), rows: list.clone(), birth: None, died: None,
+            persons.push(Person { key: format!("{key}~{tag}"), place: place.clone(), rows: list.clone(), birth: None, died: None, old_part: None,
                                   possible: BTreeSet::new(), merged_into: None });
             let n = persons.len() - 1;
             for &i in &list {
@@ -456,6 +459,36 @@ fn split_by_age(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], sp
             }
         }
     }
+}
+
+/// Восприемник и поручитель — до 60 лет (`born_range`), а живут и дольше:
+/// псаломщик умер в 1905 году 67 лет, в 1904-м был восприемником — и эта
+/// запись стала отдельным досье, живым тёзкой (Роман 25.12.2026, п. 238).
+/// Год смерти, если часть `n` отрезал от умершего только этот предел: у неё
+/// одни такие роли, позже смерти ничего нет, а без предела годы сходятся.
+/// Досье и «возможно» не меняются — это только для «†» в подсказке.
+fn old_part_of(persons: &[Person], rows: &[Row], n: usize) -> Option<i64> {
+    let part = &persons[n];
+    let guest = |r: &Row| matches!(super::role_class(&r.role), "godparent" | "witness" | "death_witness");
+    if part.died.is_some() || part.rows.is_empty() || !part.rows.iter().all(|&i| guest(&rows[i])) {
+        return None;
+    }
+    // Части одного человека по возрасту — ключ и он же с «~запись»: тёзка с
+    // другой женой («#») сюда не относится.
+    let cut = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|t| t.starts_with('~') && !t.contains('#'));
+    let range = |i: usize| match (guest(&rows[i]), born_range(&rows[i])) {
+        (true, Some((_, hi))) => Some((hi - 100, hi)),
+        (_, r) => r,
+    };
+    part.possible.iter().filter_map(|&m| {
+        let dead = &persons[m];
+        let year = dead.died?;
+        let death = dead.rows.iter().copied().find(|&i| rows[i].role == "deceased" && rows[i].year == Some(year))?;
+        let same = dead.place == part.place && (cut(&part.key, &dead.key) || cut(&dead.key, &part.key));
+        let before = part.rows.iter().all(|&i| rows[i].year.is_some() && !surely_after(&rows[death], &rows[i]));
+        let fits = dead.rows.iter().chain(&part.rows).try_fold(None, |acc, &i| meet(acc, range(i))).is_ok();
+        (same && before && fits).then_some(year)
+    }).max()
 }
 
 /// Звание «умерший …» («умерший крестьянин», «умершая …»): к дате записи
@@ -519,7 +552,7 @@ fn split_by_death_mark(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[R
         let key = persons[p].key.clone();
         let place = persons[p].place.clone();
         let tag = stable(&rows[later[0]]);
-        persons.push(Person { key: format!("{key}~{tag}"), place, rows: later.clone(), birth: None, died: None,
+        persons.push(Person { key: format!("{key}~{tag}"), place, rows: later.clone(), birth: None, died: None, old_part: None,
                               possible: BTreeSet::new(), merged_into: None });
         let n = persons.len() - 1;
         for &i in &later {
@@ -808,7 +841,7 @@ fn split_by_spouse(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row],
             let mut seg = seg.clone();
             seg.sort_by_key(|&i| (rows[i].entry_id, i));
             let tag = stable(&rows[seg[0]]);
-            persons.push(Person { key: format!("{key}~{tag}"), place: place.clone(), rows: seg.clone(), birth: None, died: None,
+            persons.push(Person { key: format!("{key}~{tag}"), place: place.clone(), rows: seg.clone(), birth: None, died: None, old_part: None,
                                   possible: BTreeSet::new(), merged_into: None });
             let n = persons.len() - 1;
             for &i in &seg {
@@ -1071,7 +1104,7 @@ fn unite(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], spouse: &
 pub(super) fn build(rows: &mut [Row]) -> (Vec<Person>, Vec<Option<usize>>) {
     let mut persons: Vec<Person> = Vec::new();
     let new_person = |persons: &mut Vec<Person>, key: String, place: String, rows: Vec<usize>, birth: Option<usize>| {
-        persons.push(Person { key, place, rows, birth, died: None, possible: BTreeSet::new(), merged_into: None });
+        persons.push(Person { key, place, rows, birth, died: None, old_part: None, possible: BTreeSet::new(), merged_into: None });
         persons.len() - 1
     };
     let mut owner: Vec<usize> = vec![usize::MAX; rows.len()];
@@ -1259,6 +1292,10 @@ pub(super) fn build(rows: &mut [Row]) -> (Vec<Person>, Vec<Option<usize>>) {
         let death = p.rows.iter().filter(|&&i| rows[i].role == "deceased").filter_map(|&i| rows[i].year).max();
         p.died = death.filter(|&d| !p.rows.iter().any(|&i| rows[i].year.is_some_and(|y| y > d)));
     }
+    let old: Vec<Option<i64>> = (0..persons.len()).map(|n| old_part_of(&persons, rows, n)).collect();
+    for (p, year) in persons.iter_mut().zip(old) {
+        p.old_part = year;
+    }
     for (i, row) in rows.iter_mut().enumerate() {
         row.person = owner[i];
     }
@@ -1294,7 +1331,7 @@ pub(super) fn add_lists(rows: &mut Vec<Row>, persons: &mut Vec<Person>, lists: V
             Some(p) => p,
             None => {
                 persons.push(Person { key: format!("{}~с{}", r.key, -r.entry_id), place: r.place.clone(), rows: Vec::new(),
-                                      birth: None, died: None, possible: BTreeSet::new(), merged_into: None });
+                                      birth: None, died: None, old_part: None, possible: BTreeSet::new(), merged_into: None });
                 slot.push(persons.len() - 1);
                 persons.len() - 1
             }

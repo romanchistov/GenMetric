@@ -3126,6 +3126,16 @@ mod tests {
                 ("Александр Рождественский".to_string(), None, 1),
             ], "{block}");
         }
+        // П. 238: частота причта — одному пункту, а не каждому тёзке.
+        conn.execute("INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses) VALUES ('Александр Флегонтов Златоустовский', ?1, 'Юрьевец', 'столоначальник', 'М', 1)",
+                     [normalize("Александр Флегонтов Златоустовский")]).unwrap();
+        for (block, sql) in [("person_suggest", statement("person_suggest").unwrap()),
+                             ("person_suggest_infant", statement("person_suggest_infant").unwrap())] {
+            let got: Vec<(Option<String>, i64)> = conn.prepare(&sql).unwrap()
+                .query_map(rusqlite::named_params! { ":prefix": "александр ф%", ":limit": 10, ":gender": "М" },
+                           |r| Ok((r.get(1)?, r.get(4)?))).unwrap().map(Result::unwrap).collect();
+            assert_eq!(got, vec![(Some("Борисоглебское".to_string()), 9), (Some("Юрьевец".to_string()), 1)], "{block}");
+        }
 
         // Отметка «ИФ» в памяти (Роман 15.10.2026): имя и фамилия без отчества — 1.
         save_entry(&conn, &birth(vec![person("father", "Иван", "", Some("Кулаев"), Some("Воспица"), "М")])).unwrap();

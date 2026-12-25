@@ -29,7 +29,7 @@
     python3 db/test_upgrade.py                                  # → «Итог: успешно 116, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
     python3 db/test_entry.py                                    # → «Итог: успешно 146, ошибок 0»
-    python3 db/test_suggest.py                                  # → «Итого: 98 ок, 0 ошибок»
+    python3 db/test_suggest.py                                  # → «Итого: 102 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
     python3 db/test_export.py                                   # → «Итог: успешно 175, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
@@ -41,7 +41,7 @@
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 276, ошибок 0» (заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу, отличие в имени жены)
     node --experimental-strip-types scripts/test_scanrow.mjs    # → «Итог: успешно 56, ошибок 0» (рамка «Фокусирования»: место, подгонка, мышь внутри, сдвиг, подстройка шага, память листов, Ctrl+стрелки)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 921, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 926, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -1148,6 +1148,14 @@ genmetric-core --release search_real -- --ignored --nocapture`.
 упоминанию с примечанием только из пометок, один раз (`doc_note_filled`,
 `migrate.sql`). Новый путь в `person_remember` — передавать `:doc_note` и
 `:doc_clear`. Стенд s158.
+
+**Частота причта и «†»** (с 25.12.2026, Роман, п. 238, спека
+2026-12-25-umershij-v-podskazke): частота строки памяти без НП (причт) идёт
+одному пункту этого ИОФ, а не каждому (`own`/`extra` в четырёх блоках
+`person_suggest*`). Часть умершего, отрезанная только пределом 60 лет у
+восприемника и поручителя (`family::old_part_of`), «†» в подсказке не мешает;
+досье в «Поиске» прежние. Копия — в шиме, стенд s186, на настоящей базе —
+`old_part_real`.
 
 **Имя без словаря — пол по памяти персон** (с 16.12.2026, Олег, п. 141):
 имя без словарной цели и без пола соответствия, которое носили только люди

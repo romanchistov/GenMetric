@@ -888,7 +888,8 @@ impl Index {
 
     /// Год смерти персоны из подсказки (ИОФ как в книге и НП), если умерли
     /// все персоны с этим ИОФ и НП: живого тёзку в конец не уводим (спека,
-    /// п. 1.6).
+    /// п. 1.6) Часть умершего, отрезанная только пределом возраста роли,
+    /// — не живой тёзка (`old_part`, п. 238).
     pub fn died_of(&self, iof: &str, place: Option<&str>) -> Option<i64> {
         let list = self.by_book.get(&(normalize_words(iof), normalize(place.unwrap_or(""))))?;
         Self::died_in(&self.persons, list)
@@ -897,7 +898,7 @@ impl Index {
     fn died_in(persons: &[Person], list: &[usize]) -> Option<i64> {
         let mut year = None;
         for &n in list {
-            year = Some(year.unwrap_or(i64::MIN).max(persons[n].died?));
+            year = Some(year.unwrap_or(i64::MIN).max(persons[n].died.or(persons[n].old_part)?));
         }
         year
     }
@@ -2261,6 +2262,32 @@ mod tests {
         let index = Index::load(&conn).unwrap();
         assert_eq!(index.died_of("Иван Ильин Лапин", Some("Тестово")), Some(1900), "умерший с тёзкой в списке — «†»");
         assert_eq!(index.deaths().of("Иван Ильин Лапин", Some("Тестово")), Some(1900));
+        // П. 238 (Роман 25.12.2026): умерший 67 лет годом раньше — восприемник
+        // (66, предел роли 60): запись отдельным досье, но «†» есть. Был
+        // восприемником и после смерти или при своём возрасте не сходится — нет.
+        let guest = |name: (&str, &str), year: i64| {
+            let g = person("godparent1", 30, (name.0, name.1, "Промов"), (name.0, name.1), "Тестово", "псаломщик", "М");
+            save_entry(&conn, &entry(1, year, 5, 5, "4", vec![g])).unwrap();
+        };
+        let died = |name: (&str, &str), year: i64, age: i64| {
+            let mut d = person("deceased", 10, (name.0, name.1, "Промов"), (name.0, name.1), "Тестово", "псаломщик", "М");
+            d.age_years = Some(age);
+            save_entry(&conn, &entry(3, year, 6, 6, "4", vec![d])).unwrap();
+        };
+        let (old, alive, young) = (("Василий", "Васильевич"), ("Федор", "Васильевич"), ("Лука", "Васильевич"));
+        for y in [1886, 1890, 1902, 1904] { guest(old, y); }
+        died(old, 1905, 67);
+        for y in [1886, 1904, 1907] { guest(alive, y); }
+        died(alive, 1905, 67);
+        guest(young, 1904);
+        died(young, 1905, 2);
+        let index = Index::load(&conn).unwrap();
+        let hits = |q: &str| find_in(&index, &Filter { query: q.into(), ..all() }).persons.len();
+        assert_eq!(hits("василий промов"), 2, "досье прежние: старый восприемник — отдельно");
+        assert_eq!(index.died_of("Василий Васильевич Промов", Some("Тестово")), Some(1905), "предел роли «†» не мешает");
+        assert_eq!(index.deaths().of("Василий Васильевич Промов", Some("Тестово")), Some(1905));
+        assert_eq!(index.died_of("Федор Васильевич Промов", Some("Тестово")), None, "восприемник после смерти — живой тёзка");
+        assert_eq!(index.died_of("Лука Васильевич Промов", Some("Тестово")), None, "умер двухлетним — другой человек");
         // П. 186: умер до года списка — «возможно», не одно досье (в списки
         // попадают и умершие, Олег); двое из списка на одного отца —
         // «возможно» у обоих.
@@ -2620,6 +2647,28 @@ mod tests {
             let near: Vec<String> = e.others.iter().map(|m| format!("{}: {}", m.role_code, m.iof)).collect();
             println!("  {:?}.{:?}.{:?} стр. {:?} — {} [{}] {:?} {:?} | {}", e.day, e.month, e.year, e.page, e.me.role_code,
                      e.me.iof, e.me.age, e.me.death_cause, near.join("; "));
+        }
+    }
+
+    /// «†» при старом восприемнике (п. 238) на настоящей базе — кому добавилась:
+    ///   GENMETRIC_SEARCH_DB=… cargo test -p genmetric-core --release old_part_real -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn old_part_real() {
+        let Ok(path) = std::env::var("GENMETRIC_SEARCH_DB") else { return };
+        let conn = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let mut index = Index::load(&conn).unwrap();
+        let now = index.deaths().0;
+        for p in index.persons.iter_mut() {
+            p.old_part = None;
+        }
+        let before = index.deaths().0;
+        assert!(before.iter().all(|(k, y)| now.get(k) == Some(y)), "прежние отметки на месте");
+        let mut added: Vec<_> = now.iter().filter(|(k, _)| !before.contains_key(*k)).collect();
+        added.sort();
+        println!("«†» было {}, стало {}", before.len(), now.len());
+        for ((iof, place), year) in added {
+            println!("  {iof} | {place} | † {year}");
         }
     }
 

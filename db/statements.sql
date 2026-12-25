@@ -1725,7 +1725,7 @@ ON CONFLICT(iof, place, rank) DO UPDATE SET
 -- с НП (их несколько — той, что чаще). Память и здесь не переписывается.
 SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
        -- Частота спрятанной строки без НП — одному пункту, где человека
-       -- набирали чаще (п. 238): тёзка причта не поднимается вместе с ним.
+       -- набирали чаще (п. 238).
        own + CASE WHEN row_number() OVER (PARTITION BY iof ORDER BY own DESC, place) = 1 THEN extra ELSE 0 END AS uses,
        coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
@@ -1741,14 +1741,17 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
                -- Пометки написания из книги — как сохранили последний раз (п. 115).
                first_value(p.doc_note) OVER (PARTITION BY p.iof, p.place
                                              ORDER BY coalesce(p.last_used_at, '') DESC, p.id DESC) AS doc_note,
-               sum(p.uses) OVER (PARTITION BY p.iof, p.place) AS own,
+               sum(max(p.uses - coalesce(c.uses, 0), 0)) OVER (PARTITION BY p.iof, p.place) AS own,
                CASE WHEN p.place <> ''
-                    THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
+                    THEN sum(CASE WHEN p.place = '' THEN max(p.uses - coalesce(c.uses, 0), 0) ELSE 0 END) OVER (PARTITION BY p.iof)
                     ELSE 0 END AS extra,
                max(p.place <> '') OVER (PARTITION BY p.iof) AS has_place,
                row_number() OVER (PARTITION BY p.iof, p.place
                                   ORDER BY (p.rank = ''), coalesce(p.last_used_at, '') DESC, p.id DESC) AS rn
           FROM person_index p
+          -- Причт — не в счёт (Роман 25.12.2026, п. 238): его помнит clergy_index,
+          -- строка на то же ИОФ и звание, и у людей он лежит без НП.
+          LEFT JOIN clergy_index c ON p.place = '' AND c.iof = p.iof AND c.rank = p.rank
          WHERE p.iof_norm LIKE :prefix ESCAPE '\'
            AND (:gender IS NULL OR p.gender IS NULL OR p.gender = :gender))
  WHERE rn = 1 AND (place <> '' OR has_place = 0)
@@ -1769,7 +1772,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
 -- person_suggest.
 SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
        -- Частота спрятанной строки без НП — одному пункту, где человека
-       -- набирали чаще (п. 238): тёзка причта не поднимается вместе с ним.
+       -- набирали чаще (п. 238).
        own + CASE WHEN row_number() OVER (PARTITION BY iof ORDER BY own DESC, place) = 1 THEN extra ELSE 0 END AS uses,
        coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
@@ -1785,14 +1788,17 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
                -- Пометки написания из книги — как сохранили последний раз (п. 115).
                first_value(p.doc_note) OVER (PARTITION BY p.iof, p.place
                                              ORDER BY coalesce(p.last_used_at, '') DESC, p.id DESC) AS doc_note,
-               sum(p.uses) OVER (PARTITION BY p.iof, p.place) AS own,
+               sum(max(p.uses - coalesce(c.uses, 0), 0)) OVER (PARTITION BY p.iof, p.place) AS own,
                CASE WHEN p.place <> ''
-                    THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
+                    THEN sum(CASE WHEN p.place = '' THEN max(p.uses - coalesce(c.uses, 0), 0) ELSE 0 END) OVER (PARTITION BY p.iof)
                     ELSE 0 END AS extra,
                max(p.place <> '') OVER (PARTITION BY p.iof) AS has_place,
                row_number() OVER (PARTITION BY p.iof, p.place
                                   ORDER BY (p.rank = ''), coalesce(p.last_used_at, '') DESC, p.id DESC) AS rn
           FROM person_index p
+          -- Причт — не в счёт (Роман 25.12.2026, п. 238): его помнит clergy_index,
+          -- строка на то же ИОФ и звание, и у людей он лежит без НП.
+          LEFT JOIN clergy_index c ON p.place = '' AND c.iof = p.iof AND c.rank = p.rank
          WHERE substr(p.iof_norm, length(rtrim(p.iof_norm, replace(p.iof_norm, ' ', ''))) + 1) LIKE :sur ESCAPE '\'
            AND (:name IS NULL OR p.iof_norm LIKE :name ESCAPE '\')
            AND (length(p.iof_norm) - length(replace(p.iof_norm, ' ', '')) >= 2
@@ -1815,7 +1821,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
 -- в person_suggest.
 SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
        -- Частота спрятанной строки без НП — одному пункту, где человека
-       -- набирали чаще (п. 238): тёзка причта не поднимается вместе с ним.
+       -- набирали чаще (п. 238).
        own + CASE WHEN row_number() OVER (PARTITION BY iof ORDER BY own DESC, place) = 1 THEN extra ELSE 0 END AS uses,
        coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
@@ -1829,14 +1835,17 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
                -- Пометки написания из книги — как сохранили последний раз (п. 115).
                first_value(p.doc_note) OVER (PARTITION BY p.iof, p.place
                                              ORDER BY coalesce(p.last_used_at, '') DESC, p.id DESC) AS doc_note,
-               sum(p.uses) OVER (PARTITION BY p.iof, p.place) AS own,
+               sum(max(p.uses - coalesce(c.uses, 0), 0)) OVER (PARTITION BY p.iof, p.place) AS own,
                CASE WHEN p.place <> ''
-                    THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
+                    THEN sum(CASE WHEN p.place = '' THEN max(p.uses - coalesce(c.uses, 0), 0) ELSE 0 END) OVER (PARTITION BY p.iof)
                     ELSE 0 END AS extra,
                max(p.place <> '') OVER (PARTITION BY p.iof) AS has_place,
                row_number() OVER (PARTITION BY p.iof, p.place
                                   ORDER BY (p.rank = ''), coalesce(p.last_used_at, '') DESC, p.id DESC) AS rn
           FROM person_index p
+          -- Причт — не в счёт (Роман 25.12.2026, п. 238): его помнит clergy_index,
+          -- строка на то же ИОФ и звание, и у людей он лежит без НП.
+          LEFT JOIN clergy_index c ON p.place = '' AND c.iof = p.iof AND c.rank = p.rank
          WHERE instr(p.iof_norm, ' ') > 0
            AND substr(p.iof_norm, 1, instr(p.iof_norm, ' ') - 1) LIKE :name ESCAPE '\'
            AND (substr(p.iof_norm, instr(p.iof_norm, ' ') + 1) LIKE :rest ESCAPE '\'
@@ -1868,7 +1877,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
 -- с НП (их несколько — той, что чаще). Память и здесь не переписывается.
 SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
        -- Частота спрятанной строки без НП — одному пункту, где человека
-       -- набирали чаще (п. 238): тёзка причта не поднимается вместе с ним.
+       -- набирали чаще (п. 238).
        own + CASE WHEN row_number() OVER (PARTITION BY iof ORDER BY own DESC, place) = 1 THEN extra ELSE 0 END AS uses,
        coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
@@ -1884,14 +1893,17 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
                -- Пометки написания из книги — как сохранили последний раз (п. 115).
                first_value(p.doc_note) OVER (PARTITION BY p.iof, p.place
                                              ORDER BY coalesce(p.last_used_at, '') DESC, p.id DESC) AS doc_note,
-               sum(p.uses) OVER (PARTITION BY p.iof, p.place) AS own,
+               sum(max(p.uses - coalesce(c.uses, 0), 0)) OVER (PARTITION BY p.iof, p.place) AS own,
                CASE WHEN p.place <> ''
-                    THEN sum(CASE WHEN p.place = '' THEN p.uses ELSE 0 END) OVER (PARTITION BY p.iof)
+                    THEN sum(CASE WHEN p.place = '' THEN max(p.uses - coalesce(c.uses, 0), 0) ELSE 0 END) OVER (PARTITION BY p.iof)
                     ELSE 0 END AS extra,
                max(p.place <> '') OVER (PARTITION BY p.iof) AS has_place,
                row_number() OVER (PARTITION BY p.iof, p.place
                                   ORDER BY (p.rank = ''), coalesce(p.last_used_at, '') DESC, p.id DESC) AS rn
           FROM person_index p
+          -- Причт — не в счёт (Роман 25.12.2026, п. 238): его помнит clergy_index,
+          -- строка на то же ИОФ и звание, и у людей он лежит без НП.
+          LEFT JOIN clergy_index c ON p.place = '' AND c.iof = p.iof AND c.rank = p.rank
          WHERE p.iof_norm LIKE :prefix ESCAPE '\'
            AND (:gender IS NULL OR p.gender IS NULL OR p.gender = :gender))
  WHERE rn = 1 AND (place <> '' OR has_place = 0)

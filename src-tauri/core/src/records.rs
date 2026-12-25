@@ -3126,7 +3126,10 @@ mod tests {
                 ("Александр Рождественский".to_string(), None, 1),
             ], "{block}");
         }
-        // П. 238: частота причта — одному пункту, а не каждому тёзке.
+        // П. 238: частота без НП — одному пункту, а не каждому тёзке; причт —
+        // не в счёт (3 из 9 — из памяти причта).
+        conn.execute("INSERT INTO clergy_index (iof, iof_norm, rank, uses) VALUES ('Александр Флегонтов Златоустовский', ?1, 'псаломщик', 3)",
+                     [normalize("Александр Флегонтов Златоустовский")]).unwrap();
         conn.execute("INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses) VALUES ('Александр Флегонтов Златоустовский', ?1, 'Юрьевец', 'столоначальник', 'М', 1)",
                      [normalize("Александр Флегонтов Златоустовский")]).unwrap();
         for (block, sql) in [("person_suggest", statement("person_suggest").unwrap()),
@@ -3134,7 +3137,7 @@ mod tests {
             let got: Vec<(Option<String>, i64)> = conn.prepare(&sql).unwrap()
                 .query_map(rusqlite::named_params! { ":prefix": "александр ф%", ":limit": 10, ":gender": "М" },
                            |r| Ok((r.get(1)?, r.get(4)?))).unwrap().map(Result::unwrap).collect();
-            assert_eq!(got, vec![(Some("Борисоглебское".to_string()), 9), (Some("Юрьевец".to_string()), 1)], "{block}");
+            assert_eq!(got, vec![(Some("Борисоглебское".to_string()), 6), (Some("Юрьевец".to_string()), 1)], "{block}");
         }
 
         // Отметка «ИФ» в памяти (Роман 15.10.2026): имя и фамилия без отчества — 1.

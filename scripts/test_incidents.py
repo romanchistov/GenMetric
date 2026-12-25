@@ -4755,6 +4755,8 @@ def incident_20261225_umershij_v_podskazke():
     for b in ("person_suggest", "person_suggest_fio", "person_suggest_mask", "person_suggest_infant"):
         body = sql.split(f"-- @{b}\n", 1)[1].split("\n-- @", 1)[0]
         check(f"{b}: частота строки без НП — одному пункту", body.count(one) == 1)
+        check(f"{b}: причт — не в счёт", body.count("max(p.uses - coalesce(c.uses, 0), 0)") == 2
+              and "LEFT JOIN clergy_index c ON p.place = '' AND c.iof = p.iof AND c.rank = p.rank" in body)
     core = REPO / "src-tauri" / "core" / "src"
     search = (core / "search.rs").read_text(encoding="utf-8")
     check("«†»: часть умершего, отрезанная пределом роли, — не живой тёзка",

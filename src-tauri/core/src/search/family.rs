@@ -465,7 +465,8 @@ fn split_by_age(persons: &mut Vec<Person>, owner: &mut [usize], rows: &[Row], sp
 /// псаломщик умер в 1905 году 67 лет, в 1904-м был восприемником — и эта
 /// запись стала отдельным досье, живым тёзкой (Роман 25.12.2026, п. 238).
 /// Год смерти, если часть `n` отрезал от умершего только этот предел: у неё
-/// одни такие роли, позже смерти ничего нет, а без предела годы сходятся.
+/// одни такие роли, позже смерти ничего нет, а с пределом 80 лет годы сходятся
+/// (восприемник 89 лет — скорее тёзка моложе, ревьюер 25.12.2026).
 /// Досье и «возможно» не меняются — это только для «†» в подсказке.
 fn old_part_of(persons: &[Person], rows: &[Row], n: usize) -> Option<i64> {
     let part = &persons[n];
@@ -473,11 +474,11 @@ fn old_part_of(persons: &[Person], rows: &[Row], n: usize) -> Option<i64> {
     if part.died.is_some() || part.rows.is_empty() || !part.rows.iter().all(|&i| guest(&rows[i])) {
         return None;
     }
-    // Части одного человека по возрасту — ключ и он же с «~запись»: тёзка с
-    // другой женой («#») сюда не относится.
+    // Части одного досье — ключ и он же с «~запись». «#» — рождение или
+    // умерший младенец, это другой человек.
     let cut = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|t| t.starts_with('~') && !t.contains('#'));
     let range = |i: usize| match (guest(&rows[i]), born_range(&rows[i])) {
-        (true, Some((_, hi))) => Some((hi - 100, hi)),
+        (true, Some((lo, hi))) => Some((lo - 20, hi)),
         (_, r) => r,
     };
     part.possible.iter().filter_map(|&m| {

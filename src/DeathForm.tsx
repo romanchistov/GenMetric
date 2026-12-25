@@ -1383,6 +1383,19 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
                         onPick={(p) => { confGone.disarm(); setConf(p); }} onTyped={() => confGone.disarm()}
                         clergy={[clergy1, clergy2, clergy3]}
                         reloadKey={clergyState.savedTimes} hidden={confFolded} onFold={() => foldConf(true)} />
+        {burialFolded && (
+          <FoldLine block="death_burial_place" title="Где погребён" summary={burialPlace.trim()} onOpen={() => foldBurial(false)} />
+        )}
+        <section className="person burialplace" hidden={burialFolded} data-burial-place>
+          <Suggest label="Где погребён" kind="burial_place" value={burialPlace} browse onChange={typeBurial} />
+          <label className="unknownbox autorank"
+                 title="Включено — в новую запись сразу вписывается самое частое место погребения этого дела">
+            <input type="checkbox" checked={autoBurial} tabIndex={-1} data-auto-burial
+                   onChange={(e) => setAutoBurial(e.target.checked)} />
+            само
+          </label>
+          <FoldLink block="death_burial_place" onFold={() => foldBurial(true)} />
+        </section>
         {witFolded && (
           <FoldLine block="death_witnesses" title="Свидетели" summary={foldSummary([wit1, wit2, wit3])} onOpen={() => foldWit(false)} />
         )}
@@ -1401,19 +1414,6 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
             </button>
           </div>
         )}
-        {burialFolded && (
-          <FoldLine block="death_burial_place" title="Где погребён" summary={burialPlace.trim()} onOpen={() => foldBurial(false)} />
-        )}
-        <section className="person burialplace" hidden={burialFolded} data-burial-place>
-          <Suggest label="Где погребён" kind="burial_place" value={burialPlace} browse onChange={typeBurial} />
-          <label className="unknownbox autorank"
-                 title="Включено — в новую запись сразу вписывается самое частое место погребения этого дела">
-            <input type="checkbox" checked={autoBurial} tabIndex={-1} data-auto-burial
-                   onChange={(e) => setAutoBurial(e.target.checked)} />
-            само
-          </label>
-          <FoldLink block="death_burial_place" onFold={() => foldBurial(true)} />
-        </section>
       </div>
       <ClergyBlock
         people={[clergy1, clergy2, clergy3]}

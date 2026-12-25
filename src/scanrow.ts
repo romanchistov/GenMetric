@@ -1,16 +1,17 @@
 /**
- * Рамка строки на скане (спека 2026-12-23-ramka-stroki-na-skane, Олег):
- * рамка стоит на экране, лист едет под ней. Здесь — только счёт, без окна:
- * проверяется `scripts/test_scanrow.mjs`.
+ * «Фокусирование» — рамка строки на скане (Олег; спеки
+ * 2026-12-23-ramka-stroki-na-skane и 2026-12-25-fokusirovanie): рамка держится
+ * за место на листе, а после сохранения переходит на следующую строку. Здесь —
+ * только счёт, без окна: проверяется `scripts/test_scanrow.mjs`.
  *
  * Высота и шаг — в долях высоты листа (как он показан, с поворотом): от
- * масштаба и размера картинки не зависят. Место рамки — в долях высоты блока
- * скана: она стоит на экране, а не на листе.
+ * масштаба и размера картинки не зависят. `y` — где середина рамки на экране
+ * сейчас: её считает слой по месту на листе.
  */
 export type RowFrame = {
   /** Высота рамки, доля листа. */
   h: number;
-  /** Середина рамки по высоте блока, доля. */
+  /** Середина рамки по высоте блока, доля; бывает и за краем. */
   y: number;
   /** Наклон: на сколько правый конец ниже левого, доля ширины блока. */
   tilt: number;
@@ -32,14 +33,30 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), M
 
 export type RowPx = { left: number; right: number; h: number };
 
-/** Верх рамки у левого и правого края блока и высота, px. Рамка держится в
- *  блоке целиком; не помещается (сильно увеличили) — видна её середина. */
+/** Верх рамки у левого и правого края блока и высота, px. */
 export function framePx(f: RowFrame, b: RowBox): RowPx {
   const h = Math.max(MIN_PX, f.h * b.sheet);
   const d = clamp(f.tilt * b.w, -b.hgt / 2, b.hgt / 2);
-  const half = (h + Math.abs(d)) / 2;
-  const mid = half * 2 >= b.hgt ? b.hgt / 2 : clamp(f.y * b.hgt, half, b.hgt - half);
+  const mid = f.y * b.hgt;
   return { left: mid - d / 2 - h / 2, right: mid + d / 2 - h / 2, h };
+}
+
+/** Поля у края блока, чтобы границу было за что взять, px. */
+const PAD = 10;
+/** Рамку увели за край — где ей стоять, чтобы была видна целиком (доля
+ *  блока); не помещается — видна её середина. */
+export function inView(f: RowFrame, b: RowBox): number {
+  const p = framePx(f, b), half = (p.h + Math.abs(p.right - p.left)) / 2 + PAD;
+  return (half * 2 >= b.hgt ? b.hgt / 2 : clamp(f.y * b.hgt, half, b.hgt - half)) / b.hgt;
+}
+
+/** Мышь внутри рамки. Рамка выше четырёх пятых блока — «внутри» нет: снаружи
+ *  скан взять было бы не за что. */
+export function inside(f: RowFrame, b: RowBox, x: number, y: number): boolean {
+  const p = framePx(f, b);
+  if (p.h > b.hgt * 0.8) return false;
+  const top = p.left + (p.right - p.left) * (x / b.w);
+  return y >= top && y <= top + p.h;
 }
 
 /** Из точек экрана — обратно в доли. */
@@ -50,26 +67,30 @@ export function fromPx(p: RowPx, b: RowBox, was: RowFrame): RowFrame {
            step: Math.abs(h - was.h) > 1e-6 ? null : was.step };
 }
 
-export type RowPart = "top" | "bottom" | "left" | "right";
+export type RowPart = "top" | "bottom" | "left" | "right" | "all";
 
-/** Потянули за край рамки на `dy` px: верх — вся рамка, низ — высота,
- *  левый и правый конец — каждый сам. */
+/** Потянули на `dy` px: верх и низ — высота, противоположная граница на
+ *  месте; левый и правый конец — наклон, каждый сам; `all` — вся рамка. */
 export function dragFrame(f: RowFrame, b: RowBox, part: RowPart, dy: number): RowFrame {
-  const p = framePx(f, b);
-  const next = { ...p };
-  if (part === "top") {
-    const lo = -Math.min(p.left, p.right), hi = b.hgt - p.h - Math.max(p.left, p.right);
-    const d = clamp(dy, lo, hi);
+  const p = framePx(f, b), next = { ...p };
+  const top = Math.min(p.left, p.right), low = Math.max(p.left, p.right) + p.h;
+  // За край блока не тянут; что уже за краем — туда же не дальше.
+  const up = Math.min(0, -top), down = Math.max(0, b.hgt - low);
+  if (part === "all") {
+    const d = clamp(dy, up, down);
     next.left += d; next.right += d;
+  } else if (part === "top") {
+    const d = Math.min(Math.max(dy, up), p.h - MIN_PX);
+    next.left += d; next.right += d; next.h -= d;
   } else if (part === "bottom") {
-    next.h = clamp(p.h + dy, MIN_PX, b.hgt - Math.max(p.left, p.right));
+    next.h = clamp(p.h + dy, MIN_PX, p.h + down);
   } else {
-    next[part] = clamp(p[part] + dy, 0, b.hgt - p.h);
+    next[part] = clamp(p[part] + dy, Math.min(0, p[part]), Math.max(b.hgt - p.h, p[part]));
   }
   const out = fromPx(next, b, f);
-  // Высоту меняет только нижний край: у края на пределе (MIN_PX) обратный
+  // Высоту меняют только границы: у края на пределе (MIN_PX) обратный
   // пересчёт не должен её подменить.
-  return part === "bottom" ? out : { ...out, h: f.h, step: f.step };
+  return part === "top" || part === "bottom" ? out : { ...out, h: f.h, step: f.step };
 }
 
 /** Подгонка шага: сколько строк прошло с прошлой поправки и где ждали лист.
@@ -115,19 +136,48 @@ export function nextRow(f: RowFrame, at: number, was: RowLearn): { by: number; f
   return { by: next, frame: { ...f, step: next }, learn: { n: 1, expect: at + next, last: { off, n: was.n, used: true } } };
 }
 
-/** Место строки на листе — вернуть её в рамку после правки и перезапуска. */
-export type RowPlace = { file: string; x: number; y: number; zoom: number; rot: number };
+/** Место строки на листе — вернуть её в рамку после правки и перезапуска.
+ *  `sy` — где она стояла на экране (доля блока; у сборки 24.12 её нет),
+ *  `done` — на листе уже сохраняли. */
+export type RowPlace = { file: string; x: number; y: number; zoom: number; rot: number; sy?: number; done?: boolean };
+
+/** Что помнится у дела и раздела: рамка, строка в ней, первая запись
+ *  последнего начатого листа (туда рамка встаёт на новом) и строки листов. */
+export type RowMemory = { frame: RowFrame | null; place: RowPlace | null; first: RowPlace | null; sheets: RowPlace[] };
+/** Больше листов не помнится — забываются давние. */
+export const SHEETS_MAX = 300;
+
+/** Запомнить строку листа: последний — в конец, лишние давние — вон. */
+export function keepSheet(sheets: Map<string, RowPlace>, p: RowPlace): void {
+  const done = p.done || sheets.get(p.file)?.done;
+  sheets.delete(p.file);
+  sheets.set(p.file, done ? { ...p, done: true } : p);
+  while (sheets.size > SHEETS_MAX) sheets.delete(sheets.keys().next().value!);
+}
+
+/** Какую строку показать на листе: свою, а на новом — где была первая запись
+ *  прошлого, в масштабе, с которого ушли (`view`). Ничего не известно — null:
+ *  рамка остаётся на экране, где была. */
+export function placeFor(file: string, place: RowPlace | null, sheets: Map<string, RowPlace>, first: RowPlace | null,
+                         view: { zoom: number; rot: number } | null = null): RowPlace | null {
+  if (place?.file === file) return place;
+  return sheets.get(file) ?? (first ? { ...first, zoom: view?.zoom ?? first.zoom, rot: view?.rot ?? first.rot, file, done: undefined } : null);
+}
 
 /** Настройка дела — из строки; чужое и битое не берётся. */
-export function readRow(text: string | null | undefined): { frame: RowFrame | null; place: RowPlace | null } {
+export function readRow(text: string | null | undefined): RowMemory {
   try {
-    const v = JSON.parse(text || "{}") as { frame?: RowFrame; place?: RowPlace };
+    const v = JSON.parse(text || "{}") as { frame?: RowFrame; place?: RowPlace; first?: RowPlace; sheets?: RowPlace[] };
     const num = (...n: unknown[]) => n.every((x) => typeof x === "number" && Number.isFinite(x));
-    const f = v.frame, p = v.place;
+    const f = v.frame;
+    const good = (p?: RowPlace | null): p is RowPlace =>
+      !!p && typeof p.file === "string" && num(p.x, p.y, p.zoom, p.rot) && p.zoom > 0 && (p.sy === undefined || num(p.sy));
     return {
       frame: f && num(f.h, f.y, f.tilt) && f.h > 0 && f.h <= 1
         ? { h: f.h, y: clamp(f.y, 0, 1), tilt: clamp(f.tilt, -1, 1), step: num(f.step) && f.step! > 0 && f.step! <= 1 ? f.step : null } : null,
-      place: p && typeof p.file === "string" && num(p.x, p.y, p.zoom, p.rot) && p.zoom > 0 ? p : null,
+      place: good(v.place) ? v.place : null,
+      first: good(v.first) ? v.first : null,
+      sheets: Array.isArray(v.sheets) ? v.sheets.filter(good) : [],
     };
-  } catch { return { frame: null, place: null }; }
+  } catch { return { frame: null, place: null, first: null, sheets: [] }; }
 }

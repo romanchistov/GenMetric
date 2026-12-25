@@ -58,7 +58,7 @@ export function listen<T>(event: string, fn: (payload: T) => void, ready?: () =>
   return () => { gone = true; off?.(); };
 }
 
-/** Рамка строки (спека 2026-12-23-ramka-stroki-na-skane). */
+/** «Фокусирование» (спека 2026-12-25-fokusirovanie). */
 export type ScanRow = {
   on: boolean;
   /** Показан чужой лист, запись на правке или не вкладка набора. */
@@ -67,8 +67,10 @@ export type ScanRow = {
   /** Чья рамка: дело и раздел. Листы разных дел бывают с одним именем. */
   slot: string;
   /** Просьба вернуть строку в рамку: новый номер — выполнить один раз.
-   *  `owed` — сколько записей сохранено, пока рамки не было. */
-  restore: { n: number; place: RowPlace | null; owed: number };
+   *  `file` — на каком листе (null — ещё не известно), `place` — куда; null —
+   *  туда, где рамка на экране. `owed` — сколько записей сохранено, пока
+   *  рамки не было. */
+  restore: { n: number; file: string | null; place: RowPlace | null; owed: number };
 };
 
 /** Что окно скана показывает: состояние скана окна программы. */
@@ -104,7 +106,7 @@ export type ScanAct =
   /** Рамка строки: включена, переставлена, какая строка в ней. */
   | { kind: "rowon"; on: boolean }
   | { kind: "rowframe"; frame: RowFrame }
-  | { kind: "rowplace"; place: RowPlace; n: number }
+  | { kind: "rowplace"; place: RowPlace; n: number; touched: boolean; before?: RowPlace }
   /** `at` — время нажатия по часам машины: очередь ставит по нему (п. 99). */
   | { kind: "type"; text: string; at?: number }
   /** Enter, Tab, Esc, Ctrl+Enter, нажатые в окне скана, — полю формы. */

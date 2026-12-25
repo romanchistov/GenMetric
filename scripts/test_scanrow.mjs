@@ -1,6 +1,6 @@
 // Рамка строки на скане (src/scanrow.ts, src/keys.ts). Запуск:
 //     node --experimental-strip-types scripts/test_scanrow.mjs
-import { LEARN_0, MIN_PX, defaultFrame, dragFrame, framePx, nextRow, readRow } from "../src/scanrow.ts";
+import { LEARN_0, MIN_PX, SHEETS_MAX, defaultFrame, dragFrame, framePx, inView, inside, keepSheet, nextRow, placeFor, readRow } from "../src/scanrow.ts";
 import { rowStep } from "../src/keys.ts";
 
 let ok = 0, fail = 0;
@@ -16,23 +16,33 @@ console.log("\nМесто рамки на экране");
 check("прямая: середина блока, высота — доля листа", r3(framePx(f, box)), { left: 370, right: 370, h: 60 });
 check("наклон: правый конец выше", r3(framePx({ ...f, tilt: -0.04 }, box)), { left: 390, right: 350, h: 60 });
 check("крупнее вдвое — рамка вдвое выше, середина та же", r3(framePx(f, { ...box, sheet: 3000 })), { left: 340, right: 340, h: 120 });
-check("у верхнего края — в блоке целиком", r3(framePx({ ...f, y: 0 }, box)), { left: 0, right: 0, h: 60 });
-check("наклонённая у нижнего края — в блоке целиком", r3(framePx({ ...f, y: 1, tilt: 0.04 }, box)), { left: 700, right: 740, h: 60 });
+check("увели за край — там и есть, к краю не липнет", r3(framePx({ ...f, y: 1.5 }, box)), { left: 1170, right: 1170, h: 60 });
+check("вернуть на вид: сверху и снизу — целиком, с полем", [-3, 1.5].map((y) => r3(framePx({ ...f, y: inView({ ...f, y }, box) }, box))),
+      [{ left: 10, right: 10, h: 60 }, { left: 730, right: 730, h: 60 }]);
+check("наклонённая — на вид целиком", r3(framePx({ ...f, tilt: 0.04, y: inView({ ...f, y: 1, tilt: 0.04 }, box) }, box)), { left: 690, right: 730, h: 60 });
+check("видна целиком — стоит где стояла", inView(f, box), 0.5);
+check("выше блока — видна середина", inView({ ...f, h: 0.9, y: 0 }, box), 0.5);
+check("мышь внутри и снаружи", [[500, 400], [500, 365], [500, 435]].map(([x, y]) => inside(f, box, x, y)), [true, false, false]);
+check("наклонённая: «внутри» — вдоль строки", [[0, 425], [1000, 425], [1000, 375]].map(([x, y]) => inside({ ...f, tilt: -0.04 }, box, x, y)), [true, false, true]);
+check("рамка почти во весь блок — внутри двигается скан", [inside({ ...f, h: 0.5 }, box, 500, 400), inside({ ...f, h: 0.4 }, box, 500, 400)], [false, true]);
 check("очень мелкий лист — не тоньше, чем можно ухватить", framePx(f, { ...box, sheet: 100 }).h, MIN_PX);
 check("метрики выше списков", defaultFrame(false).h > 4 * defaultFrame(true).h, true);
 
 console.log("\nПодгонка мышью");
 const px = (g) => r3(framePx(g, box));
-check("верх — вся рамка", px(dragFrame(f, box, "top", 50)), { left: 420, right: 420, h: 60 });
-check("верх — не дальше края", px(dragFrame(f, box, "top", -900)), { left: 0, right: 0, h: 60 });
+check("внутри — вся рамка", px(dragFrame(f, box, "all", 50)), { left: 420, right: 420, h: 60 });
+check("внутри — не дальше края", [-900, 900].map((d) => px(dragFrame(f, box, "all", d)).left), [0, 740]);
+check("верх — высота, низ на месте", px(dragFrame(f, box, "top", 20)), { left: 390, right: 390, h: 40 });
+check("верх — не дальше края и не тоньше предела", [px(dragFrame(f, box, "top", -900)), px(dragFrame(f, box, "top", 900)).h], [{ left: 0, right: 0, h: 430 }, MIN_PX]);
+check("верх уже за краем — тянется, а не прыгает", px(dragFrame({ ...f, y: 0 }, box, "top", 5)), { left: -25, right: -25, h: 55 });
 check("низ — только высота", px(dragFrame(f, box, "bottom", -20)), { left: 370, right: 370, h: 40 });
 check("низ — не тоньше предела", px(dragFrame(f, box, "bottom", -500)).h, MIN_PX);
 check("левый конец — правый на месте", px(dragFrame(f, box, "left", 30)), { left: 400, right: 370, h: 60 });
 check("правый конец — левый на месте", px(dragFrame(f, box, "right", 30)), { left: 370, right: 400, h: 60 });
 const st = { ...f, step: 0.042 };
 check("высоту изменили — подобранный шаг сброшен", dragFrame(st, box, "bottom", 10).step, null);
-check("подвинули и наклонили — шаг остался", [dragFrame(st, box, "top", 10).step, dragFrame(st, box, "left", 10).step], [0.042, 0.042]);
-check("тонкая рамка: сдвиг высоту не меняет", dragFrame({ ...f, h: 0.005 }, box, "top", 10).h, 0.005);
+check("подвинули и наклонили — шаг остался", [dragFrame(st, box, "all", 10).step, dragFrame(st, box, "left", 10).step], [0.042, 0.042]);
+check("тонкая рамка: сдвиг высоту не меняет", dragFrame({ ...f, h: 0.005 }, box, "all", 10).h, 0.005);
 
 console.log("\nСдвиг после сохранения и подстройка шага");
 let r = nextRow(f, 0.1, LEARN_0);
@@ -112,9 +122,22 @@ check("страница в 34 строки — поправок не больш�
 
 console.log("\nПамять и клавиши");
 const place = { file: "лист 1.jpg", x: 0.5, y: 0.3, zoom: 1.2, rot: 0 };
-check("записали — прочитали", readRow(JSON.stringify({ frame: st, place })), { frame: st, place });
+check("записали — прочитали", readRow(JSON.stringify({ frame: st, place, first: place, sheets: [place] })), { frame: st, place, first: place, sheets: [place] });
+check("настройка сборки 24.12 — рамка и строка на месте", readRow(JSON.stringify({ frame: st, place })), { frame: st, place, first: null, sheets: [] });
+check("битый лист в перечне не берётся", readRow(JSON.stringify({ sheets: [place, { file: 1 }, null, { ...place, sy: "x" }] })).sheets, [place]);
+{
+  const m = new Map(), at = (file, y, more = {}) => ({ ...place, file, y, ...more });
+  keepSheet(m, at("а", 0.1, { done: true })); keepSheet(m, at("б", 0.2)); keepSheet(m, at("а", 0.4));
+  check("лист помнится последним местом и тем, что на нём набирали", [m.get("а"), [...m.keys()]], [at("а", 0.4, { done: true }), ["б", "а"]]);
+  check("вернулись на лист — его строка (п. 233)", placeFor("б", at("а", 0.4), m, at("а", 0.1)), at("б", 0.2));
+  const next = placeFor("в", null, m, at("а", 0.1, { done: true, sy: 0.3 }), { zoom: 2, rot: 90 });
+  check("новый лист — место первой записи, масштаб — нынешний", [next.file, next.y, next.sy, next.zoom, next.rot, next.done], ["в", 0.1, 0.3, 2, 90, undefined]);
+  check("ничего не известно — рамка остаётся, где на экране", placeFor("в", null, m, null), null);
+  for (let i = 0; i < SHEETS_MAX + 5; i++) keepSheet(m, at(`л${i}`, 0));
+  check("помнится не больше 300 листов, забыты давние", [m.size, m.has("а"), m.has(`л${SHEETS_MAX + 4}`)], [SHEETS_MAX, false, true]);
+}
 check("пусто и битое — рамка по умолчанию", [readRow(null), readRow("{"), readRow('{"frame":{"h":5,"y":0,"tilt":0},"place":{"file":1}}')],
-      Array(3).fill({ frame: null, place: null }));
+      Array(3).fill({ frame: null, place: null, first: null, sheets: [] }));
 const k = (key, m = {}) => ({ key, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...m });
 check("Windows: Ctrl+↓ и Ctrl+↑", [rowStep(k("ArrowDown", { ctrlKey: true }), false), rowStep(k("ArrowUp", { ctrlKey: true }), false)], [1, -1]);
 check("Mac: ⌘+↓, а Ctrl+↓ — системе", [rowStep(k("ArrowDown", { metaKey: true }), true), rowStep(k("ArrowDown", { ctrlKey: true }), true)], [1, 0]);

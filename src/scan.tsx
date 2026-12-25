@@ -7,7 +7,7 @@ import { focusNextField } from "./focus";
 import { fullPath, pageForSheet, panStep, pdfPage, sheetLabel, viaRust, zoomFactor } from "./page";
 import { listen, send, type ScanAct, type ScanRow, type ScanSync, type ScanView } from "./scanlink";
 import { RowOverlay, liveRow } from "./RowFrame";
-import { defaultFrame, readRow, type RowFrame, type RowPlace } from "./scanrow";
+import { defaultFrame, keepSheet, placeFor, readRow, type RowFrame, type RowPlace } from "./scanrow";
 import { ask } from "./ask";
 
 /**
@@ -143,11 +143,13 @@ type Scan = {
   /** При перелистывании — то же место листа (true) или верх листа (false). */
   keepPlace: boolean;
   setKeepPlace: (on: boolean) => void;
-  /** Рамка строки (Олег; спека 2026-12-23-ramka-stroki-na-skane). */
+  /** «Фокусирование» (Олег, Роман; спека 2026-12-25-fokusirovanie). */
   row: ScanRow;
   setRowOn: (on: boolean) => void;
   setRowFrame: (f: RowFrame) => void;
-  setRowPlace: (p: RowPlace, n: number) => void;
+  /** `touched` — рамку на листе ставил человек или сохранение; `before` —
+   *  строка, запись которой сейчас сохранена. */
+  setRowPlace: (p: RowPlace, n: number, touched: boolean, before?: RowPlace) => void;
   /** Сохранена новая запись или строка — следующая строка скана в рамку.
    *  `section` — чья форма: ответ базы мог прийти уже на другой вкладке. */
   rowSaved: (section: number) => void;
@@ -205,7 +207,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   // дела и раздела вкладки (у метрик и списков высота разная).
   const [rowOn, setRowOnState] = useState(false);
   const [rowFrame, setRowFrameState] = useState<RowFrame>(() => defaultFrame(false));
-  const [rowRestore, setRowRestore] = useState<ScanRow["restore"]>({ n: 0, place: null, owed: 0 });
+  const [rowRestore, setRowRestore] = useState<ScanRow["restore"]>({ n: 0, file: null, place: null, owed: 0 });
   /** Сохранённые, пока показан чужой лист или скан скрыт, — у каждого дела и
    *  раздела свои: сдвиги «Смертей» уезжали в «Рождения» (проверяющий
    *  23.12.2026). Списываются, когда рамка ответила на просьбу. */
@@ -220,6 +222,13 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   /** Запись открыта на правку на том же листе (`away` при этом нет). */
   const [rowHeld, setRowHeld] = useState(false);
   const rowPlace = useRef<RowPlace | null>(null);
+  /** Строки листов дела и раздела и первая запись последнего начатого листа.
+   *  Здесь, а не в блоке скана: скан скрыли и показали — блок новый, и строка
+   *  прежнего листа терялась (Роман 25.12.2026, п. 233). */
+  const rowSheets = useRef(new Map<string, RowPlace>());
+  const rowFirst = useRef<RowPlace | null>(null);
+  /** Масштаб и поворот, с которыми набирали последними, — новому листу. */
+  const rowView = useRef<RowPlace | null>(null);
   const rowPending = useRef<{ arch: number; section: number; value: string; timer: number } | null>(null);
   const turnListeners = useRef(new Set<(by: 1 | -1, info: TurnInfo) => void>());
   /** Разворот, на котором шёл набор, пока показан другой: запись на правке
@@ -314,7 +323,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       .catch((e) => report("Не удалось прочитать, как вести скан при перелистывании", e));
     invoke<string | null>("get_setting", { key: "ui_scan_row" })
       .then((v) => { if (v === "1") setRowOnState(true); })
-      .catch((e) => report("Не удалось прочитать, включена ли рамка строки", e));
+      .catch((e) => report("Не удалось прочитать, включено ли фокусирование", e));
     invoke<string | null>("get_setting", { key: "ui_scan_form_width" })
       .then((v) => { const n = Number(v); if (Number.isFinite(n) && n >= FORM_MIN) setFormWidthState(n); })
       .catch((e) => report("Не удалось прочитать ширину колонки формы", e));
@@ -710,15 +719,23 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
     if (!rowSlot.current) return;
     const { arch, section } = rowSlot.current;
     if (rowPending.current) window.clearTimeout(rowPending.current.timer);
-    rowPending.current = { arch, section, value: JSON.stringify({ frame: rowFrameRef.current, place: rowPlace.current }),
+    rowPending.current = { arch, section, value: JSON.stringify({ frame: rowFrameRef.current, place: rowPlace.current,
+                                                                   first: rowFirst.current, sheets: [...rowSheets.current.values()] }),
                            timer: window.setTimeout(flushRow, 600) };
   }, [flushRow]);
   const rowSeq = useRef(0);
   const rowSlot = useRef<{ arch: number; section: number } | null>(null);
   const slotKey = () => (rowSlot.current ? `${rowSlot.current.arch}_${rowSlot.current.section}` : "");
   const restoreRow = useCallback(() => {
-    const place = rowPlace.current, owed = rowOwed.current.get(slotKey()) ?? 0;
-    setRowRestore((r) => ({ n: r.n + 1, place, owed }));
+    // Место вкладки ещё читается — лист на экране прежний; прочитают — позовут.
+    if (!rowSlot.current || (loading.current && loadingSeq.current === loadSeq.current)) return;
+    const s = stateNow.current, name = s.missing ? null : s.files[atNow.current] ?? null;
+    if (name === null) return;
+    const was = rowPlace.current;
+    // Сдвиги за сохранённое ждут листа, на котором набирали.
+    const owed = !was || was.file === name ? rowOwed.current.get(slotKey()) ?? 0 : 0;
+    const place = placeFor(name, was, rowSheets.current, rowFirst.current, rowView.current);
+    setRowRestore((r) => ({ n: r.n + 1, file: name, place, owed }));
   }, []);
   useEffect(() => {
     const mine = ++rowSeq.current;
@@ -731,6 +748,11 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         rowSlot.current = { arch, section };
         rowArch.current.set(section, arch);
         rowPlace.current = got.place;
+        rowView.current = got.place;
+        rowFirst.current = got.first;
+        rowSheets.current = new Map(got.sheets.map((p) => [p.file, p]));
+        // Строка сборки 24.12: листов она ещё не помнила.
+        if (got.place && !rowSheets.current.has(got.place.file)) keepSheet(rowSheets.current, got.place);
         rowFrameRef.current = got.frame ?? defaultFrame(section === 4);
         setRowFrameState(rowFrameRef.current);
         setRowHeld(false);
@@ -739,8 +761,8 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       .catch((e) => report("Не удалось прочитать место строки на скане", e));
     return flushRow;
   }, [ready, arch, section, flushRow, restoreRow]);
-  // Чужой лист или правка кончились, блок стал окном и обратно — прежняя
-  // строка снова в рамке.
+  // Чужой лист или правка кончились, блок стал окном и обратно, лист
+  // сменился — в рамке строка этого листа.
   const rowHidden = away !== null || visiting !== null || rowHeld || arch === null || !section;
   // Рамка появляется вместе с просьбой вернуть строку, а не раньше: иначе
   // чужой лист, ещё не сменившийся, принимался за перелистнутый, и «то же
@@ -749,7 +771,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
   useEffect(() => {
     if (!rowHidden) restoreRow();
     setRowReady(!rowHidden);
-  }, [rowHidden, detached, on, restoreRow]);
+  }, [rowHidden, detached, on, file, state, restoreRow]);
   const rowOnRef = useRef(rowOn);
   rowOnRef.current = rowOn;
   const row = useMemo<ScanRow>(() => ({ on: rowOn, hidden: rowHidden || !rowReady, slot: `${arch}_${section}`, frame: rowFrame, restore: rowRestore }), [arch, section, rowOn, rowHidden, rowReady, rowFrame, rowRestore]);
@@ -836,7 +858,6 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         rowPlace.current = back?.place ?? null;
         if (back) rowOwed.current.set(key, back.owed); else rowOwed.current.delete(key);
       }
-      restoreRow();
     };
     return {
       on, setOn, detached, showIn, year, dir: state.dir, files: state.files, otherCount: state.other.length,
@@ -872,17 +893,21 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       row,
       setRowOn: (value) => {
         // Включили — рамка ложится на то, что видно сейчас.
-        if (value) { rowPlace.current = null; rowLeft.current.clear(); restoreRow(); }
+        if (value) {
+          rowPlace.current = null; rowFirst.current = null; rowLeft.current.clear();
+          if (file) rowSheets.current.delete(file);
+          restoreRow();
+        }
         setRowOnState(value);
         invoke("set_setting", { key: "ui_scan_row", value: value ? "1" : "0" })
-          .catch((e) => report("Рамка строки переключена, но это не сохранено", e));
+          .catch((e) => report("Фокусирование переключено, но это не сохранено", e));
       },
       setRowFrame: (f) => {
         rowFrameRef.current = f;
         setRowFrameState(f);
         rememberRow();
       },
-      setRowPlace: (p, n) => {
+      setRowPlace: (p, n, touched, before) => {
         // Ответ на прежнюю просьбу — от листа прошлой вкладки.
         if (n !== rowRestore.n) return;
         if (rowAcked.current !== n) {
@@ -891,6 +916,11 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
           if (rowRestore.owed > 0) rowOwed.current.set(slotKey(), Math.max(0, left));
         }
         rowPlace.current = p;
+        rowView.current = p;
+        // Первая запись нового листа — где встать рамке на следующем. Вернулись
+        // на начатый и дописали — место прежнее.
+        if (before && !rowSheets.current.get(before.file)?.done) rowFirst.current = before;
+        if (touched || rowSheets.current.has(p.file)) keepSheet(rowSheets.current, before ? { ...p, done: true } : p);
         rememberRow();
       },
       rowSaved: (section) => {
@@ -1052,7 +1082,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       case "hide": s.setOn(false); break;
       case "rowon": s.setRowOn(a.on); break;
       case "rowframe": s.setRowFrame(a.frame); break;
-      case "rowplace": s.setRowPlace(a.place, a.n); break;
+      case "rowplace": s.setRowPlace(a.place, a.n, a.touched, a.before); break;
       case "type": typeFromScan(a.text, a.at); break;
       case "key": typeFromScan({ kind: "key", key: a.key, ctrl: a.ctrl, meta: a.meta, shift: a.shift }, a.at); break;
     }
@@ -1468,7 +1498,8 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
   const want = useRef(scan.index);
   want.current = scan.index;
   const keepRef = useRef(scan.keepPlace);
-  keepRef.current = scan.keepPlace;
+  // С фокусированием место на новом листе решает оно (кнопки тогда нет).
+  keepRef.current = scan.keepPlace && !scan.row.on;
 
   // Просмотрщик создаётся, когда есть что показывать, и пересоздаётся при
   // смене папки: набор разворотов у него задаётся целиком.
@@ -1730,17 +1761,17 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
                   onClick={view((v) => v.viewport.setRotation((v.viewport.getRotation() + 90) % 360))} title="Повернуть на 90° по часовой стрелке"><span className="long">повернуть</span><span className="short" aria-hidden>⟳</span></button>
           <button type="button" className={scan.row.on ? "toggle small on" : "toggle small"} data-scan-row
                   aria-pressed={scan.row.on} {...keep} onClick={() => scan.setRowOn(!scan.row.on)}
-                  title={`${scan.row.on ? "Убрать рамку строки" : "Рамка строки"}. Подвиньте скан мышью, чтобы строка встала в рамку; после сохранения скан сам сдвинется на следующую. Подправить — ${ROW_KEY}. Высота и наклон — мышью за края рамки`}>
-            <span className="long">строка</span><span className="short" aria-hidden>▭</span>
+                  title={`${scan.row.on ? "Убрать рамку" : "Рамка вокруг строки, которую набираете"}. Поставьте её мышью на запись; после сохранения она сама перейдёт на следующую. Подправить — ${ROW_KEY}. Высота и наклон — мышью за края рамки`}>
+            <span className="long">Фокусирование</span><span className="short" aria-hidden>▭</span>
           </button>
-          <button type="button" className={scan.keepPlace ? "toggle small on" : "toggle small"} data-scan-keep
+          {!scan.row.on && <button type="button" className={scan.keepPlace ? "toggle small on" : "toggle small"} data-scan-keep
                   aria-pressed={scan.keepPlace} {...keep} onClick={() => scan.setKeepPlace(!scan.keepPlace)}
                   title={scan.keepPlace
                     ? "Следующий разворот — на том же месте листа. Нажмите, чтобы открывать с верха листа"
                     : "Следующий разворот — с верха листа. Нажмите, чтобы оставлять то же место листа"}>
             <span className="long">{scan.keepPlace ? "то же место" : "к верху"}</span>
             <span className="short" aria-hidden>{scan.keepPlace ? "⇔" : "⤒"}</span>
-          </button>
+          </button>}
           {/* Вложенные папки папки дела (по годам, разделам…) — у вкладки своя. */}
           {(scan.subs?.length ?? 0) > 0 && scan.setSub && (
             <select className="scansub" data-scan-sub value={scan.sub ?? ""} title="Папка внутри папки дела" tabIndex={-1}
@@ -1790,7 +1821,7 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
               <span>{PREV_SHEET_KEY} — предыдущий разворот</span>
               <span>{PAN_KEY} — двигать лист (удержание — быстрее)</span>
               <span>{ZOOM_KEY} — крупнее и мельче</span>
-              <span>{ROW_KEY} — подправить строку в рамке («строка»)</span>
+              <span>{ROW_KEY} — подправить рамку («Фокусирование»)</span>
               <span>номер разворота — щёлкните по числу, наберите, Enter</span>
               <span>колесо мыши — крупнее и мельче, перетаскивание — двигать</span>
             </span>
@@ -1812,7 +1843,7 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
           {shownProblem && <p className="scanproblem" data-scan-error>{shownProblem}</p>}
           <div className="scanstage">
             <div className="scanview" ref={box} />
-            <RowOverlay viewer={viewer} osd={() => live.osd} row={scan.row} loaded={loaded} keepPlace={scan.keepPlace}
+            <RowOverlay viewer={viewer} osd={() => live.osd} row={scan.row} loaded={loaded}
                         onFrame={scan.setRowFrame} onPlace={scan.setRowPlace} />
           </div>
         </>
@@ -1983,7 +2014,7 @@ export function ScanCaseBlock({ caseTitle }: {
         {scan.dir
           ? <>Сканы этого дела: <span className="mono">{scan.dir}</span>{scan.missing ? " — папка сейчас не открывается" : `, ${sheetCount(scan)}`}. </>
           : "Сканы дела — файлы JPG, PNG, TIFF или PDF в одной папке. Папку можно и перетащить мышью на окно программы. "}
-        Листать, не уходя из поля: {NEXT_SHEET_KEY} и {PREV_SHEET_KEY}; двигать лист — {PAN_KEY}, крупнее и мельче — {ZOOM_KEY}, подправить строку в рамке — {ROW_KEY} (и когда скан в
+        Листать, не уходя из поля: {NEXT_SHEET_KEY} и {PREV_SHEET_KEY}; двигать лист — {PAN_KEY}, крупнее и мельче — {ZOOM_KEY}, подправить рамку «Фокусирования» — {ROW_KEY} (и когда скан в
         отдельном окне). Запись запоминает разворот, с которого набрана.
       </p>
     </div>
@@ -2077,7 +2108,7 @@ export function ScanWindow() {
       peek: () => undefined, preview: () => undefined, back: () => act({ kind: "back" }), away: sync.away, visiting: sync.visiting ?? null, onTurn: () => () => undefined,
       keepPlace: sync.keepPlace, setKeepPlace: (v) => act({ kind: "keep", on: v }),
       row: sync.row, setRowOn: (v) => act({ kind: "rowon", on: v }), setRowFrame: (f) => act({ kind: "rowframe", frame: f }),
-      setRowPlace: (place, n) => act({ kind: "rowplace", place, n }), rowSaved: () => undefined,
+      setRowPlace: (place, n, touched, before) => act({ kind: "rowplace", place, n, touched, before }), rowSaved: () => undefined,
       scanLeft: false, setScanLeft: () => undefined,
       formWidth: FORM_WIDTH, setFormWidth: () => undefined,
     };

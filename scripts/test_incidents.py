@@ -4634,7 +4634,7 @@ def incident_20261224_zhena_dvazhdy() -> None:
 
 
 def incident_20261216_ramka_stroki() -> None:
-    """16.12.2026. Рамка строки на скане (Олег): стоит на экране, лист едет.
+    """16.12.2026. Рамка строки на скане (Олег); с 25.12.2026 держится за лист.
 
     Лист сдвигает только новая запись; клавиши — только при включённой рамке;
     место строки пишется своему делу и память «Поиска» не сбрасывает.
@@ -4654,25 +4654,47 @@ def incident_20261216_ramka_stroki() -> None:
     check("рамка изначально выключена, настройка — общая",
           "const [rowOn, setRowOnState] = useState(false);" in scan and '"ui_scan_row"' in read("src-tauri/core/src/parish.rs"))
     check("место строки — делу, чья рамка прочитана, а не вкладке, на которую перешли",
-          "if (!rowSlot.current) return;" in scan and "rowSlot.current = null;" in scan)
+          "if (!rowSlot.current) return;" in scan and "rowSlot.current = null;" in scan
+          and "if (!rowSlot.current || (loading.current && loadingSeq.current === loadSeq.current)) return;" in scan)
     check("после чужого листа рамка появляется вместе с просьбой вернуть строку",
           "hidden: rowHidden || !rowReady," in scan and "setRowReady(!rowHidden);" in scan)
     check("сдвиги, накопленные без рамки, — своему делу и разделу",
           "rowOwed.current.set(key, (rowOwed.current.get(key) ?? 0) + 1)" in scan and "owed.current++" not in read("src/RowFrame.tsx"))
     check("вернулись на рабочий лист — та же строка, а не первая запись",
-          "if (back ?? next) { putPlace((back ?? next)!);" in read("src/RowFrame.tsx"))
+          "return sheets.get(file) ?? (first ?" in read("src/scanrow.ts") and "placeFor(name, was, rowSheets.current" in scan)
     check("с чужого листа перелистнули на рабочий — накопленные сдвиги не пропали",
           scan.count("        leaveRow(to);\n        go(to);") == 2 and "if (rowPlace.current?.file !== state.files[to]) {" in scan)
     check("блок сменил размер — масштаб и строка прежние: просмотр по ссылке «скан» лист не увеличивает",
           'v.addHandler("resize", resized);' in read("src/RowFrame.tsx"))
-    check("лист не уезжает из блока: удержание Ctrl+↓ держат пределы",
-          "applyConstraints(instant)" in read("src/RowFrame.tsx"))
+    check("лист не уезжает из блока: удержание Ctrl+↓ останавливает последняя строка",
+          "Math.min(Math.max((mid - span.top) / span.height + by, 0), 1)" in read("src/RowFrame.tsx"))
     check("строка списка без скана на правке рамку тоже прячет",
           "scan.peek(r.scan_file ?? null, null, arch);" in lists)
     rust = read("src-tauri/src/main.rs")
     body = rust[rust.find("fn scan_row_remember("):]
     check("запись места строки память «Поиска» не сбрасывает",
           "keep_search_fresh(" in body[:body.find("\n}\n")] and "            scan_row_remember,\n" in rust)
+
+
+def incident_20261225_fokusirovanie() -> None:
+    """25.12.2026. Ответы на сборку 24.12: вернулись на прежний лист — в рамке не
+    та строка (Роман, п. 233): места листов помнил блок скана, а он при скрытии
+    скана, отдельном окне и перезапуске создаётся заново. Рамка сбивалась
+    масштабом и сдвигом скана (Роман, Нинель, п. 235). Порядок блоков «Смертей»
+    (Роман, п. 234). Вид — стенды s183, s184."""
+    frame, scan = strip_comments(read("src/RowFrame.tsx")), strip_comments(read("src/scan.tsx"))
+    check("строки листов — в настройке дела и раздела, а не в блоке скана (п. 233)",
+          "sheets: [...rowSheets.current.values()]" in scan and "rowSheets.current = new Map(got.sheets" in scan
+          and "useRef(new Map" not in frame)
+    check("рамка держится за точку листа: место на экране считается по ней при каждом движении (п. 235)",
+          "pixelFromPoint(new o.Point(a.x, a.y), current)" in frame and '["animation", "animation-finish", "rotate", "open"]' in frame)
+    check("мышь внутри рамки берётся у просмотрщика: колесо и щипок остаются ему",
+          'v.addHandler("canvas-drag", drag' in frame and "e.preventDefaultAction = true;" in frame
+          and '"canvas-scroll"' not in frame and '"canvas-pinch"' not in frame)
+    check("новый лист с рамкой на том же месте экрана — рамка показывается", "was.of === of" in frame and "box.of !== of" in frame)
+    death = read("src/DeathForm.tsx")
+    order = [death.find(x) for x in ("{confFolded && (", "<ConfessorBlock ", "{burialFolded && (", "data-burial-place>", "{witFolded && (", "data-death-witnesses>")]
+    check("«Смерти»: кто исповедовал — где погребён — свидетели (п. 234)", -1 not in order and order == sorted(order), str(order))
 
 
 def incident_20261224_slijanie_spiskov():
@@ -4879,6 +4901,7 @@ def incident_20261224_slijanie_spiskov():
     incident_20260918_razbor_stiraet_poslednyuyu_bukvu,
     incident_20260922_prichjt_bez_imeni,
     incident_20261216_ramka_stroki,
+    incident_20261225_fokusirovanie,
     incident_20261224_zhena_dvazhdy,
     incident_20261223_np_v_spiske,
 ]

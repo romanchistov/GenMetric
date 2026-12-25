@@ -4661,9 +4661,10 @@ def incident_20261216_ramka_stroki() -> None:
     check("сдвиги, накопленные без рамки, — своему делу и разделу",
           "rowOwed.current.set(key, (rowOwed.current.get(key) ?? 0) + 1)" in scan and "owed.current++" not in read("src/RowFrame.tsx"))
     check("вернулись на рабочий лист — та же строка, а не первая запись",
-          "return sheets.get(file) ?? (first ?" in read("src/scanrow.ts") and "placeFor(name, was, rowSheets.current" in scan)
+          "return sheets.get(file) ?? (first ?" in read("src/scanrow.ts") and "placeFor(name, rowPlace.current, rowSheets.current" in scan)
     check("с чужого листа перелистнули на рабочий — накопленные сдвиги не пропали",
-          scan.count("        leaveRow(to);\n        go(to);") == 2 and "if (rowPlace.current?.file !== state.files[to]) {" in scan)
+          "if (was && was.file !== name) {" in scan and "if (rowHiddenRef.current) return;" in scan
+          and "[rowHidden, detached, on, file, state, restoreRow]" in scan)
     check("блок сменил размер — масштаб и строка прежние: просмотр по ссылке «скан» лист не увеличивает",
           'v.addHandler("resize", resized);' in read("src/RowFrame.tsx"))
     check("лист не уезжает из блока: удержание Ctrl+↓ останавливает последняя строка",
@@ -4692,6 +4693,11 @@ def incident_20261225_fokusirovanie() -> None:
           'v.addHandler("canvas-drag", drag' in frame and "e.preventDefaultAction = true;" in frame
           and '"canvas-scroll"' not in frame and '"canvas-pinch"' not in frame)
     check("новый лист с рамкой на том же месте экрана — рамка показывается", "was.of === of" in frame and "box.of !== of" in frame)
+    # Ревьюер: перелистнули вперёд и сразу назад — листа в просмотрщике нет, а
+    # сохранение падало после записи («Не удалось сохранить» → дубль) или гасило
+    # окно. Живьём — стенд s185 (лист открывается 1,5 с).
+    check("листа в просмотрщике нет — рамка не стоит: сдвиг ждёт, пока он откроется",
+          "&& !!v.world.getItemAt(0);" in frame and 'v.addHandler("open", arrived);' in frame and "loaded, opened, row.slot" in frame)
     death = read("src/DeathForm.tsx")
     order = [death.find(x) for x in ("{confFolded && (", "<ConfessorBlock ", "{burialFolded && (", "data-burial-place>", "{witFolded && (", "data-death-witnesses>")]
     check("«Смерти»: кто исповедовал — где погребён — свидетели (п. 234)", -1 not in order and order == sorted(order), str(order))

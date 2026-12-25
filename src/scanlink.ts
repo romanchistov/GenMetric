@@ -106,7 +106,7 @@ export type ScanAct =
   /** Рамка строки: включена, переставлена, какая строка в ней. */
   | { kind: "rowon"; on: boolean }
   | { kind: "rowframe"; frame: RowFrame }
-  | { kind: "rowplace"; place: RowPlace; n: number; touched: boolean; before?: RowPlace }
+  | { kind: "rowplace"; slot: string; place: RowPlace; n: number; touched: boolean; before?: RowPlace }
   /** `at` — время нажатия по часам машины: очередь ставит по нему (п. 99). */
   | { kind: "type"; text: string; at?: number }
   /** Enter, Tab, Esc, Ctrl+Enter, нажатые в окне скана, — полю формы. */

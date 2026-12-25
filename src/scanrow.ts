@@ -44,10 +44,11 @@ export function framePx(f: RowFrame, b: RowBox): RowPx {
 /** Поля у края блока, чтобы границу было за что взять, px. */
 const PAD = 10;
 /** Рамку увели за край — где ей стоять, чтобы была видна целиком (доля
- *  блока); не помещается — видна её середина. */
+ *  блока). Не помещается — стоит, пока закрывает середину блока: иначе лист
+ *  прыгал бы от малой поправки. */
 export function inView(f: RowFrame, b: RowBox): number {
   const p = framePx(f, b), half = (p.h + Math.abs(p.right - p.left)) / 2 + PAD;
-  return (half * 2 >= b.hgt ? b.hgt / 2 : clamp(f.y * b.hgt, half, b.hgt - half)) / b.hgt;
+  return (half * 2 >= b.hgt ? clamp(f.y * b.hgt, b.hgt / 2 - half, b.hgt / 2 + half) : clamp(f.y * b.hgt, half, b.hgt - half)) / b.hgt;
 }
 
 /** Мышь внутри рамки. Рамка выше четырёх пятых блока — «внутри» нет: снаружи

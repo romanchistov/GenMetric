@@ -38,7 +38,7 @@ function sheetSpan(v: Viewer, osd: Osd, current: boolean): { top: number; height
 
 export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
   viewer: MutableRefObject<Viewer | null>; osd: () => Osd | null; row: ScanRow; loaded: string | null;
-  onFrame: (f: RowFrame) => void; onPlace: (p: RowPlace, n: number, touched: boolean, before?: RowPlace) => void;
+  onFrame: (f: RowFrame) => void; onPlace: (slot: string, p: RowPlace, n: number, touched: boolean, before?: RowPlace) => void;
 }) {
   /** Блок, лист и середина рамки в нём — как на экране сейчас. `of` — чьи:
    *  на новом листе рамка бывает ровно там же, а показать её надо заново. */
@@ -67,10 +67,17 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
    *  ждут его (п. 222); ушли на другой лист — ни к чему. */
   const late = useRef({ slot: "", page: -1, saved: 0, by: 0 });
 
+  /** Лист, на который рамка встала последним; выключили — забыт. */
+  const stood = useRef<string | null>(null);
+  /** Просмотрщик открыл лист. Перелистнули вперёд и сразу назад — `loaded`
+   *  прежний, а листа в просмотрщике какое-то время нет. */
+  const [opened, setOpened] = useState(0);
+
   /** Рамка стоит на открытом листе своего дела. */
   const placed = (): boolean => {
     const v = viewer.current, a = anchor.current, { row, loaded, shown } = now.current;
-    return shown && !!v && !!a && a.file === loaded && a.slot === row.slot && v.currentPage() === page.current;
+    return shown && !!v && !!a && a.file === loaded && a.slot === row.slot && v.currentPage() === page.current
+      && !!v.world.getItemAt(0);
   };
   /** Рамка ещё не встала на лист — отложить; false — стоит (или её нет). */
   const postpone = (saved: number, by: number): boolean => {
@@ -124,7 +131,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
     if (!p) return;
     held.current = p;
     lastY.current = p.sy!;
-    now.current.onPlace(p, applied.current, touched.current, before);
+    now.current.onPlace(now.current.row.slot, p, applied.current, touched.current, before);
   };
   /** Сдвинуть лист на `dx`, `dy` px от места, куда он едет. Не `panBy`:
    *  мгновенный тот считает от места на экране и съел бы недоеханное. */
@@ -215,6 +222,8 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
     v.addHandler("resize", resized);
     const events = ["animation", "animation-finish", "rotate", "open"] as const;
     events.forEach((e) => v.addHandler(e as "animation", measure));
+    const arrived = () => setOpened((n) => n + 1);
+    v.addHandler("open", arrived);
     const settled = () => report();
     v.addHandler("animation-finish", settled);
 
@@ -278,6 +287,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
     return () => {
       v.removeHandler("resize", resized);
       events.forEach((e) => v.removeHandler(e as "animation", measure));
+      v.removeHandler("open", arrived);
       v.removeHandler("animation-finish", settled);
       v.removeHandler("canvas-press", press as never);
       v.removeHandler("canvas-drag", drag as never);
@@ -291,33 +301,40 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
 
   // Встать на строку: запуск, другой лист или вкладка, конец правки записи.
   useEffect(() => {
+    if (!row.on) stood.current = null;
     if (!shown || !loaded) return;
     const { n, file, place, owed } = row.restore, v = viewer.current, o = osd();
     // Просьба — о листе, который ещё открывается.
-    if (!v || !o || file !== loaded || v.currentPage() !== page.current) return;
+    if (!v || !o || file !== loaded || v.currentPage() !== page.current || !v.world.getItemAt(0)) return;
     if (applied.current === n) {
       // Тот же лист открылся заново — вид вернуть.
       if (held.current?.file === loaded && placed()) { putPlace(held.current, true); measure(); }
-      return;
+    } else {
+      applied.current = n;
+      learn.current = LEARN_0;
+      touched.current = false;
+      const b = boxNow(v, o, false), span = sheetSpan(v, o, false);
+      if (place) putPlace(place);
+      else if (b && span) {
+        // Новый лист ниже блока: с верха его не открыть, но увести за край,
+        // куда увели прежний, нельзя.
+        if (stood.current !== null && stood.current !== loaded && span.height <= b.hgt) {
+          shift(v, o, 0, span.top - Math.min(Math.max(span.top, 0), b.hgt - span.height), true);
+        }
+        holdAt(v, o, inView({ ...now.current.frame, y: lastY.current ?? now.current.frame.y }, b) * b.hgt, false);
+      }
+      stood.current = loaded;
+      for (let i = 0; i < owed; i++) saved();
+      report();
+      measure();
     }
-    applied.current = n;
-    learn.current = LEARN_0;
-    touched.current = false;
-    if (place) putPlace(place);
-    else {
-      const b = boxNow(v, o, false);
-      if (b) holdAt(v, o, inView({ ...now.current.frame, y: lastY.current ?? now.current.frame.y }, b) * b.hgt, false);
-    }
-    for (let i = 0; i < owed; i++) saved();
-    report();
-    measure();
     // Отложенное, пока лист открывался, — после возврата строки.
     const l = late.current;
     late.current = { slot: "", page: -1, saved: 0, by: 0 };
     if (l.page !== page.current || l.slot !== row.slot) return;
     for (let i = 0; i < l.saved; i++) saved();
     if (l.by) liveRow.nudge?.(l.by, false);
-  }, [shown, loaded, row.slot, row.restore.n]);
+  }, [row.on, shown, loaded, opened, row.slot, row.restore.n]);
 
   if (!shown || !box || box.of !== of) return null;
   const p = framePx({ ...frame, y: box.mid / box.hgt }, box), w = box.w;

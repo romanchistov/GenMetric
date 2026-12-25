@@ -2993,10 +2993,11 @@ mod tests {
         // Кто исповедовал (п. 113): память причта, а не фамилий и людей.
         let confessor = PersonInput { role_code: "confessor".into(), sort_order: 50, surname: Some("Лесков".into()), first_name: Some("Павел".into()),
                                       rank: Some("иеромонахъ".into()), place: None, confession: None, death_cause: None, ..dead.clone() };
+        let priest = PersonInput { role_code: "clergy1".into(), sort_order: 60, surname: Some("Крестов".into()), rank: Some("священникъ".into()), ..confessor.clone() };
         let mut e = EntryInput {
             id: None, case_id: 1, section: 3, page: None, no_male: Some(1), no_female: None,
             event_day: None, event_month: None, event_year: Some(1897), rite_day: None, rite_month: None,
-            rite_year: Some(1897), note: None, uncertain: None, burial_place: Some("за оградой".into()), scan_file: None, persons: vec![dead, kin, confessor],
+            rite_year: Some(1897), note: None, uncertain: None, burial_place: Some("за оградой".into()), scan_file: None, persons: vec![dead, kin, confessor, priest],
         };
         let counts = |conn: &Connection| -> Vec<(String, String, i64)> {
             conn.prepare("SELECT kind, value, count FROM usage_stat WHERE scope = 'global'
@@ -3012,6 +3013,11 @@ mod tests {
         let one = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
         const CONFESSOR: &str = "SELECT coalesce(sum(uses), 0) FROM clergy_index WHERE iof LIKE '%Лесков%'";
         assert_eq!(one(CONFESSOR), 1);
+        // П. 238: подсказка людей вычитает причт — его память и строка людей
+        // без НП с тем же ИОФ и званием обязаны меняться вместе.
+        let pairs = || (one("SELECT coalesce(sum(uses), 0) FROM clergy_index"),
+                        one("SELECT coalesce(sum(p.uses), 0) FROM person_index p JOIN clergy_index c ON c.iof = p.iof AND c.rank = p.rank WHERE p.place = ''"));
+        assert_eq!(pairs(), (2, 2), "сохранили");
         assert_eq!(one("SELECT count(*) FROM usage_stat WHERE kind = 'surname' AND value = 'Лесков'"), 0);
         e.id = Some(saved.id);
         for _ in 0..3 {
@@ -3019,10 +3025,12 @@ mod tests {
         }
         assert_eq!(counts(&conn), once, "три пересохранения — частоты прежние");
         assert_eq!(one(CONFESSOR), 1, "и память причта тоже");
+        assert_eq!(pairs(), (2, 2), "пересохранили");
         delete_entry(&conn, saved.id).unwrap();
         assert_eq!(counts(&conn), before, "удаление снимает вклад записи");
         assert_eq!(one(CONFESSOR), 0);
-        assert_eq!(one("SELECT count(*) FROM person_index WHERE iof LIKE '%Лесков%'"), 0);
+        assert_eq!(one("SELECT count(*) FROM person_index WHERE iof LIKE '%Лесков%' OR iof LIKE '%Крестов%'"), 0);
+        assert_eq!(pairs(), (0, 0), "удалили");
         let typo: i64 = conn.query_row("SELECT count(*) FROM lookup WHERE value = 'головая бол'", [], |r| r.get(0)).unwrap();
         assert_eq!(typo, 0, "опечатка удалённой записи ушла из перечня");
         std::mem::drop(conn);

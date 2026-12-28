@@ -97,6 +97,8 @@ fn complete(row: &mut Row, patr: Option<String>, surname: Option<String>, place:
     let syn = super::synonyms::synonyms();
     if let Some(p) = &patr {
         row.words.push(normalize_name(p));
+        // Как в `Row::keyed`: прежний «Стафеев» — тот же «Стафеевич» (п. 241).
+        let p = &crate::records::patr_modern_by_ending(p);
         row.patr_n = syn.patronymic(&normalize_name(p));
     }
     if let Some(s) = &surname {

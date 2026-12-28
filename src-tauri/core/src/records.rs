@@ -693,6 +693,17 @@ pub fn patr_modern_by_ending(word: &str) -> String {
     letters[..letters.len() - cut].iter().collect::<String>() + add
 }
 
+/// Современное слова на месте отчества, которого словарь отчеств не знает.
+/// Второе имя («Анна Екатерина Шмидт») — как есть, а не «Екатеринична», и
+/// оставленное «как в книге» тоже (ревьюер 28.12.2026).
+fn unknown_patr_modern(conn: &Connection, word: &str) -> Result<String, String> {
+    let second_name: bool = conn
+        .query_row("SELECT EXISTS (SELECT 1 FROM name_form WHERE kind IN ('name','variant') AND form_norm = ?1)",
+                   [normalize_name(word)], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    Ok(if second_name { word.trim_end_matches('ъ').to_string() } else { patr_modern_by_ending(word) })
+}
+
 /// После слова на месте отчества есть фамилия — одно слово или несколько:
 /// с буквы, не продолжение фамилии скобкой («Иванов (Петров)») и не
 /// заглушка («Иван Пискарев ?» — как раньше, фамилия «Пискарев ?»): п. 198.
@@ -1016,7 +1027,7 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             // «Ивановны» по окончанию выходила мужской); его даёт имя или роль.
             // Современное — по окончанию (п. 241).
             out.patronymic = Some(first_rest.to_string());
-            out.patronymic_modern = Some(patr_modern_by_ending(first_rest));
+            out.patronymic_modern = Some(unknown_patr_modern(conn, first_rest)?);
             // Пол, выбранный человеком в окне сверки отчества (имя пола не дало).
             if out.gender.is_none() {
                 out.gender = book_gender;
@@ -1066,15 +1077,8 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             // похожее на отчество: частица («фон Мекк») и второе имя остаются
             // в фамилии, как раньше (ревьюер 21.12.2026).
             if after_patr_surname(rest) {
-                // Второе имя («Анна Екатерина Шмидт») — как есть, а не
-                // «Екатеринична» (ревьюер 28.12.2026).
-                let second_name: bool = conn
-                    .query_row("SELECT EXISTS (SELECT 1 FROM name_form WHERE kind IN ('name','variant') AND form_norm = ?1)",
-                               [normalize_name(first_rest)], |r| r.get(0))
-                    .map_err(|e| e.to_string())?;
                 out.patronymic = Some(first_rest.to_string());
-                out.patronymic_modern = Some(if second_name { first_rest.trim_end_matches('ъ').to_string() }
-                                             else { patr_modern_by_ending(first_rest) });
+                out.patronymic_modern = Some(unknown_patr_modern(conn, first_rest)?);
                 rest = &rest[1..];
             }
         }
@@ -3355,6 +3359,9 @@ mod tests {
             let two = parse_iof_in(&conn, iof).unwrap();
             assert_eq!((two.patronymic.as_deref(), two.patronymic_modern.as_deref(), two.surname.is_some()), (Some(second), Some(second), true), "{iof}");
         }
+        save("patr", "Екатерина", Some("Екатерина"), None);
+        assert_eq!(parse_iof_in(&conn, "Анна Екатерина Шмидт").unwrap().patronymic_modern.as_deref(), Some("Екатерина"),
+                   "второе имя, оставленное «как в книге»");
         save("patr", "Фетисонов", Some("Фетисонов"), None);
         let p = parse_iof_in(&conn, "Гаврюша Фетисонов Кулаев").unwrap();
         assert_eq!((p.patronymic.as_deref(), p.patronymic_modern.as_deref(), p.surname.as_deref(), p.patr_unknown.as_deref(),

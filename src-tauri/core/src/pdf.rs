@@ -5,7 +5,8 @@
 //! картинка JPEG, текста и векторной графики нет. Роман 20.10: у всех его
 //! PDF «каждая страница документа — это одна цельная фотография». Поэтому
 //! страницу не рисуем: находим её картинку и отдаём окну байты JPEG как
-//! есть. Страница без картинки, с несколькими картинками или с картинкой не
+//! есть. Пустые слои сжатых PDF (Ghostscript: фото, поверх — слой с маской,
+//! в которой ничего нет; п. 242, 28.12.2026) не в счёт. Страница без картинки, с несколькими картинками или с картинкой не
 //! в JPEG — лист с пометкой «показать не может».
 //!
 //! Движка PDF здесь нет — только то, что нужно для поиска картинок:
@@ -881,6 +882,7 @@ impl<'a> Doc<'a> {
         if !matches!(xobj, Obj::Dict(_)) { return Err(none()) }
         let mut images = Vec::new();
         self.images_in(xobj, &mut images, &mut HashSet::new(), 0)?;
+        let images = self.painted(images)?;
         if images.is_empty() {
             return Err(none());
         }
@@ -918,6 +920,58 @@ impl<'a> Doc<'a> {
 }
 
 impl Doc<'_> {
+    /// Только то, что видно на странице (Алексей, Windows, 26.12.2026: «на
+    /// странице 3 картинки»). Маска другой картинки — не картинка; слой, у
+    /// которого маска пустая, ничего не рисует. Маска не пустая или её не
+    /// разобрать — слой остаётся в счёте, и страница честно не показывается:
+    /// в нём может быть написанное.
+    fn painted(&mut self, images: Vec<(Option<u32>, Obj)>) -> Result<Vec<Obj>, String> {
+        let masks: HashSet<u32> = images.iter()
+            .flat_map(|(_, o)| [o.get("Mask"), o.get("SMask")])
+            .filter_map(|m| if let Some(Obj::Ref(n)) = m { Some(*n) } else { None }).collect();
+        let mut out = Vec::new();
+        for (n, o) in images {
+            if n.is_some_and(|n| masks.contains(&n)) { continue }
+            let mask = match o.get("Mask") {
+                Some(m @ Obj::Ref(_)) => Some(self.resolve(&m.clone(), 0)?),
+                _ if matches!(o.get("ImageMask"), Some(Obj::Bool(true))) => Some(o.clone()),
+                _ => None,
+            };
+            if let Some(m) = mask {
+                if self.blank_mask(&m)? { continue }
+            }
+            out.push(o);
+        }
+        Ok(out)
+    }
+
+    /// Маска CCITT G4, в которой все строки белые: каждая — один бит «1»
+    /// (как предыдущая). Белое — «не рисовать».
+    fn blank_mask(&mut self, m: &Obj) -> Result<bool, String> {
+        let Obj::Stream(_, start) = m else { return Ok(false) };
+        let one = |o: Option<&Obj>| match o {
+            Some(Obj::Arr(a)) if a.len() == 1 => a.first().cloned(),
+            Some(Obj::Arr(_)) | None => None,
+            Some(o) => Some(o.clone()),
+        };
+        if one(m.get("Filter")).as_ref().and_then(Obj::name) != Some("CCITTFaxDecode") { return Ok(false) }
+        let Some(p) = one(m.get("DecodeParms")) else { return Ok(false) };
+        let p = self.resolve(&p, 0)?;
+        let inverted = matches!(p.get("BlackIs1"), Some(Obj::Bool(true)))
+            || !matches!(m.get("Decode"), None | Some(Obj::Null)) && m.get("Decode") != Some(&Obj::Arr(vec![Obj::Num(0.0), Obj::Num(1.0)]));
+        if inverted || p.get("K").and_then(Obj::num).unwrap_or(0.0) >= 0.0 { return Ok(false) }
+        let Some(rows) = m.get("Height").cloned() else { return Ok(false) };
+        let rows = self.resolve(&rows, 0)?.num().unwrap_or(0.0) as usize;
+        let (n, start) = (rows.div_ceil(8), *start);
+        if rows == 0 || rows > 100_000 || self.stream_len(m, start, self.data)? < n { return Ok(false) }
+        if !self.ensure(start, start + n) {
+            return Err(MORE.into());
+        }
+        let Some(b) = self.data.get(start..start + n) else { return Ok(false) };
+        let tail = if rows % 8 == 0 { 0xFF } else { 0xFFu8 << (8 - rows % 8) };
+        Ok(b[..n - 1].iter().all(|x| *x == 0xFF) && b[n - 1] & tail == tail)
+    }
+
     /// Картинки словаря /XObject. В рисунок (Form) — заглядываем: MuPDF
     /// оборачивает фотографию страницы в два рисунка, «страница — не одна
     /// картинка» (Мария, macOS, 10.12.2026). Рисунок без картинок (текст,
@@ -926,7 +980,7 @@ impl Doc<'_> {
     /// же рисунок много раз, иначе давали k⁵ обходов — злой файл в 3 КБ
     /// разбирался минуты (ревьюер 10.12.2026); и одна картинка двумя путями
     /// не считается за две.
-    fn images_in(&mut self, xobj: Obj, out: &mut Vec<Obj>, seen: &mut HashSet<u32>, depth: usize) -> Result<(), String> {
+    fn images_in(&mut self, xobj: Obj, out: &mut Vec<(Option<u32>, Obj)>, seen: &mut HashSet<u32>, depth: usize) -> Result<(), String> {
         let Obj::Dict(items) = xobj else { return Ok(()) };
         for (_, v) in items {
             if let Obj::Ref(n) = v {
@@ -934,7 +988,7 @@ impl Doc<'_> {
             }
             let o = self.resolve(&v, 0)?;
             match o.get("Subtype").and_then(Obj::name) {
-                Some("Image") => out.push(o),
+                Some("Image") => out.push((if let Obj::Ref(n) = v { Some(n) } else { None }, o)),
                 Some("Form") if depth < 4 => {
                     let Some(res) = o.get("Resources").cloned() else { continue };
                     let res = self.resolve(&res, 0)?;
@@ -1098,6 +1152,55 @@ pub(crate) mod tests {
         assert_eq!(u16::from_be_bytes([kept[30], kept[31]]), 1);
         assert_eq!(&kept[38..], &theirs[2..]);
         assert_eq!(oriented(JPEG.to_vec(), 270)[31], 8);
+    }
+
+    /// Страница сжатого PDF (Алексей, 26.12.2026, п. 242): фото JPEG, поверх —
+    /// слой Flate с маской CCITT, маска — третьей строкой в /XObject.
+    fn layered(mask: &[u8], more: &str) -> Vec<u8> {
+        let stream = |head: String, data: &[u8]| {
+            let mut b = format!("<< /Subtype /Image {head} /Length {} >>\nstream\r\n", data.len()).into_bytes();
+            b.extend_from_slice(data);
+            b.extend_from_slice(b"\r\nendstream");
+            b
+        };
+        sample_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Resources << /XObject << /R9 4 0 R /R10 5 0 R /R11 6 0 R >> >> >>".to_vec(),
+            stream("/Width 641 /Height 1020 /Filter /DCTDecode".into(), JPEG),
+            stream(format!("/ImageMask true /Width 2565 /Height 20 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 2565 {more} >>"), mask),
+            stream("/Width 641 /Height 1021 /Filter /FlateDecode /Mask 5 0 R".into(), b"x"),
+        ], 1)
+    }
+
+    #[test]
+    fn blank_layers_of_compressed_pdf() {
+        let blank = [0xFF, 0xFF, 0xF0, 0x01, 0x00, 0x10];
+        let pdf = layered(&blank, "");
+        let got = pages(&pdf).unwrap();
+        let Page::Jpeg { offset, len, .. } = got[0] else { panic!("{:?}", got[0]) };
+        assert_eq!(&pdf[offset as usize..(offset + len) as usize], JPEG);
+        // В маске что-то есть или она вывернута — без слоя показывать нельзя.
+        for (mask, more) in [(&[0xFF, 0x7F, 0xF0, 0x01, 0x00, 0x10][..], ""), (&blank[..], "/BlackIs1 true"), (&[0xFF][..], "")] {
+            assert_eq!(pages(&layered(mask, more)).unwrap()[0], Page::Unsupported("на странице 2 картинки".into()), "{mask:?} {more}");
+        }
+    }
+
+    /// Файл человека: `GENMETRIC_PDF=путь cargo test -p genmetric-core pdf_real -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn pdf_real() {
+        let Ok(path) = std::env::var("GENMETRIC_PDF") else { return };
+        let t = std::time::Instant::now();
+        let got = index_file(Path::new(&path)).unwrap();
+        let shown = got.iter().filter(|p| matches!(p, Page::Jpeg { .. })).count();
+        eprintln!("{} страниц, показать можно {shown}, за {:?}", got.len(), t.elapsed());
+        for p in got.iter().filter(|p| matches!(p, Page::Unsupported(_))).take(5) { eprintln!("{p:?}"); }
+        for p in [got.first(), got.get(got.len() / 2), got.last()].into_iter().flatten() {
+            if let Page::Jpeg { offset, len, .. } = p {
+                assert_eq!(&read_jpeg(Path::new(&path), *offset, *len).unwrap()[..2], &[0xFF, 0xD8]);
+            }
+        }
     }
 
     #[test]

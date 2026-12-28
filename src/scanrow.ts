@@ -140,7 +140,11 @@ export function nextRow(f: RowFrame, at: number, was: RowLearn): { by: number; f
 /** Место строки на листе — вернуть её в рамку после правки и перезапуска.
  *  `sy` — где она стояла на экране (доля блока; у сборки 24.12 её нет),
  *  `done` — на листе уже сохраняли. */
-export type RowPlace = { file: string; x: number; y: number; zoom: number; rot: number; sy?: number; done?: boolean };
+export type RowPlace = { file: string; x: number; y: number; zoom: number; rot: number; sy?: number; done?: boolean;
+  /** Сохранили запись, и рамка ушла на следующую строку, — где была эта
+   *  запись. Рамку тронули руками — снимается: человек уже на новой строке. */
+  last?: RowSpot };
+export type RowSpot = { x: number; y: number; zoom: number; rot: number; sy?: number };
 
 /** Что помнится у дела и раздела: рамка, строка в ней, первая запись
  *  последнего начатого листа (туда рамка встаёт на новом) и строки листов. */
@@ -156,13 +160,20 @@ export function keepSheet(sheets: Map<string, RowPlace>, p: RowPlace): void {
   while (sheets.size > SHEETS_MAX) sheets.delete(sheets.keys().next().value!);
 }
 
+/** Сохранили запись на листе `file` — прежние листы закончены: вернутся на них
+ *  — в рамке последняя набранная запись, а не пустое место под ней (Нинель
+ *  28.12.2026, п. 244). Пока на новом не сохранили, прежний ждёт следующую. */
+export function closeSheets(sheets: Map<string, RowPlace>, file: string): void {
+  for (const [k, { last, ...p }] of sheets) if (last && k !== file) sheets.set(k, { ...p, ...last });
+}
+
 /** Какую строку показать на листе: свою, а на новом — где была первая запись
  *  прошлого, в масштабе, с которого ушли (`view`). Ничего не известно — null:
  *  рамка остаётся на экране, где была. */
 export function placeFor(file: string, place: RowPlace | null, sheets: Map<string, RowPlace>, first: RowPlace | null,
                          view: { zoom: number; rot: number } | null = null): RowPlace | null {
   if (place?.file === file) return place;
-  return sheets.get(file) ?? (first ? { ...first, zoom: view?.zoom ?? first.zoom, rot: view?.rot ?? first.rot, file, done: undefined } : null);
+  return sheets.get(file) ?? (first ? { ...first, zoom: view?.zoom ?? first.zoom, rot: view?.rot ?? first.rot, file, done: undefined, last: undefined } : null);
 }
 
 /** Настройка дела — из строки; чужое и битое не берётся. */
@@ -171,8 +182,9 @@ export function readRow(text: string | null | undefined): RowMemory {
     const v = JSON.parse(text || "{}") as { frame?: RowFrame; place?: RowPlace; first?: RowPlace; sheets?: RowPlace[] };
     const num = (...n: unknown[]) => n.every((x) => typeof x === "number" && Number.isFinite(x));
     const f = v.frame;
+    const spot = (p: RowSpot) => num(p.x, p.y, p.zoom, p.rot) && p.zoom > 0 && (p.sy === undefined || num(p.sy));
     const good = (p?: RowPlace | null): p is RowPlace =>
-      !!p && typeof p.file === "string" && num(p.x, p.y, p.zoom, p.rot) && p.zoom > 0 && (p.sy === undefined || num(p.sy));
+      !!p && typeof p.file === "string" && spot(p) && (p.last === undefined || (!!p.last && spot(p.last)));
     return {
       frame: f && num(f.h, f.y, f.tilt) && f.h > 0 && f.h <= 1
         ? { h: f.h, y: clamp(f.y, 0, 1), tilt: clamp(f.tilt, -1, 1), step: num(f.step) && f.step! > 0 && f.step! <= 1 ? f.step : null } : null,

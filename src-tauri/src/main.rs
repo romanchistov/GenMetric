@@ -2913,11 +2913,19 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
             let found = files.iter()
                 .filter_map(|f| genmetric_core::cases::moved_name(moved.as_ref(), f))
                 .filter(|f| genmetric_core::scans::sheet_file(Path::new(&dir), f).is_ok_and(|p| p.is_file())).count();
-            if found == 0 {
+            // Прежней папки нет (переименовали, удалили, отключён диск) — отказ
+            // оставил бы дело без сканов навсегда (Светлана, 27.12.2026,
+            // п. 243): тогда — вопрос.
+            let gone = found == 0 && !Path::new(&before).is_dir();
+            if found == 0 && !gone {
                 return Err(fail(format!("Сканов у записей дела — {}, они из папки «{before}»; в «{dir}» не найдено ни одного. Папка не изменена.", files.len())));
             }
             if found < files.len() && force != Some(true) {
-                return Ok(ScanState { confirm: Some(format!("В «{dir}» найдено {found} из {} сканов записей дела. Остальные записи останутся без скана, пока их файлы не появятся в этой папке.", files.len())),
+                return Ok(ScanState { confirm: Some(if gone {
+                                          format!("Прежняя папка сканов «{before}» не открывается, а в «{dir}» нет ни одного из {} сканов записей дела: файлы ищутся по именам. Записи останутся без скана, пока файлы с прежними именами не появятся в этой папке.", files.len())
+                                      } else {
+                                          format!("В «{dir}» найдено {found} из {} сканов записей дела. Остальные записи останутся без скана, пока их файлы не появятся в этой папке.", files.len())
+                                      }),
                                       // Папка — окну, чтобы оно могло спросить и повторить с `force`.
                                       ..scan_empty(Some(dir.clone()), None) });
             }

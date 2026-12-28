@@ -1546,10 +1546,6 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
   background-image: linear-gradient(rgba(30, 60, 100, 0.3), rgba(30, 60, 100, 0.3));
 }
 
-/* «Отнести к имени» после «Оставить как в книге» (п. 140). */
-.keeprelate { margin: 0.5em 0; }
-.keeprelate button { white-space: normal; text-align: left; width: 100%; }
-
 /* «Кто исповедовал», «Свидетели», «Где погребён» (п. 113): развёрнутый блок —
    на всю ширину, свёрнутые соседи встают в ряд, сколько помещается. */
 .foldrow { display: flex; flex-wrap: wrap; column-gap: 0.5em; }

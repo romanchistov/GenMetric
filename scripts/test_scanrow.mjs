@@ -1,6 +1,6 @@
 // Рамка строки на скане (src/scanrow.ts, src/keys.ts). Запуск:
 //     node --experimental-strip-types scripts/test_scanrow.mjs
-import { LEARN_0, MIN_PX, SHEETS_MAX, defaultFrame, dragFrame, framePx, inView, inside, keepSheet, nextRow, placeFor, readRow } from "../src/scanrow.ts";
+import { LEARN_0, MIN_PX, SHEETS_MAX, closeSheets, defaultFrame, dragFrame, framePx, inView, inside, keepSheet, nextRow, placeFor, readRow } from "../src/scanrow.ts";
 import { rowStep } from "../src/keys.ts";
 
 let ok = 0, fail = 0;
@@ -135,6 +135,17 @@ check("битый лист в перечне не берётся", readRow(JSON.
   check("ничего не известно — рамка остаётся, где на экране", placeFor("в", null, m, null), null);
   for (let i = 0; i < SHEETS_MAX + 5; i++) keepSheet(m, at(`л${i}`, 0));
   check("помнится не больше 300 листов, забыты давние", [m.size, m.has("а"), m.has(`л${SHEETS_MAX + 4}`)], [SHEETS_MAX, false, true]);
+}
+{
+  const { file: _, ...spot } = { ...place, y: 0.2, sy: 0.4 };
+  const ended = { ...place, y: 0.3, done: true, last: spot };
+  check("последняя запись листа переживает перезапуск", readRow(JSON.stringify({ sheets: [ended] })).sheets, [ended]);
+  check("битая последняя запись — лист не берётся", readRow(JSON.stringify({ sheets: [{ ...place, last: { x: 1 } }, { ...place, last: null }] })).sheets, []);
+  const m = new Map([["а", { ...ended, file: "а" }], ["б", { ...ended, file: "б" }], ["в", { ...place, file: "в" }]]);
+  closeSheets(m, "б");
+  check("сохранили на другом листе — на прежнем последняя запись, свой и нетронутый как были (п. 244)", [m.get("а"), m.get("б"), m.get("в")],
+        [{ ...place, file: "а", y: 0.2, done: true, sy: 0.4 }, { ...ended, file: "б" }, { ...place, file: "в" }]);
+  check("новый лист последнюю запись прошлого не получает", placeFor("г", null, m, ended).last, undefined);
 }
 check("пусто и битое — рамка по умолчанию", [readRow(null), readRow("{"), readRow('{"frame":{"h":5,"y":0,"tilt":0},"place":{"file":1}}')],
       Array(3).fill({ frame: null, place: null, first: null, sheets: [] }));

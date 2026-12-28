@@ -7,7 +7,7 @@ import { focusNextField } from "./focus";
 import { fullPath, pageForSheet, panStep, pdfPage, sheetLabel, viaRust, zoomFactor } from "./page";
 import { listen, send, type ScanAct, type ScanRow, type ScanSync, type ScanView } from "./scanlink";
 import { RowOverlay, liveRow } from "./RowFrame";
-import { defaultFrame, keepSheet, placeFor, readRow, type RowFrame, type RowPlace } from "./scanrow";
+import { closeSheets, defaultFrame, keepSheet, placeFor, readRow, type RowFrame, type RowPlace } from "./scanrow";
 import { ask } from "./ask";
 
 /**
@@ -922,6 +922,7 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
         // Первая запись нового листа — где встать рамке на следующем. Вернулись
         // на начатый и дописали — место прежнее.
         if (before && !rowSheets.current.get(before.file)?.done) rowFirst.current = before;
+        if (before) closeSheets(rowSheets.current, before.file);
         if (touched || rowSheets.current.has(p.file)) keepSheet(rowSheets.current, before ? { ...p, done: true } : p);
         rememberRow();
       },
@@ -1763,7 +1764,7 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
           <button type="button" className={scan.row.on ? "toggle small on" : "toggle small"} data-scan-row
                   aria-pressed={scan.row.on} {...keep} onClick={() => scan.setRowOn(!scan.row.on)}
                   title={`${scan.row.on ? "Убрать рамку" : "Рамка вокруг строки, которую набираете"}. Поставьте её мышью на запись; после сохранения она сама перейдёт на следующую. Подправить — ${ROW_KEY}. Высота и наклон — мышью за края рамки`}>
-            <span className="long">Фокусирование</span><span className="short" aria-hidden>▭</span>
+            <span className="long">фокусирование</span><span className="short" aria-hidden>▭</span>
           </button>
           {!scan.row.on && <button type="button" className={scan.keepPlace ? "toggle small on" : "toggle small"} data-scan-keep
                   aria-pressed={scan.keepPlace} {...keep} onClick={() => scan.setKeepPlace(!scan.keepPlace)}
@@ -1822,7 +1823,7 @@ export function ScanPane({ windowed = false, onView }: { windowed?: boolean; onV
               <span>{PREV_SHEET_KEY} — предыдущий разворот</span>
               <span>{PAN_KEY} — двигать лист (удержание — быстрее)</span>
               <span>{ZOOM_KEY} — крупнее и мельче</span>
-              <span>{ROW_KEY} — подправить рамку («Фокусирование»)</span>
+              <span>{ROW_KEY} — подправить рамку («фокусирование»)</span>
               <span>номер разворота — щёлкните по числу, наберите, Enter</span>
               <span>колесо мыши — крупнее и мельче, перетаскивание — двигать</span>
             </span>

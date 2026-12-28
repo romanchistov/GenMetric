@@ -610,7 +610,9 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
             // «ИФ» жены — из памяти, если подставили её (Роман 15.10.2026).
             nameSurname: chosen || !m.iof ? !!wife.name_surname : m.nameSurname,
             place: wife.place ?? m.place,
-            rank: wife.rank ?? m.rank,
+            // Звание — «законная жена его», как у матери из подсказки, а не из
+            // прежней записи («крестьянская жена»; Мария 27.12.2026, п. 249).
+            rank: editingId === null ? (chosen ? MOTHER_RANK : m.rank || MOTHER_RANK) : wife.rank ?? m.rank,
             // Вероисповедание жены — из памяти, если подставили её (Олег, Роман
             // 02.12.2026, п. 69: католичка у второго ребёнка пары снова
             // становилась «православного»). Замок поля этому не мешает: он

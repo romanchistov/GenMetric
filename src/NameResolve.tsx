@@ -128,7 +128,7 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
            kind={`resolve-${kind}`} onClose={relate ? back : onCancel}>
       <p className="hint">
         {relate
-          ? `«${word}» останется в записи как в книге. В «Поиске» оно объединится с выбранным ${kind === "patr" ? "отчеством" : "именем"}.`
+          ? `«${word}» останется в записи как в книге. В «Поиске» оно объединится с выбранным ${kind === "patr" ? "отчеством" : "именем"}, а если нажать «Ни к какому» — ни с каким.`
           : kind === "patr"
           ? "Отчества с таким написанием в справочнике нет. Выберите, какое имелось в виду, — в записи останется пометка, как было в документе."
           : "Имени с таким написанием в справочнике нет. Выберите, какое имелось в виду, — в записи останется пометка «Имя в документе», и в следующий раз программа подставит его сама."}
@@ -166,13 +166,6 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
           </li>
         ))}
       </ul>
-      {relate && onKeep && (
-        <div className="keeprelate" data-keep-relate>
-          <button type="button" className="toggle" data-keep-relate-none onClick={() => onKeep(relate.sex, null)}>
-            Ни к какому — в «Поиске» не объединится с другими написаниями
-          </button>
-        </div>
-      )}
       {sexAsked && !relate && onKeep && (
         <div className="field sexline" data-keep-sex>
           <label>Пол</label>
@@ -183,10 +176,18 @@ export default function NameResolve({ word, kind, gender, onPick, onCancel, onNo
           </div>
         </div>
       )}
-      <div className="modalbar">
-        <button type="button" className="primary" disabled={!shown[active]} onClick={pick}>
+      <div className="modalbar" data-keep-relate={relate ? "" : undefined}>
+        <button type="button" className={relate && !shown.length ? "toggle" : "primary"} disabled={!shown[active]} onClick={pick}>
           {relate ? "Отнести" : "Запомнить"}
         </button>
+        {/* Обычная кнопка в ряду, а без похожих — главная: длинную строку над
+            кнопками приняли за предупреждение (Надежда 27.12.2026, п. 251). */}
+        {relate && onKeep && (
+          <button type="button" className={shown.length ? "toggle" : "primary"} data-keep-relate-none
+                  onClick={() => onKeep(relate.sex, null)}>
+            Ни к какому
+          </button>
+        )}
         {onKeep && !sexAsked && !relate && (
           <button type="button" className="toggle" data-keep-as-is
                   onClick={() => (askSex ? setSexAsked(true) : keep(null))}>

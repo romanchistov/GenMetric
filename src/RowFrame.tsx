@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { ScanRow } from "./scanlink";
-import { LEARN_0, dragFrame, framePx, inView, inside, nextRow, type RowBox, type RowFrame, type RowPart, type RowPlace } from "./scanrow";
+import { LEARN_0, dragFrame, framePx, inView, inside, nextRow, type RowBox, type RowFrame, type RowPart, type RowPlace, type RowSpot } from "./scanrow";
 
 /**
  * «Фокусирование» — рамка строки на скане (Олег 16.12.2026, Роман 25.12.2026;
@@ -12,6 +12,10 @@ import { LEARN_0, dragFrame, framePx, inView, inside, nextRow, type RowBox, type
  * рамки перехватывается у самого просмотрщика (`canvas-drag`): колесо и щипок
  * остаются ему.
  */
+
+/** Ручки наклона — не у самого края: на Mac полоса прокрутки окна ложится
+ *  поверх скана и закрывала правую (Нинель 28.12.2026, п. 247). */
+const GRIP_IN = 18;
 
 type Viewer = import("openseadragon").Viewer;
 type Osd = typeof import("openseadragon");
@@ -61,6 +65,8 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
   const page = useRef(-1);
   /** Последнее известное место: блок сменил размер — вернуть его. */
   const held = useRef<RowPlace | null>(null);
+  /** Где только что сохранённая запись; рамку тронули руками — null (п. 244). */
+  const lastRow = useRef<RowSpot | null>(null);
   /** Какая просьба «вернуть строку» выполнена. */
   const applied = useRef(-1);
   /** Сохранили или нажали Ctrl+стрелку, пока лист ещё открывается, — сдвиги
@@ -127,10 +133,11 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
     return { file: now.current.loaded!, x: at.x, y: at.y, zoom: v.viewport.getZoom(false), rot: v.viewport.getRotation(), sy: mid / s.y };
   };
   const report = (before?: RowPlace) => {
-    const p = placeNow();
-    if (!p) return;
-    held.current = p;
-    lastY.current = p.sy!;
+    const at = placeNow();
+    if (!at) return;
+    const p: RowPlace = lastRow.current ? { ...at, last: lastRow.current } : at;
+    held.current = at;
+    lastY.current = at.sy!;
     now.current.onPlace(now.current.row.slot, p, applied.current, touched.current, before);
   };
   /** Сдвинуть лист на `dx`, `dy` px от места, куда он едет. Не `panBy`:
@@ -175,6 +182,8 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
     moveRow(r.by, false);
     // Лист мог кончиться — это не поправка шага.
     learn.current = { ...r.learn, expect: at() };
+    const { file: _, ...spot } = was;
+    lastRow.current = spot;
     report(was);
   };
 
@@ -186,6 +195,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
     liveRow.nudge = (by, instant) => {
       if (postpone(0, by)) return;
       moveRow(by * now.current.frame.h, instant);
+      lastRow.current = null;
       report();
     };
     liveRow.zoom = (factor, instant) => {
@@ -257,6 +267,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
         const span = sheetSpan(v, o, true), y = dragFrame(grab.from, grab.box, "all", dy).y * grab.box.hgt;
         holdAt(v, o, span ? Math.min(Math.max(y, span.top), span.top + span.height) : y, true);
         touched.current = true;
+        lastRow.current = null;
         measure();
       } else {
         shift(v, o, grab.last - e.position.x, 0, true);
@@ -313,6 +324,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
       applied.current = n;
       learn.current = LEARN_0;
       touched.current = false;
+      lastRow.current = place?.last ?? null;
       const b = boxNow(v, o, false), span = sheetSpan(v, o, false);
       if (place) putPlace(place);
       else if (b && span) {
@@ -364,6 +376,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
         // Рамку переставили — ждать от неё прежнего места нельзя.
         learn.current = LEARN_0;
         touched.current = true;
+        lastRow.current = null;
         now.current.onFrame(next);
         report();
       };
@@ -389,8 +402,8 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
             d={`M0 0H${w}V${box.hgt}H0Z M0 ${p.left}L${w} ${p.right}V${p.right + p.h}L0 ${p.left + p.h}Z`} />
       {edge("top", 0, -3)}
       {edge("bottom", p.h, 3)}
-      <rect className="rowgrip" data-row-part="left" {...grip(1, p.left)} onPointerDown={grab("left")}><title>Наклон: левый конец</title></rect>
-      <rect className="rowgrip" data-row-part="right" {...grip(w - 10, p.right)} onPointerDown={grab("right")}><title>Наклон: правый конец</title></rect>
+      <rect className="rowgrip" data-row-part="left" {...grip(GRIP_IN, p.left)} onPointerDown={grab("left")}><title>Наклон: левый конец</title></rect>
+      <rect className="rowgrip" data-row-part="right" {...grip(w - 9 - GRIP_IN, p.right)} onPointerDown={grab("right")}><title>Наклон: правый конец</title></rect>
     </svg>
   );
 }

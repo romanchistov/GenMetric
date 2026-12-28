@@ -4703,6 +4703,31 @@ def incident_20261225_fokusirovanie() -> None:
     check("«Смерти»: кто исповедовал — где погребён — свидетели (п. 234)", -1 not in order and order == sorted(order), str(order))
 
 
+def incident_20261228_otvety() -> None:
+    """28.12.2026. Ответы на 1.1 и сборку 25.12 (спека 2026-12-28-otvety-testirovshchikov):
+    сжатый PDF не показывался, папку сканов после переименования было не выбрать,
+    рамка на прежнем листе вставала под последней записью. Вид — стенд s187."""
+    pdf = read("src-tauri/core/src/pdf.rs")
+    check("PDF: пустые слои не в счёт, слой с написанным — прежний отказ (п. 242)",
+          "let images = self.painted(images)?;" in pdf and "fn blank_layers_of_compressed_pdf()" in pdf)
+    main = strip_comments(read("src-tauri/src/main.rs"))
+    check("прежней папки сканов нет на диске — вопрос, а не отказ (п. 243)",
+          "let gone = found == 0 && !Path::new(&before).is_dir();" in main and "if found == 0 && !gone {" in main)
+    frame, scan = strip_comments(read("src/RowFrame.tsx")), strip_comments(read("src/scan.tsx"))
+    check("сохранили на новом листе — на прежних в рамке последняя запись (п. 244)",
+          "closeSheets(rowSheets.current, before.file)" in scan and "lastRow.current = spot;" in frame)
+    check("рамку тронули мышью или клавишей — это уже новая строка (п. 244)",
+          frame.count("lastRow.current = null;") == 3)
+    check("ручки наклона не у края: там полоса прокрутки окна на Mac (п. 247)",
+          "grip(GRIP_IN, p.left)" in frame and "grip(w - 9 - GRIP_IN, p.right)" in frame)
+    check("мать по отцу в новой записи — «законная жена его», а не звание из памяти (п. 249)",
+          "rank: editingId === null ? (chosen ? MOTHER_RANK : m.rank || MOTHER_RANK) : wife.rank ?? m.rank" in read("src/BirthForm.tsx"))
+    names = read("src/NameResolve.tsx")
+    check("«Ни к какому» — кнопка в ряду, без похожих — главная (п. 251)",
+          names.find('className="modalbar" data-keep-relate') < names.find("data-keep-relate-none")
+          and 'className={shown.length ? "toggle" : "primary"} data-keep-relate-none' in names)
+
+
 def incident_20261224_slijanie_spiskov():
     """Слияние приходов вместе со списками (спека 2026-12-24-sliyanie-spiskov)
     и мелочи того же спринта: пп. 222, 223, 226, 229."""
@@ -4945,6 +4970,7 @@ def incident_20261225_otchestvo_kak_v_knige():
     incident_20260922_prichjt_bez_imeni,
     incident_20261216_ramka_stroki,
     incident_20261225_fokusirovanie,
+    incident_20261228_otvety,
     incident_20261225_umershij_v_podskazke,
     incident_20261224_zhena_dvazhdy,
     incident_20261223_np_v_spiske,

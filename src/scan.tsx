@@ -557,7 +557,12 @@ export function ScanProvider({ year, section, arch, ready, children }: { year: n
       const mine = ++loadSeq.current;
       const year = yearRef.current, section = sectionRef.current, arch = archRef.current;
       invoke<ScanFiles>("scan_set_dir", { year, path, dropped: true, section, arch })
-        .then((s) => {
+        .then(async (s) => {
+          // Тот же вопрос, что у кнопки «папка…» (ревьюер 28.12.2026).
+          if (s.confirm) {
+            if (!await ask(`${s.confirm}\n\nСменить папку дела всё равно?`, { yes: "Сменить папку" })) { setReloadDir((n) => n + 1); return; }
+            s = await invoke<ScanFiles>("scan_set_dir", { year, path, dropped: true, section, arch, force: true });
+          }
           if (mine !== loadSeq.current) return;
           // Ничего не изменилось и открывать нечего — бросили не скан.
           if (s.dir === dirRef.current && !s.open && s.dir !== path) return;

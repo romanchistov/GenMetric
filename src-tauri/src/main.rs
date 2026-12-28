@@ -2897,32 +2897,17 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
             return Err(fail(text));
         }
         // Новая папка — вложенная в прежнюю или над ней (п. 70, Олег
-        // 03.12.2026): листы записей ищутся с пересчитанным путём, и путь
-        // у записей при смене меняется так же.
-        moved = before.as_deref().filter(|b| *b != dir).and_then(|b| genmetric_core::cases::dir_move(b, &dir));
-        // Вложенная папка пересчитывает путь, только если в неё попадают
-        // листы всех записей дела: иначе часть записей получила бы путь от
-        // чужой папки, и возврат к прежней папке их бы уже не вернул
-        // (ревьюер 03.12.2026). Тогда — как прежде: путь записей не меняется.
-        if matches!(moved, Some(genmetric_core::cases::DirMove::Strip(_)))
-            && files.iter().any(|f| genmetric_core::cases::moved_name(moved.as_ref(), f).is_none())
-        {
-            moved = None;
-        }
+        // 03.12.2026): путь листов у записей меняется вместе с папкой.
+        let (m, found, lost) = before.as_deref().filter(|b| *b != dir)
+            .map_or((None, 0, false), |b| genmetric_core::cases::dir_change(b, &dir, &files));
+        moved = m;
         if let Some(before) = before.filter(|b| *b != dir && !files.is_empty()) {
-            let found = files.iter()
-                .filter_map(|f| genmetric_core::cases::moved_name(moved.as_ref(), f))
-                .filter(|f| genmetric_core::scans::sheet_file(Path::new(&dir), f).is_ok_and(|p| p.is_file())).count();
-            // Прежней папки нет (переименовали, удалили, отключён диск) — отказ
-            // оставил бы дело без сканов навсегда (Светлана, 27.12.2026,
-            // п. 243): тогда — вопрос.
-            let gone = found == 0 && !Path::new(&before).is_dir();
-            if found == 0 && !gone {
+            if found == 0 && !lost {
                 return Err(fail(format!("Сканов у записей дела — {}, они из папки «{before}»; в «{dir}» не найдено ни одного. Папка не изменена.", files.len())));
             }
             if found < files.len() && force != Some(true) {
-                return Ok(ScanState { confirm: Some(if gone {
-                                          format!("Прежняя папка сканов «{before}» не открывается, а в «{dir}» нет ни одного из {} сканов записей дела: файлы ищутся по именам. Записи останутся без скана, пока файлы с прежними именами не появятся в этой папке.", files.len())
+                return Ok(ScanState { confirm: Some(if lost {
+                                          format!("Сканов у записей дела — {}. Ни одного нет ни в прежней папке «{before}», ни в «{dir}»: файлы ищутся по именам. Записи останутся без скана, пока файлы с прежними именами не появятся в этой папке.", files.len())
                                       } else {
                                           format!("В «{dir}» найдено {found} из {} сканов записей дела. Остальные записи останутся без скана, пока их файлы не появятся в этой папке.", files.len())
                                       }),

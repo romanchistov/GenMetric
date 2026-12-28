@@ -2432,7 +2432,7 @@ def incident_20261103_otvet_romana_na_sborku_03_11():
           "pub fn oriented(jpeg: Vec<u8>, rotate: u16)" in pdf and "pdf::oriented(b, *rotate)" in serve
           and "fn rotated_page()" in pdf)
     check("скан и маленький штамп на странице PDF — показывается скан (п. 110)",
-          "areas[k] * 20.0 <= areas[main]" in pdf and "fn main_image_with_small_stamp()" in pdf)
+          "covers[k] * 20.0 <= areas[main]" in pdf and "let mut cover = own;" in pdf and "fn main_image_with_small_stamp()" in pdf)
     check("большой PDF читается кусками, а не целиком (п. 111)",
           "fn sparse(" in pdf and "fn big_file_is_read_in_pieces()" in pdf and "if full <= WHOLE {" in pdf)
     scan = read("src/scan.tsx")
@@ -3140,7 +3140,7 @@ def incident_20261203_skany_posle_perehoda():
           and "crate::db::SCANS_FIX_MARK" in read("src-tauri/core/src/parish.rs")
           and "name.contains(SCANS_FIX_MARK)" in read("src-tauri/core/src/db.rs"))
     check("смена папки на вложенную — путь записей пересчитан, проверка ищет по нему",
-          "genmetric_core::cases::moved_name(moved.as_ref(), f)" in main
+          "let has = |dir: &str, m: Option<&DirMove>, f: &str| moved_name(m, f)" in cases and "cases::dir_change(b, &dir, &files)" in main
           and "genmetric_core::cases::apply_dir_move(&tx, a, m)?;" in main)
     check("лист из другой вложенной папки дела показывается",
           main.count("arch: Option<i64>, open: Option<String>) -> Result<ScanState, String>") == 1
@@ -3155,7 +3155,7 @@ def incident_20261203_skany_posle_perehoda():
           "crate::cases::PREFIX_REPAIR_DONE)?.as_deref() == Some(\"1\")" in read("src-tauri/core/src/parish.rs")
           and "empty_dirs.iter().any(|d| *d != ydir)" in cases)
     check("вложенная папка без всех листов — путь записей не меняется",
-          "files.iter().any(|f| genmetric_core::cases::moved_name(moved.as_ref(), f).is_none())" in main)
+          "files.iter().all(|f| moved_name(Some(m), f).is_some())" in cases and "часть листов — не во вложенной" in cases)
 
 
 def incident_20261203_dela_posle_udaleniya():
@@ -4711,15 +4711,19 @@ def incident_20261228_otvety() -> None:
     check("PDF: пустые слои не в счёт, слой с написанным — прежний отказ (п. 242)",
           "let images = self.painted(images)?;" in pdf and "fn blank_layers_of_compressed_pdf()" in pdf)
     main = strip_comments(read("src-tauri/src/main.rs"))
-    check("прежней папки сканов нет на диске — вопрос, а не отказ (п. 243)",
-          "let gone = found == 0 && !Path::new(&before).is_dir();" in main and "if found == 0 && !gone {" in main)
+    check("сканов нет ни в прежней папке, ни в новой — вопрос, а не отказ; путь записей цел (п. 243)",
+          "cases::dir_change(b, &dir, &files)" in main and "if found == 0 && !lost {" in main
+          and "fn lost_scan_dir()" in read("src-tauri/core/src/cases.rs"))
     frame, scan = strip_comments(read("src/RowFrame.tsx")), strip_comments(read("src/scan.tsx"))
     check("сохранили на новом листе — на прежних в рамке последняя запись (п. 244)",
           "closeSheets(rowSheets.current, before.file)" in scan and "lastRow.current = spot;" in frame)
-    check("рамку тронули мышью или клавишей — это уже новая строка (п. 244)",
-          frame.count("lastRow.current = null;") == 3)
+    check("папку перетащили на окно — тот же вопрос, что у кнопки", scan.count("if (s.confirm) {") == 1 and scan.count("force: true") == 2)
+    check("рамку переставили мышью или клавишей — это уже новая строка; высота и наклон — нет (п. 244)",
+          frame.count("moved();") == 2 and "touched.current = true;\n        now.current.onFrame(next);" in frame)
+    check("вернулись на законченный лист и набрали дальше — рамка не отстаёт на строку",
+          "if (ended.current) moveRow(" in frame and "ended.current = !!place?.ended;" in frame)
     check("ручки наклона не у края: там полоса прокрутки окна на Mac (п. 247)",
-          "grip(GRIP_IN, p.left)" in frame and "grip(w - 9 - GRIP_IN, p.right)" in frame)
+          "const GRIP_IN = 18;" in frame and "grip(GRIP_IN, p.left)" in frame and "grip(w - 9 - GRIP_IN, p.right)" in frame)
     check("мать по отцу в новой записи — «законная жена его», а не звание из памяти (п. 249)",
           "rank: editingId === null ? (chosen ? MOTHER_RANK : m.rank || MOTHER_RANK) : wife.rank ?? m.rank" in read("src/BirthForm.tsx"))
     names = read("src/NameResolve.tsx")

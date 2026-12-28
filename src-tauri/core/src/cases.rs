@@ -503,6 +503,29 @@ pub fn moved_name(m: Option<&DirMove>, name: &str) -> Option<String> {
     }
 }
 
+/// Смена папки сканов дела: сколько листов записей `files` нашлось в новой
+/// папке, как меняется их путь и `lost` — нет ни одного ни в новой папке, ни в
+/// прежней (переименована, удалена, отключён диск; Светлана 27.12.2026,
+/// п. 243). У потерянных листов путь не пересчитывается: согласие на папку
+/// над исчезнувшей дописало бы его записям, и верную папку было бы уже не
+/// выбрать (ревьюер 28.12.2026).
+pub fn dir_change(old: &str, new: &str, files: &[String]) -> (Option<DirMove>, usize, bool) {
+    let has = |dir: &str, m: Option<&DirMove>, f: &str| moved_name(m, f)
+        .is_some_and(|f| crate::scans::sheet_file(std::path::Path::new(dir), &f).is_ok_and(|p| p.is_file()));
+    let count = |m: Option<&DirMove>| files.iter().filter(|f| has(new, m, f)).count();
+    // Вложенная папка пересчитывает путь, только если в неё попадают листы
+    // всех записей дела: иначе часть записей получила бы путь от чужой папки,
+    // и возврат к прежней папке их бы уже не вернул (ревьюер 03.12.2026).
+    let moved = dir_move(old, new)
+        .filter(|m| matches!(m, DirMove::Add(_)) || files.iter().all(|f| moved_name(Some(m), f).is_some()));
+    let found = count(moved.as_ref());
+    if found > 0 || files.is_empty() { return (moved, found, false) }
+    let lost = !std::path::Path::new(old).is_dir() || !files.iter().any(|f| has(old, None, f));
+    if !lost { return (moved, 0, false) }
+    let found = count(None);
+    (None, found, found == 0)
+}
+
 /// Почему папку `new` нельзя сделать папкой дела `arch` (п. 89, Роман
 /// 04.12.2026: «по общей папке надо убрать возможность выбирать папку над
 /// папкой дела»; Олег выбрал общую папку дел — в списке остался один 1758):
@@ -1322,6 +1345,29 @@ mod tests {
     }
 
     /// Смена папки дела на вложенную или на папку над прежней (п. 70).
+    #[test]
+    fn lost_scan_dir() {
+        let root = std::env::temp_dir().join(format!("gm-lost-{}", std::process::id()));
+        for (d, f) in [("старая", "сп 1.jpg"), ("новая", "сп 1.jpg"), ("чужая", "другое.jpg"), ("верх/внутри", "сп 1.jpg")] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+            std::fs::write(root.join(d).join(f), b"x").unwrap();
+        }
+        let at = |d: &str| root.join(d).to_string_lossy().replace('\\', "/");
+        let files = vec!["сп 1.jpg".to_string()];
+        let change = |old: &str, new: &str| dir_change(&at(old), &at(new), &files);
+        assert_eq!(change("старая", "новая"), (None, 1, false));
+        assert_eq!(change("старая", "чужая"), (None, 0, false), "прежняя цела — отказ");
+        assert_eq!(change("верх/внутри", "верх"), (Some(DirMove::Add("внутри/".into())), 1, false));
+        assert_eq!(change("нет такой", "чужая"), (None, 0, true));
+        assert_eq!(change("верх/нет такой", "верх"), (None, 0, true), "путь записей не меняется");
+        assert_eq!(change("чужая", "верх"), (None, 0, true), "согласились на чужую — выход есть");
+        assert_eq!(change("новая/нет такой", "новая"), (None, 1, false), "файлы переложили выше");
+        let part = vec!["внутри/сп 1.jpg".to_string(), "сп 2.jpg".to_string()];
+        assert_eq!(dir_change(&at("верх"), &at("верх/внутри"), &part[..1]), (Some(DirMove::Strip("внутри/".into())), 1, false));
+        assert_eq!(dir_change(&at("верх"), &at("верх/внутри"), &part), (None, 0, false), "часть листов — не во вложенной");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn dir_move_and_names() {
         assert_eq!(dir_move("D:/Книги/Горелое", "D:/Книги/Горелое/1858"), Some(DirMove::Strip("1858/".into())));

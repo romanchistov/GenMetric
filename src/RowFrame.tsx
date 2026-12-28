@@ -65,8 +65,12 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
   const page = useRef(-1);
   /** Последнее известное место: блок сменил размер — вернуть его. */
   const held = useRef<RowPlace | null>(null);
-  /** Где только что сохранённая запись; рамку тронули руками — null (п. 244). */
+  /** Где только что сохранённая запись; рамку переставили — null (п. 244).
+   *  Высота и наклон — не перестановка (проверяющий 28.12.2026). */
   const lastRow = useRef<RowSpot | null>(null);
+  /** В рамке уже набранная запись: сначала шаг к той, что сохранили сейчас. */
+  const ended = useRef(false);
+  const moved = () => { lastRow.current = null; ended.current = false; };
   /** Какая просьба «вернуть строку» выполнена. */
   const applied = useRef(-1);
   /** Сохранили или нажали Ctrl+стрелку, пока лист ещё открывается, — сдвиги
@@ -135,7 +139,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
   const report = (before?: RowPlace) => {
     const at = placeNow();
     if (!at) return;
-    const p: RowPlace = lastRow.current ? { ...at, last: lastRow.current } : at;
+    const p: RowPlace = { ...at, ...(lastRow.current && { last: lastRow.current }), ...(ended.current && { ended: true }) };
     held.current = at;
     lastY.current = at.sy!;
     now.current.onPlace(now.current.row.slot, p, applied.current, touched.current, before);
@@ -174,6 +178,8 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
   };
   const saved = () => {
     if (postpone(1, 0)) return;
+    if (ended.current) moveRow(now.current.frame.step ?? now.current.frame.h, true);
+    ended.current = false;
     const v = viewer.current, o = osd(), was = placeNow();
     if (!v || !o || !was) return;
     const at = () => { const s = sheetSpan(v, o, false)!; return (midY(v, o, false) - s.top) / s.height; };
@@ -195,7 +201,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
     liveRow.nudge = (by, instant) => {
       if (postpone(0, by)) return;
       moveRow(by * now.current.frame.h, instant);
-      lastRow.current = null;
+      moved();
       report();
     };
     liveRow.zoom = (factor, instant) => {
@@ -267,7 +273,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
         const span = sheetSpan(v, o, true), y = dragFrame(grab.from, grab.box, "all", dy).y * grab.box.hgt;
         holdAt(v, o, span ? Math.min(Math.max(y, span.top), span.top + span.height) : y, true);
         touched.current = true;
-        lastRow.current = null;
+        moved();
         measure();
       } else {
         shift(v, o, grab.last - e.position.x, 0, true);
@@ -325,6 +331,7 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
       learn.current = LEARN_0;
       touched.current = false;
       lastRow.current = place?.last ?? null;
+      ended.current = !!place?.ended;
       const b = boxNow(v, o, false), span = sheetSpan(v, o, false);
       if (place) putPlace(place);
       else if (b && span) {
@@ -376,7 +383,6 @@ export function RowOverlay({ viewer, osd, row, loaded, onFrame, onPlace }: {
         // Рамку переставили — ждать от неё прежнего места нельзя.
         learn.current = LEARN_0;
         touched.current = true;
-        lastRow.current = null;
         now.current.onFrame(next);
         report();
       };

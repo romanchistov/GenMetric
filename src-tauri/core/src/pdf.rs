@@ -886,14 +886,23 @@ impl<'a> Doc<'a> {
         if images.is_empty() {
             return Err(none());
         }
-        let mut areas = Vec::new();
+        // Цвет слоя бывает мелким, а написанное лежит в его большой маске:
+        // такой слой — не штамп (ревьюер 28.12.2026).
+        let (mut areas, mut covers) = (Vec::new(), Vec::new());
         for im in &images {
-            let side = |doc: &mut Self, k: &str| im.get(k).cloned().and_then(|v| doc.resolve(&v, 0).ok()).and_then(|o| o.num()).unwrap_or(0.0);
-            let area = side(self, "Width") * side(self, "Height");
-            areas.push(area);
+            let own = self.area(im);
+            let mut cover = own;
+            for k in ["Mask", "SMask"] {
+                if let Some(m @ Obj::Ref(_)) = im.get(k).cloned() {
+                    let m = self.resolve(&m, 0)?;
+                    cover = cover.max(self.area(&m));
+                }
+            }
+            areas.push(own);
+            covers.push(cover);
         }
         let main = (0..images.len()).max_by(|&a, &b| areas[a].total_cmp(&areas[b])).unwrap_or(0);
-        let small = (0..images.len()).all(|k| k == main || areas[k] * 20.0 <= areas[main]);
+        let small = (0..images.len()).all(|k| k == main || covers[k] * 20.0 <= areas[main]);
         if images.len() > 1 && (!small || areas[main] <= 0.0) {
             return Err(format!("на странице {} картинки", images.len()));
         }
@@ -945,6 +954,11 @@ impl Doc<'_> {
         Ok(out)
     }
 
+    fn area(&mut self, im: &Obj) -> f64 {
+        let mut side = |k: &str| im.get(k).cloned().and_then(|v| self.resolve(&v, 0).ok()).and_then(|o| o.num()).unwrap_or(0.0);
+        side("Width") * side("Height")
+    }
+
     /// Маска CCITT G4, в которой все строки белые: каждая — один бит «1»
     /// (как предыдущая). Белое — «не рисовать».
     fn blank_mask(&mut self, m: &Obj) -> Result<bool, String> {
@@ -957,7 +971,8 @@ impl Doc<'_> {
         if one(m.get("Filter")).as_ref().and_then(Obj::name) != Some("CCITTFaxDecode") { return Ok(false) }
         let Some(p) = one(m.get("DecodeParms")) else { return Ok(false) };
         let p = self.resolve(&p, 0)?;
-        let inverted = matches!(p.get("BlackIs1"), Some(Obj::Bool(true)))
+        let black = match p.get("BlackIs1").cloned() { Some(b) => self.resolve(&b, 0)?, None => Obj::Null };
+        let inverted = !matches!(black, Obj::Null | Obj::Bool(false))
             || !matches!(m.get("Decode"), None | Some(Obj::Null)) && m.get("Decode") != Some(&Obj::Arr(vec![Obj::Num(0.0), Obj::Num(1.0)]));
         if inverted || p.get("K").and_then(Obj::num).unwrap_or(0.0) >= 0.0 { return Ok(false) }
         let Some(rows) = m.get("Height").cloned() else { return Ok(false) };
@@ -1156,7 +1171,7 @@ pub(crate) mod tests {
 
     /// Страница сжатого PDF (Алексей, 26.12.2026, п. 242): фото JPEG, поверх —
     /// слой Flate с маской CCITT, маска — третьей строкой в /XObject.
-    fn layered(mask: &[u8], more: &str) -> Vec<u8> {
+    fn layered(mask: &[u8], more: &str, layer: (u32, u32)) -> Vec<u8> {
         let stream = |head: String, data: &[u8]| {
             let mut b = format!("<< /Subtype /Image {head} /Length {} >>\nstream\r\n", data.len()).into_bytes();
             b.extend_from_slice(data);
@@ -1168,21 +1183,26 @@ pub(crate) mod tests {
             b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
             b"<< /Type /Page /Parent 2 0 R /Resources << /XObject << /R9 4 0 R /R10 5 0 R /R11 6 0 R >> >> >>".to_vec(),
             stream("/Width 641 /Height 1020 /Filter /DCTDecode".into(), JPEG),
-            stream(format!("/ImageMask true /Width 2565 /Height 20 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 2565 {more} >>"), mask),
-            stream("/Width 641 /Height 1021 /Filter /FlateDecode /Mask 5 0 R".into(), b"x"),
+            stream(format!("/ImageMask true /Width 256500 /Height 20 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 2565 {more} >>"), mask),
+            stream(format!("/Width {} /Height {} /Filter /FlateDecode /Mask 5 0 R", layer.0, layer.1), b"x"),
+            b"true".to_vec(),
         ], 1)
     }
 
     #[test]
     fn blank_layers_of_compressed_pdf() {
         let blank = [0xFF, 0xFF, 0xF0, 0x01, 0x00, 0x10];
-        let pdf = layered(&blank, "");
+        let whole = (641, 1021);
+        let pdf = layered(&blank, "", whole);
         let got = pages(&pdf).unwrap();
         let Page::Jpeg { offset, len, .. } = got[0] else { panic!("{:?}", got[0]) };
         assert_eq!(&pdf[offset as usize..(offset + len) as usize], JPEG);
         // В маске что-то есть или она вывернута — без слоя показывать нельзя.
-        for (mask, more) in [(&[0xFF, 0x7F, 0xF0, 0x01, 0x00, 0x10][..], ""), (&blank[..], "/BlackIs1 true"), (&[0xFF][..], "")] {
-            assert_eq!(pages(&layered(mask, more)).unwrap()[0], Page::Unsupported("на странице 2 картинки".into()), "{mask:?} {more}");
+        // Слой в одну точку цвета с большой маской — не штамп.
+        let ink = &[0xFF, 0x7F, 0xF0, 0x01, 0x00, 0x10][..];
+        for (mask, more, layer) in [(ink, "", whole), (ink, "", (1, 1)), (&blank[..], "/BlackIs1 true", whole),
+                                    (&blank[..], "/BlackIs1 7 0 R", whole), (&[0xFF][..], "", whole)] {
+            assert_eq!(pages(&layered(mask, more, layer)).unwrap()[0], Page::Unsupported("на странице 2 картинки".into()), "{mask:?} {more} {layer:?}");
         }
     }
 

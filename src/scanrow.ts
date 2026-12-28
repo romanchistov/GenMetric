@@ -142,8 +142,11 @@ export function nextRow(f: RowFrame, at: number, was: RowLearn): { by: number; f
  *  `done` — на листе уже сохраняли. */
 export type RowPlace = { file: string; x: number; y: number; zoom: number; rot: number; sy?: number; done?: boolean;
   /** Сохранили запись, и рамка ушла на следующую строку, — где была эта
-   *  запись. Рамку тронули руками — снимается: человек уже на новой строке. */
-  last?: RowSpot };
+   *  запись. Рамку переставили — снимается: человек уже на новой строке. */
+  last?: RowSpot;
+  /** В рамке уже набранная запись (вернулись на законченный лист): следующее
+   *  сохранение — о строке под ней. */
+  ended?: boolean };
 export type RowSpot = { x: number; y: number; zoom: number; rot: number; sy?: number };
 
 /** Что помнится у дела и раздела: рамка, строка в ней, первая запись
@@ -164,7 +167,7 @@ export function keepSheet(sheets: Map<string, RowPlace>, p: RowPlace): void {
  *  — в рамке последняя набранная запись, а не пустое место под ней (Нинель
  *  28.12.2026, п. 244). Пока на новом не сохранили, прежний ждёт следующую. */
 export function closeSheets(sheets: Map<string, RowPlace>, file: string): void {
-  for (const [k, { last, ...p }] of sheets) if (last && k !== file) sheets.set(k, { ...p, ...last });
+  for (const [k, { last, ...p }] of sheets) if (last && k !== file) sheets.set(k, { ...p, ...last, ended: true });
 }
 
 /** Какую строку показать на листе: свою, а на новом — где была первая запись
@@ -173,7 +176,7 @@ export function closeSheets(sheets: Map<string, RowPlace>, file: string): void {
 export function placeFor(file: string, place: RowPlace | null, sheets: Map<string, RowPlace>, first: RowPlace | null,
                          view: { zoom: number; rot: number } | null = null): RowPlace | null {
   if (place?.file === file) return place;
-  return sheets.get(file) ?? (first ? { ...first, zoom: view?.zoom ?? first.zoom, rot: view?.rot ?? first.rot, file, done: undefined, last: undefined } : null);
+  return sheets.get(file) ?? (first ? { ...first, zoom: view?.zoom ?? first.zoom, rot: view?.rot ?? first.rot, file, done: undefined, last: undefined, ended: undefined } : null);
 }
 
 /** Настройка дела — из строки; чужое и битое не берётся. */

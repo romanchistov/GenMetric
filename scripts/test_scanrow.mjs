@@ -144,7 +144,7 @@ check("битый лист в перечне не берётся", readRow(JSON.
   const m = new Map([["а", { ...ended, file: "а" }], ["б", { ...ended, file: "б" }], ["в", { ...place, file: "в" }]]);
   closeSheets(m, "б");
   check("сохранили на другом листе — на прежнем последняя запись, свой и нетронутый как были (п. 244)", [m.get("а"), m.get("б"), m.get("в")],
-        [{ ...place, file: "а", y: 0.2, done: true, sy: 0.4 }, { ...ended, file: "б" }, { ...place, file: "в" }]);
+        [{ ...place, file: "а", y: 0.2, done: true, sy: 0.4, ended: true }, { ...ended, file: "б" }, { ...place, file: "в" }]);
   check("новый лист последнюю запись прошлого не получает", placeFor("г", null, m, ended).last, undefined);
 }
 check("пусто и битое — рамка по умолчанию", [readRow(null), readRow("{"), readRow('{"frame":{"h":5,"y":0,"tilt":0},"place":{"file":1}}')],

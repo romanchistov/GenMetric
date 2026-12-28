@@ -585,6 +585,9 @@ impl Row {
         let syn = synonyms::synonyms();
         let female = self.female();
         let [first, patr, surname] = self.modern().map(normalize_name);
+        // Записи до п. 241 хранят «Стафеев» и в современном — ключ у них тот
+        // же, что у новых «Стафеевич»; на экран — записанное.
+        let patr = crate::records::patr_modern_by_ending(&patr);
         (self.first_n, self.patr_n) = (syn.first(&first, female), syn.patronymic(&patr));
         self.key = [self.first_n.clone(), self.patr_n.clone(), surname]
             .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
@@ -2576,6 +2579,25 @@ mod tests {
         assert_eq!(key("Ксения Александрова"), key("Ксения Александровна"));
         assert_eq!(key("Иванъ Петров Кулаев"), key("Иван Петрович Кулаев"));
         assert_ne!(key("Ксения Александровна"), key("Ксения Алексеевна"));
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Отчество не из словаря: запись до п. 241 («Стафеев» и в современном) и
+    /// новая («Стафеевич») — один человек (ревьюер 28.12.2026).
+    #[test]
+    fn old_and_new_unknown_patronymic_are_one() {
+        let Some((path, conn)) = fresh("patr241") else { return };
+        for (year, modern) in [(1904, "Стафеев"), (1905, "Стафеевич")] {
+            let p = person("father", 1, ("Митрофан", "Стафеев", "Кулаев"), ("Митрофан", modern), "Ушаково", "", "М");
+            save_entry(&conn, &entry(1, year, 1, 1, "1", vec![p])).unwrap();
+        }
+        let index = Index::load(&conn).unwrap();
+        let mine: Vec<&Row> = index.rows.iter().filter(|r| r.first == "Митрофан").collect();
+        assert_eq!(mine.len(), 2);
+        assert_eq!(mine[0].key, mine[1].key);
+        assert_eq!(mine[0].person, mine[1].person, "одно досье");
+        assert_eq!((mine[0].patr_modern.as_str(), mine[1].patr_modern.as_str()), ("Стафеев", "Стафеевич"), "на экране — записанное");
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

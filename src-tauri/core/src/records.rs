@@ -674,7 +674,7 @@ pub fn patr_spelling(w: &str) -> String {
 /// (Роман 25.12.2026, п. 241: «Стафеев», оставленный «как в книге», ждали
 /// «Стафеевич»). Без конечного «ъ»; другое окончание — слово как есть.
 /// Пол по окончанию не угадывается (п. 120). Копия — `patrModern` в шиме.
-fn patr_modern_by_ending(word: &str) -> String {
+pub fn patr_modern_by_ending(word: &str) -> String {
     let bare = word.trim_end_matches('ъ');
     // Окончание книги, что с ним сделать: отбросить букв, дописать.
     let (cut, add) = match bare.to_lowercase() {
@@ -1066,8 +1066,15 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             // похожее на отчество: частица («фон Мекк») и второе имя остаются
             // в фамилии, как раньше (ревьюер 21.12.2026).
             if after_patr_surname(rest) {
+                // Второе имя («Анна Екатерина Шмидт») — как есть, а не
+                // «Екатеринична» (ревьюер 28.12.2026).
+                let second_name: bool = conn
+                    .query_row("SELECT EXISTS (SELECT 1 FROM name_form WHERE kind IN ('name','variant') AND form_norm = ?1)",
+                               [normalize_name(first_rest)], |r| r.get(0))
+                    .map_err(|e| e.to_string())?;
                 out.patronymic = Some(first_rest.to_string());
-                out.patronymic_modern = Some(patr_modern_by_ending(first_rest));
+                out.patronymic_modern = Some(if second_name { first_rest.trim_end_matches('ъ').to_string() }
+                                             else { patr_modern_by_ending(first_rest) });
                 rest = &rest[1..];
             }
         }
@@ -3341,6 +3348,13 @@ mod tests {
         assert!(p.known_name && p.name_alias.is_none(), "имя как в книге — без замены");
         assert_eq!((p.first_name_modern.as_deref(), p.gender.as_deref()), (Some("Гаврюша"), Some("М")));
         assert_eq!(p.patr_unknown.as_deref(), Some("Фетисонов"), "отчество спрашивается отдельно");
+        // Незнакомое перед фамилией — тоже по окончанию (п. 241), но второе имя
+        // остаётся именем (ревьюер 28.12.2026).
+        assert_eq!(p.patronymic_modern.as_deref(), Some("Фетисонович"));
+        for (iof, second) in [("Анна Екатерина Шмидт", "Екатерина"), ("Иван Константин Мекк", "Константин")] {
+            let two = parse_iof_in(&conn, iof).unwrap();
+            assert_eq!((two.patronymic.as_deref(), two.patronymic_modern.as_deref(), two.surname.is_some()), (Some(second), Some(second), true), "{iof}");
+        }
         save("patr", "Фетисонов", Some("Фетисонов"), None);
         let p = parse_iof_in(&conn, "Гаврюша Фетисонов Кулаев").unwrap();
         assert_eq!((p.patronymic.as_deref(), p.patronymic_modern.as_deref(), p.surname.as_deref(), p.patr_unknown.as_deref(),

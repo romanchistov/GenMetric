@@ -4771,9 +4771,12 @@ def incident_20261225_otchestvo_kak_v_knige():
     rec = (REPO / "src-tauri" / "core" / "src" / "records.rs").read_text(encoding="utf-8")
     parse = rec.split("pub fn parse_iof_with(", 1)[1].split("\npub struct Case", 1)[0]
     check("оба незнакомых отчества осовремениваются по окончанию",
-          parse.count("out.patronymic_modern = Some(patr_modern_by_ending(first_rest));") == 2)
-    check("разбор не пишет в современное слово книги без «ъ»",
-          "out.patronymic_modern = Some(first_rest" not in parse and "out.patronymic_modern = Some(bare" not in parse)
+          parse.count("patr_modern_by_ending(first_rest)") == 2)
+    check("второе имя перед фамилией («Анна Екатерина Шмидт») — не отчество на «‑инична»",
+          "Some(if second_name { first_rest" in parse)
+    search = (REPO / "src-tauri" / "core" / "src" / "search.rs").read_text(encoding="utf-8")
+    check("«Поиск»: прежний «Стафеев» и новый «Стафеевич» — один ключ",
+          "crate::records::patr_modern_by_ending(&patr)" in search)
 
 
 ИНЦИДЕНТЫ = [

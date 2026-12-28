@@ -499,7 +499,7 @@ def main() -> int:
         # Каждый ребёнок — своей строкой с родителем (Роман 30.09.2026): две
         # «Татьяны Никитичны» различаются отцом, свежая запись первой.
         iq = {"prefix": norm("Тать") + "%", "gender": None, "limit": 8, "year": None,
-              "name": None, "parent": None, "place": None, "fathers": None}
+              "name": None, "parent": None, "place": None, "fathers": None, "names": None}
         kids = db.execute(sql["infant_suggest"], iq).fetchall()
         check("infant_suggest: две строки на двух детей с одним именем",
               [k[0] for k in kids] == ["Татьяна Никитична"] * 2, str(kids))
@@ -529,6 +529,17 @@ def main() -> int:
               [k[3] for k in here] == ["Никита Алексеев"], str(here))
         check("…в чужой деревне — никого",
               db.execute(sql["infant_suggest"], {**iq, "place": norm("Нигде")}).fetchall() == [])
+        # Имя в рождении записано иначе (Олег 28.12.2026, п. 255: «Иоанн» и
+        # «Иван»): другие написания приходят в :names (search::name_variants).
+        tat = {**iq, "prefix": norm("Татиана") + "%"}
+        check("другое написание имени без :names не находится", db.execute(sql["infant_suggest"], tat).fetchall() == [])
+        other = db.execute(sql["infant_suggest"], {**tat, "names": '["татьяна"]'}).fetchall()
+        check("…с :names — дети с отцами, и отмечены «записан иначе»",
+              len(other) == 2 and all(k[10] == 1 and k[3] for k in other), str(other))
+        check("…записанный как набрано — не отмечен", all(k[10] == 0 for k in kids), str(kids))
+        check("…НП отбирает и их",
+              [k[3] for k in db.execute(sql["infant_suggest"], {**tat, "names": '["татьяна"]', "place": norm(place_name)})]
+              == ["Никита Алексеев"])
         # Отец попадает в память персон при сохранении записи; здесь запись
         # заведена напрямую, поэтому запоминаем его тем же запросом.
         db.execute(sql["person_remember"], dict(iof="Никита Петров", iof_norm=norm("Никита Петров"),
@@ -539,6 +550,9 @@ def main() -> int:
               [k[3] for k in by_parent] == ["Никита Петров"], str(by_parent))
         both = db.execute(sql["infant_suggest"], {**iq, "prefix": norm("Татьяна Ник") + "%",
                                                   "name": norm("Татьяна") + "%", "parent": norm("Ник") + "%"}).fetchall()
+        spelled = db.execute(sql["infant_suggest"], {**iq, "prefix": norm("Татиана Никита П") + "%", "names": '["татьяна"]',
+                                                     "name": norm("Татиана") + "%", "parent": norm("Никита П") + "%"}).fetchall()
+        check("второе слово отбирает и детей, записанных иначе", [k[3] for k in spelled] == ["Никита Петров"], str(spelled))
         check("«Татьяна Ник» — и по отчеству ребёнка, и по имени отца, без повторов",
               len(both) == 2 and len({k[3] for k in both}) == 2, str(both))
         # Второе слово — отчество целиком (Роман 18.11.2026, п. 172): «Татьяна

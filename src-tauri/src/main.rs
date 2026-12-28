@@ -1452,6 +1452,9 @@ struct InfantHint {
     rank: Option<String>,
     /// Дата рождения «05.01.1886» — чтобы различать тёзок.
     born: Option<String>,
+    /// Имя в рождении записано иначе, чем набрано («Иоанн» на «Иван», п. 255):
+    /// в поле остаётся набранное.
+    other_name: bool,
     /// Фамилия родителя — только для отбора по набранной фамилии (п. 7).
     #[serde(skip)]
     parent_surname: Option<String>,
@@ -1487,11 +1490,15 @@ fn suggest_infant(app: State<App>, prefix: String, limit: Option<i64>,
             }
             _ => None,
         };
+        // «Иван» — и «Иоанн» из рождений (Олег 28.12.2026, п. 255).
+        let names = genmetric_core::search::name_variants(
+            prefix.split_whitespace().next().unwrap_or_default(), gender.as_deref());
+        let names = (!names.is_empty()).then(|| serde_json::to_string(&names).unwrap_or_default());
         let mut stmt = conn.prepare(&statement("infant_suggest")?).map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map(rusqlite::named_params! {
                 ":prefix": pattern, ":gender": gender, ":limit": fetch, ":year": year,
-                ":name": name, ":parent": parent, ":place": place, ":fathers": fathers,
+                ":name": name, ":parent": parent, ":place": place, ":fathers": fathers, ":names": names,
             }, |r| {
                 let (d, mo, y): (Option<i64>, Option<i64>, Option<i64>) = (r.get(6)?, r.get(7)?, r.get(8)?);
                 let part = |v: Option<i64>| v.map(|n| format!("{n:02}")).unwrap_or_else(|| "??".into());
@@ -1501,7 +1508,7 @@ fn suggest_infant(app: State<App>, prefix: String, limit: Option<i64>,
                     // Только год — без «??.??.»: так бывает у записей без даты.
                     born: y.map(|y| if d.is_none() && mo.is_none() { y.to_string() }
                                     else { format!("{}.{}.{y}", part(d), part(mo)) }),
-                    parent_surname: r.get(9)?,
+                    parent_surname: r.get(9)?, other_name: r.get(10)?,
                 })
             })
             .map_err(|e| e.to_string())?;

@@ -60,7 +60,9 @@ export type PersonHint = {
   /** Ребёнок из записи о рождении (подсказка умершего): его родитель, место
    *  родителя и дата рождения — чтобы различать тёзок (Роман 30.09.2026). */
   infant?: { kin: string | null; parent: string | null; place: string | null;
-             rank: string | null; born: string | null };
+             rank: string | null; born: string | null;
+             /** Имя в рождении записано иначе, чем набрано (п. 255). */
+             other_name?: boolean };
   /** Год смерти: в живых ролях такие — в конце списка с «†» (Роман 16.10.2026:
    *  «это повод остановиться и разобраться»). */
   died?: number | null;
@@ -77,6 +79,7 @@ export type Wife = { iof: string; place: string | null; rank: string | null; nam
 type InfantHint = {
   iof: string; gender: string | null; kin: string | null; parent: string | null;
   place: string | null; rank: string | null; born: string | null;
+  other_name?: boolean;
 };
 
 /**
@@ -405,7 +408,7 @@ export default function IofField({
         // имя убирается: «Мария» одной строкой на всех Марий ни к чему.
         const kids: PersonHint[] = infants.map((k) => ({
           iof: k.iof, place: null, rank: null, gender: k.gender, uses: 0,
-          infant: { kin: k.kin, parent: k.parent, place: k.place, rank: k.rank, born: k.born },
+          infant: { kin: k.kin, parent: k.parent, place: k.place, rank: k.rank, born: k.born, other_name: k.other_name },
         }));
         // «Персона» из одного имени без места и звания — ребёнок из записей о
         // рождении в памяти персон: рядом со словарным «Николай» это лишняя
@@ -525,7 +528,10 @@ export default function IofField({
         // Умерший первой строкой (живых с таким ИОФ нет) — тоже не выбран
         // заранее: Enter не подставит его молча (спека 2026-10-15-semya-celikom).
         const deadFirst = !preferInfant && !!foundPersons[0] && !foundPersons[0].infant && !!foundPersons[0].died;
-        setActive((twins || masked || deadFirst || wordPicked) && !namesFirst ? -1 : 0);
+        // «Иоанн» из рождений на набранное «Иван» — тоже: Enter не подставит
+        // отца молча (Олег 28.12.2026, п. 255).
+        const otherFirst = !!kids[0]?.infant?.other_name;
+        setActive((twins || masked || deadFirst || otherFirst || wordPicked) && !namesFirst ? -1 : 0);
         setOpen(foundPersons.length + shownWords.length > 0);
         setElsewhere(0);
         // НП умершего отсеял всех детей — узнать, есть ли они в приходе
@@ -772,8 +778,13 @@ export default function IofField({
       onChange(hint.iof.trim() + " ", parsed);
       return;
     }
-    onChange(hint.iof, parsed);
-    onPickPersonRef.current?.(hint);
+    // Ребёнок записан в рождении иначе («Иоанн»), а набрано «Иван» — имя
+    // остаётся набранным, как в книге о смерти; отец — из рождения (п. 255).
+    const [typedName] = value.trim().split(/\s+/);
+    const iof = hint.infant?.other_name && typedName
+      ? [titleCase(typedName), ...hint.iof.trim().split(/\s+/).slice(1)].join(" ") : hint.iof;
+    onChange(iof, parsed);
+    onPickPersonRef.current?.({ ...hint, iof });
     // Поля заполнятся после того, как React применит состояние, — поэтому
     // к первому пустому идём следующим тиком, а не сразу.
     const el = inputEl.current;

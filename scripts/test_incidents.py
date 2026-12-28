@@ -1663,8 +1663,9 @@ def incident_20261015_pamyat_if_i_dovodka():
     check("«воздух» между событиями досье", "padding: 0.5em 0.5em 0.5em 0;" in read("src/styles.css"))
     check("по маске заранее не выбрана ни одна строка: Enter не подставляет чужого (ревьюер 15.10.2026)",
           # С 17.10.2026 к маске добавился умерший первой строкой, с 13.11.2026 —
-          # список после выбора слова (п. 145).
-          "setActive((twins || masked || deadFirst || wordPicked) && !namesFirst ? -1 : 0);" in read("src/IofField.tsx"))
+          # список после выбора слова (п. 145), с 28.12.2026 — ребёнок,
+          # записанный в рождении другим написанием имени (п. 255).
+          "setActive((twins || masked || deadFirst || otherFirst || wordPicked) && !namesFirst ? -1 : 0);" in read("src/IofField.tsx"))
     check("«ИФ» несут и жена по мужу, и отец умершего младенца",
           'statement("person_name_surname")' in main and "AS name_surname" in block("birth_father")
           # С 27.11.2026 (п. 40) выбранная строка «жена …» заменяет и набранную мать.
@@ -4810,6 +4811,31 @@ def incident_20261225_otchestvo_kak_v_knige():
           (REPO / "src-tauri" / "core" / "src" / "search" / "family.rs").read_text(encoding="utf-8"))
 
 
+def incident_20261228_ioann_i_ivan() -> None:
+    """28.12.2026: «Поиск» и «Смерти» не находили человека по другому написанию
+
+    Олег, версия 1.2: «если у персоны только рождение, других событий нет, то
+    ее по поиску находит только когда отчество задано в современном виде»;
+    «Если в рождениях был Иоанн, а после в смертях Иван, то не предлагает
+    выбрать готовую запись и приходится вводить отца самому».
+    Защита: тесты крейта `child_by_old_patronymic` и
+    `name_variants_for_infant`, запрос — `db/test_entry.py`, стенд s189.
+    """
+    core = read("src-tauri/core/src/search.rs")
+    check("старое отчество ребёнка — в словах «Поиска» (тест крейта)",
+          "fn child_by_old_patronymic()" in core and "r.old_patr_fits(w)" in core)
+    check("…только в запросе из двух слов: «Иванова» не поднимает дочерей Иванов",
+          "(words.len() > 1 && mine.iter().any(|r| r.old_patr_fits(w)))" in core)
+    check("другие написания имени — тест крейта", "fn name_variants_for_infant()" in core)
+    main = read("src-tauri/src/main.rs")
+    i = main.find("fn suggest_infant(")
+    check("подсказка умершего спрашивает и другие написания имени",
+          i >= 0 and "search::name_variants(" in main[i:i + 4000] and '":names": names' in main[i:i + 4000])
+    iof = read("src/IofField.tsx")
+    check("в поле остаётся набранное имя, строка заранее не выбрана",
+          "hint.infant?.other_name && typedName" in iof and "deadFirst || otherFirst" in iof)
+
+
 ИНЦИДЕНТЫ = [
     incident_20261225_otchestvo_kak_v_knige,
     incident_20261224_slijanie_spiskov,
@@ -4974,6 +5000,7 @@ def incident_20261225_otchestvo_kak_v_knige():
     incident_20260922_prichjt_bez_imeni,
     incident_20261216_ramka_stroki,
     incident_20261225_fokusirovanie,
+    incident_20261228_ioann_i_ivan,
     incident_20261228_otvety,
     incident_20261225_umershij_v_podskazke,
     incident_20261224_zhena_dvazhdy,

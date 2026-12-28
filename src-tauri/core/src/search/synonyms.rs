@@ -114,6 +114,18 @@ impl Synonyms {
         [false, true].iter().filter_map(|&f| self.names.get(&(f, name.to_string())).cloned()).collect()
     }
 
+    /// Остальные имена группы (нормализованные), по алфавиту; пол неизвестен —
+    /// групп обоих полов. Имени в таблице нет — пусто.
+    pub fn variants(&self, name: &str, female: Option<bool>) -> Vec<String> {
+        let mut out: Vec<String> = [false, true].into_iter().filter(|g| female.is_none_or(|f| f == *g))
+            .filter_map(|g| self.names.get(&(g, name.to_string())).map(|root| (g, root)))
+            .flat_map(|(g, root)| self.names.iter().filter(move |((s, n), r)| *s == g && *r == root && n != name).map(|((_, n), _)| n.clone()))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// Отчество (нормализованное) → метка группы имени отца.
     pub fn patronymic(&self, patr: &str) -> String {
         self.patronymics.get(patr).cloned().unwrap_or_else(|| patr.to_string())

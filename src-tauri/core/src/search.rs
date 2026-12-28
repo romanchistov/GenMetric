@@ -214,6 +214,9 @@ struct Row {
     /// Имя, сведённое к общему корню вариантов словаря (`search_name_links`).
     first_c: String,
     patr_n: String,
+    /// Отчество старого вида («Емельянова») у ребёнка, которому оно выведено
+    /// по отцу: в записи его нет (Олег 28.12.2026, п. 254). Нормализованное.
+    patr_old: Vec<String>,
     sur_base: String,
     /// Полное ИОФ ребёнка и умершего младенца (`family::derive`).
     full: Option<String>,
@@ -257,6 +260,7 @@ impl Index {
                 dict.insert(normalize_name(&name), (m.unwrap_or_default(), f.unwrap_or_default()));
             }
         }
+        let old = old_patronymics(conn)?;
         // Варианты имён — одним корнем (union-find по связям словаря).
         let mut roots: HashMap<String, String> = HashMap::new();
         {
@@ -300,7 +304,7 @@ impl Index {
             let raw = normalize_name(row.modern()[0]);
             row.first_c = roots.get(&raw).cloned().unwrap_or(raw);
         }
-        family::derive(&mut rows, &dict);
+        family::derive(&mut rows, &dict, &old);
         let (mut persons, mut spouse) = family::build(&mut rows);
         // Люди из списков — после склейки записей: с метриками — «возможно»
         // (этап 2а), единственный подходящий — одно досье (п. 186).
@@ -475,6 +479,7 @@ fn load(conn: &Connection) -> Result<Vec<Row>, String> {
                 first_n: String::new(),
                 first_c: String::new(),
                 patr_n: String::new(),
+                patr_old: Vec::new(),
                 sur_base: String::new(),
                 full: None,
                 father_io: String::new(),
@@ -556,6 +561,7 @@ fn load_lists(conn: &Connection) -> Result<Vec<Row>, String> {
                 first_n: String::new(),
                 first_c: String::new(),
                 patr_n: String::new(),
+                patr_old: Vec::new(),
                 sur_base: String::new(),
                 full: None,
                 father_io: String::new(),
@@ -592,6 +598,17 @@ impl Row {
         self.key = [self.first_n.clone(), self.patr_n.clone(), surname]
             .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
         self.sur_base = if self.surname.is_empty() { String::new() } else { crate::records::surname_pair(&self.surname).0 };
+    }
+    /// Слово запроса — старое отчество ребёнка, выведенное по отцу (п. 254):
+    /// «Емельянова», «Никитин»; или той же группы имён: отец Иоанн — «Иванова».
+    /// Слово — целиком (без последней «а» — ещё не дописано): иначе «Сидор
+    /// Лапин» находил бы и сына Сидора — «Сидоров».
+    /// Зовётся только для запроса из двух слов и больше: по одному «Иванова»
+    /// вышли бы дочери всех Иванов.
+    fn old_patr_fits(&self, w: &str) -> bool {
+        !self.patr_old.is_empty()
+            && (self.patr_old.iter().any(|p| p == w || p.strip_suffix('а') == Some(w))
+                || synonyms::synonyms().patronymic(w) == self.patr_n)
     }
     /// Пол для синонимов имени: записанный, иначе по роли.
     fn female(&self) -> Option<bool> {
@@ -713,7 +730,8 @@ pub fn find_in(index: &Index, f: &Filter) -> Found {
         let mut exact = true;
         let mut fits = true;
         for (w, (names, patr)) in words.iter().zip(&alt) {
-            let by_synonym = mine.iter().any(|r| names.contains(&r.first_n) || patr.as_ref() == Some(&r.patr_n));
+            let by_synonym = mine.iter().any(|r| names.contains(&r.first_n) || patr.as_ref() == Some(&r.patr_n))
+                || (words.len() > 1 && mine.iter().any(|r| r.old_patr_fits(w)));
             match have.iter().map(|h| word_match(h, w)).max().unwrap_or(0).max(u8::from(by_synonym)) {
                 0 => { fits = false; break; }
                 1 => exact = false,
@@ -953,6 +971,36 @@ pub fn patronymics(conn: &Connection, only: Option<&str>) -> Result<Patronymics,
         }
     }
     Ok(dict)
+}
+
+/// Отчества старого вида по имени отца: «никита» → мужские и женские
+/// («никитин», «никитов»; «никитина», «никитова»), нормализованные.
+fn old_patronymics(conn: &Connection) -> Result<family::OldPatronymics, String> {
+    let mut stmt = conn.prepare(&statement("patronymic_forms")?).map_err(|e| e.to_string())?;
+    let found = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)))
+        .map_err(|e| e.to_string())?;
+    let mut out = family::OldPatronymics::new();
+    for row in found {
+        let (name, m, f) = row.map_err(|e| e.to_string())?;
+        let forms = out.entry(normalize_name(&name)).or_default();
+        for (list, word) in [(&mut forms.0, m), (&mut forms.1, f)] {
+            let word = normalize_name(&word.unwrap_or_default());
+            if !word.is_empty() && !list.contains(&word) {
+                list.push(word);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Другие написания имени для подсказки умершего (Олег 28.12.2026, п. 255:
+/// набрано «Иван», а в рождениях «Иоанн»): имена той же группы синонимов, с
+/// «ъ» и без. Имени в таблице нет — пусто. Копия — в шиме стенда.
+pub fn name_variants(word: &str, gender: Option<&str>) -> Vec<String> {
+    let female = match gender { Some("Ж") => Some(true), Some("М") => Some(false), _ => None };
+    synonyms::synonyms().variants(&normalize_name(word), female)
+        .into_iter().flat_map(|w| [format!("{w}ъ"), w]).collect()
 }
 
 /// `child_full_iof` со словарём отчеств, прочитанным заранее (`patronymics`).
@@ -1328,6 +1376,53 @@ mod tests {
         assert_eq!(dossier(&conn, &key, "Аново", &all()).unwrap().born_about, Some((1888, 1893)));
         drop(conn);
         let _ = std::fs::remove_file(path);
+    }
+
+    /// Ребёнок находится и по отчеству старого вида (Олег 28.12.2026, п. 254).
+    #[test]
+    fn child_by_old_patronymic() {
+        let Some((path, conn)) = fresh("oldpatr") else { return };
+        let dads = [(("Емельян", "Лаврентьев", "Тестов"), ("Емельян", "Лаврентьевич")),
+                    (("Никита", "Петров", "Пробов"), ("Никита", "Петрович")),
+                    (("Иоанн", "Петров", "Пробов"), ("Иван", "Петрович"))];
+        for (day, kid, sex, dad) in [(1, "Надежда", "Ж", 0), (2, "Анна", "Ж", 1), (3, "Лука", "М", 1), (4, "Мария", "Ж", 2)] {
+            save_entry(&conn, &entry(1, 1840, day, 9, "1", vec![
+                person("child", 10, (kid, "", ""), (kid, ""), "", "", sex),
+                person("father", 20, dads[dad].0, dads[dad].1, "Фетинино", "крестьянин", "М")])).unwrap();
+        }
+        // Однофамилица: своё отчество и фамилия «Иванова» — выше выведенного.
+        save_entry(&conn, &entry(1, 1841, 1, 9, "1", vec![
+            person("child", 10, ("Петр", "", ""), ("Петр", ""), "", "", "М"),
+            person("mother", 30, ("Мария", "Сидорова", "Иванова"), ("Мария", "Сидоровна"), "Фетинино", "", "Ж")])).unwrap();
+        let hits = |text: &str| -> Vec<String> {
+            find(&conn, &Filter { query: text.into(), ..all() }).unwrap().persons.into_iter().map(|p| p.iof).collect()
+        };
+        for (typed, want) in [("Надежда Емельяновна", "Надежда Емельяновна Тестова"), ("Надежда Емельянова", "Надежда Емельяновна Тестова"),
+                              ("Надежда Емельянова Тестова", "Надежда Емельяновна Тестова"), ("Анна Никитина", "Анна Никитична Пробова"),
+                              ("Лука Никитин", "Лука Никитич Пробов"), ("Мария Иоаннова", "Мария Ивановна Пробова")] {
+            let got = hits(typed);
+            assert_eq!(got.len(), 1, "{typed}: {got:?}");
+            assert_eq!(got[0], want, "{typed}");
+        }
+        let maria = hits("Мария Иванова");
+        assert_eq!((maria.len(), maria[0].as_str()), (2, "Мария Сидоровна Иванова"), "точное — выше: {maria:?}");
+        assert_eq!(hits("Иванова"), vec!["Мария Сидоровна Иванова"], "одно слово — однофамилицы, не дочери Иванов");
+        assert_eq!(hits("Надежда Никитина"), Vec::<String>::new(), "чужое отчество не подходит");
+        assert_eq!(hits("Анна Никитин"), vec!["Анна Никитична Пробова"], "последняя буква ещё не набрана");
+        assert_eq!(hits("Лука Никитина"), Vec::<String>::new(), "сыну — мужское отчество");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Другие написания имени для подсказки умершего (п. 255).
+    #[test]
+    fn name_variants_for_infant() {
+        let has = |typed: &str, g: Option<&str>, want: &str| name_variants(typed, g).iter().any(|w| w == want);
+        assert!(has("Иван", Some("М"), "иоанн") && has("иоаннъ", None, "иван") && has("Иван", None, "иоаннъ"));
+        assert!(has("Семен", Some("М"), "симеон") && has("Матрона", Some("Ж"), "матрена"));
+        assert!(!has("Никита", Some("М"), "аникита"), "Роман: разные имена");
+        assert!(!has("Иван", Some("Ж"), "иоанн"), "женской группы у «Ивана» нет");
+        assert!(name_variants("Ива", None).is_empty(), "не целое имя — ничего");
     }
 
     #[test]

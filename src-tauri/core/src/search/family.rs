@@ -24,6 +24,8 @@ use crate::text::{normalize, normalize_name};
 
 /// Отчества по имени отца: нормализованное имя → (мужское, женское).
 pub type Patronymics = HashMap<String, (String, String)>;
+/// То же старого вида: имя → мужские и женские («никитин»; «никитина»).
+pub(super) type OldPatronymics = HashMap<String, (Vec<String>, Vec<String>)>;
 
 /// Персона поиска: одно досье.
 pub(super) struct Person {
@@ -126,7 +128,7 @@ fn complete(row: &mut Row, patr: Option<String>, surname: Option<String>, place:
 
 /// Полное ИОФ ребёнка и умершего младенца (п. 1.1 и 1.2). Строки идут
 /// записями подряд (`search_mentions` упорядочен по записи).
-pub(super) fn derive(rows: &mut [Row], dict: &Patronymics) {
+pub(super) fn derive(rows: &mut [Row], dict: &Patronymics, old: &OldPatronymics) {
     let mut start = 0;
     while start < rows.len() {
         let id = rows[start].entry_id;
@@ -164,6 +166,10 @@ pub(super) fn derive(rows: &mut [Row], dict: &Patronymics) {
             let patr = f.and_then(|f| patronymic(dict, &normalize_name(rows[f].modern()[0]), female))
                 // Отчества по имени отца не вывести — записанное остаётся (п. 145).
                 .or_else(|| Some(rows[i].modern()[1].to_string()).filter(|p| !p.is_empty()));
+            // Старый вид — по имени отца и современному, и как в книге (п. 254).
+            let patr_old: Vec<String> = f.map(|f| [&rows[f].first_modern, &rows[f].first]).into_iter().flatten()
+                .filter_map(|n| old.get(&normalize_name(n)))
+                .flat_map(|(m, w)| if female { w } else { m }).cloned().collect();
             // Умерший с родственником «мать» и без отца — фамилия матери (Роман
             // 30.11.2026, п. 48: как форма и выгрузка). Рождение — только по отцу.
             // Девичья в скобках и «(?)» — не ребёнку; у дочери матери окончание
@@ -180,6 +186,7 @@ pub(super) fn derive(rows: &mut [Row], dict: &Patronymics) {
             let (fio, mio) = (f.map(|f| io_key(&rows[f])).unwrap_or_default(), m.map(|m| io_key(&rows[m])).unwrap_or_default());
             let row = &mut rows[i];
             complete(row, patr, surname, &place);
+            row.patr_old = patr_old;
             row.father_io = fio;
             row.mother_io = mio;
         }

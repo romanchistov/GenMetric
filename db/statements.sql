@@ -1934,7 +1934,17 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
 -- отца, нет отца — матери); :name и :parent — второе слово в поле отбирает по
 -- началу имени родителя («Евдокия Ив»), :fathers — отца по отчеству
 -- («Евдокия Иванова», п. 172).
-WITH kid AS (
+--
+-- Олег 28.12.2026 (п. 255): в рождениях «Иоанн», в смертях «Иван» — ребёнка
+-- не было в списке. :names — JSON-массив других написаний набранного имени
+-- (iof_norm; search::name_variants), пусто — как раньше. Последняя колонка
+-- other_name — имя записано иначе, чем набрано: такие строки ниже.
+WITH variant AS (
+    SELECT p.iof FROM json_each(:names) j, person_index p
+     WHERE p.iof_norm = j.value
+        OR (p.iof_norm > j.value || ' ' AND p.iof_norm < j.value || '!')
+),
+kid AS (
     SELECT c.entry_id, c.gender, e.id AS eid, e.event_day, e.event_month, e.event_year,
            trim(coalesce(nullif(trim(c.first_name), ''), '') || coalesce(' ' || nullif(trim(c.patronymic), ''), '') || coalesce(' ' || nullif(trim(c.surname), ''), '')) AS iof
       FROM person_mention c
@@ -1956,14 +1966,17 @@ SELECT k.iof, k.gender,
        k.event_day, k.event_month, k.event_year,
        -- Фамилия родителя — для отбора по набранной фамилии (infant_fits, п. 7):
        -- нет её в записи — ребёнок не отсеивается.
-       CASE WHEN f.iof <> '' THEN f.surname ELSE m.surname END AS parent_surname
+       CASE WHEN f.iof <> '' THEN f.surname ELSE m.surname END AS parent_surname,
+       k.iof NOT IN (SELECT iof FROM person_index WHERE iof_norm LIKE coalesce(:name, :prefix) ESCAPE '\') AS other_name
   FROM kid k
   LEFT JOIN parent f ON f.entry_id = k.entry_id AND f.role_code = 'father'
   LEFT JOIN parent m ON m.entry_id = k.entry_id AND m.role_code = 'mother'
  WHERE k.iof <> ''
    AND (k.iof IN (SELECT iof FROM person_index WHERE iof_norm LIKE :prefix ESCAPE '\')
+        OR (:name IS NULL AND k.iof IN (SELECT iof FROM variant))
         OR (:parent IS NOT NULL
-            AND k.iof IN (SELECT iof FROM person_index WHERE iof_norm LIKE :name ESCAPE '\')
+            AND (k.iof IN (SELECT iof FROM person_index WHERE iof_norm LIKE :name ESCAPE '\')
+                 OR k.iof IN (SELECT iof FROM variant))
             AND CASE WHEN f.iof <> '' THEN f.iof ELSE m.iof END
                 IN (SELECT iof FROM person_index WHERE iof_norm LIKE :parent ESCAPE '\'))
         -- Второе слово — отчество: «Александр Васильев» — отец Василий (Роман
@@ -1972,14 +1985,15 @@ SELECT k.iof, k.gender,
         -- Имя отца — первое слово его ИОФ: iof_norm «василий» или «василий …»
         -- («!» — следующий за пробелом знак, так сравнение идёт по индексу).
         OR (:fathers IS NOT NULL
-            AND k.iof IN (SELECT iof FROM person_index WHERE iof_norm LIKE :name ESCAPE '\')
+            AND (k.iof IN (SELECT iof FROM person_index WHERE iof_norm LIKE :name ESCAPE '\')
+                 OR k.iof IN (SELECT iof FROM variant))
             AND f.iof IN (SELECT p.iof FROM person_index p, json_each(:fathers) j
                            WHERE p.iof_norm = j.value
                               OR (p.iof_norm > j.value || ' ' AND p.iof_norm < j.value || '!'))))
    AND (:gender IS NULL OR k.gender IS NULL OR k.gender = :gender)
    AND (:year IS NULL OR k.event_year IS NULL OR k.event_year BETWEEN :year - 4 AND :year)
    AND (:place IS NULL OR CASE WHEN f.iof <> '' THEN f.place_norm ELSE m.place_norm END = :place)
- ORDER BY k.event_year DESC, k.event_month DESC, k.event_day DESC, k.eid DESC
+ ORDER BY other_name, k.event_year DESC, k.event_month DESC, k.event_day DESC, k.eid DESC
  LIMIT :limit;
 
 -- @patronymic_forms

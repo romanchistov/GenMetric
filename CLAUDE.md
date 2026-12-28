@@ -28,7 +28,7 @@
     python3 db/verify_seed.py src-tauri/resources/seed.sqlite   # → «Итог: успешно 57, ошибок 0»
     python3 db/test_upgrade.py                                  # → «Итог: успешно 116, ошибок 0»
     python3 db/test_settings.py                                 # → «Итог: успешно 6, ошибок 0»
-    python3 db/test_entry.py                                    # → «Итог: успешно 151, ошибок 0»
+    python3 db/test_entry.py                                    # → «Итог: успешно 152, ошибок 0»
     python3 db/test_suggest.py                                  # → «Итого: 102 ок, 0 ошибок»
     python3 db/test_parse.py                                    # → «Итог: успешно 74, ошибок 0» (сверка имён, карточка НП)
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
@@ -259,7 +259,8 @@ B, как у метрик), `lists::familio_bytes`, команда
 «Поиск» находит его и по старому виду («Емельянова», `Row::patr_old`,
 `old_patr_fits`) — только в запросе из двух слов и ниже точных: одно
 «Иванова» не поднимает дочерей всех Иванов. Подсказка умершего
-(`infant_suggest`, `:names` из `search::name_variants`) на «Иван» даёт и
+(`infant_suggest`, `:names` из `search::name_variants` — таблица синонимов и
+прямые варианты словаря: «Илья» — «Илия») на «Иван» даёт и
 «Иоанна» из рождений: ниже записанных как набрано, заранее не выбран, в
 поле остаётся набранное имя, отец — из рождения (`other_name`). Копия — в
 шиме, стенд s189.

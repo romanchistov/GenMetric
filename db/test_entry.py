@@ -536,6 +536,8 @@ def main() -> int:
         other = db.execute(sql["infant_suggest"], {**tat, "names": '["татьяна"]'}).fetchall()
         check("…с :names — дети с отцами, и отмечены «записан иначе»",
               len(other) == 2 and all(k[10] == 1 and k[3] for k in other), str(other))
+        check("…детей другого пола среди них нет",
+              db.execute(sql["infant_suggest"], {**tat, "names": '["татьяна"]', "gender": "М"}).fetchall() == [])
         check("…записанный как набрано — не отмечен", all(k[10] == 0 for k in kids), str(kids))
         check("…НП отбирает и их",
               [k[3] for k in db.execute(sql["infant_suggest"], {**tat, "names": '["татьяна"]', "place": norm(place_name)})]

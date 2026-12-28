@@ -995,12 +995,42 @@ fn old_patronymics(conn: &Connection) -> Result<family::OldPatronymics, String> 
 }
 
 /// Другие написания имени для подсказки умершего (Олег 28.12.2026, п. 255:
-/// набрано «Иван», а в рождениях «Иоанн»): имена той же группы синонимов, с
-/// «ъ» и без. Имени в таблице нет — пусто. Копия — в шиме стенда.
-pub fn name_variants(word: &str, gender: Option<&str>) -> Vec<String> {
+/// набрано «Иван», а в рождениях «Иоанн»): имена той же группы синонимов и
+/// прямые варианты словаря («Илья» — «Илия», «Агафья» — «Агафия»: в таблице
+/// синонимов их нет), с «ъ» и без. Варианты словаря — только у имён от
+/// четырёх букв: по «Ива», недописанному «Ивану», он дал бы «Иова» и «Фиву».
+/// Набрано с «ъ» — и само имя без него: «Иоаннъ» находит «Иоанна» (ревьюер
+/// 28.12.2026). Копия — в шиме стенда.
+pub fn name_variants(conn: &Connection, word: &str, gender: Option<&str>) -> Result<Vec<String>, String> {
     let female = match gender { Some("Ж") => Some(true), Some("М") => Some(false), _ => None };
-    synonyms::synonyms().variants(&normalize_name(word), female)
-        .into_iter().flat_map(|w| [format!("{w}ъ"), w]).collect()
+    let (syn, name) = (synonyms::synonyms(), normalize_name(word));
+    if name.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut names = syn.variants(&name, female);
+    let long = |w: &str| w.chars().count() >= 4;
+    if long(&name) {
+        let mut stmt = conn.prepare(&statement("search_name_links")?).map_err(|e| e.to_string())?;
+        let links = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)))
+            .map_err(|e| e.to_string())?;
+        for link in links {
+            let (a, base, variant) = link.map_err(|e| e.to_string())?;
+            let a = normalize_name(&a);
+            for b in base.iter().chain(variant.iter()).flat_map(|v| v.split(',')).map(normalize_name) {
+                let other = if a == name { &b } else if b == name { &a } else { continue };
+                // Решения Романа (Никита ≠ Аникита) важнее словаря.
+                if long(other) && *other != name && !names.contains(other) && !syn.differ(&name, other) {
+                    names.push(other.clone());
+                }
+            }
+        }
+    }
+    let mut out: Vec<String> = names.into_iter().flat_map(|w| [format!("{w}ъ"), w]).collect();
+    if normalize(word) != name {
+        out.push(name);
+    }
+    Ok(out)
 }
 
 /// `child_full_iof` со словарём отчеств, прочитанным заранее (`patronymics`).
@@ -1417,12 +1447,21 @@ mod tests {
     /// Другие написания имени для подсказки умершего (п. 255).
     #[test]
     fn name_variants_for_infant() {
-        let has = |typed: &str, g: Option<&str>, want: &str| name_variants(typed, g).iter().any(|w| w == want);
+        let Some((path, conn)) = fresh("variants") else { return };
+        let has = |typed: &str, g: Option<&str>, want: &str| name_variants(&conn, typed, g).unwrap().iter().any(|w| w == want);
         assert!(has("Иван", Some("М"), "иоанн") && has("иоаннъ", None, "иван") && has("Иван", None, "иоаннъ"));
         assert!(has("Семен", Some("М"), "симеон") && has("Матрона", Some("Ж"), "матрена"));
         assert!(!has("Никита", Some("М"), "аникита"), "Роман: разные имена");
-        assert!(!has("Иван", Some("Ж"), "иоанн"), "женской группы у «Ивана» нет");
-        assert!(name_variants("Ива", None).is_empty(), "не целое имя — ничего");
+        // Словарь пола у связи не даёт: детей другого пола отсекает `:gender` запроса.
+        assert!(synonyms::synonyms().variants("иван", Some(true)).is_empty(), "женской группы у «Ивана» нет");
+        assert!(has("Илья", Some("М"), "илия") && has("Илия", None, "илья") && has("Агафья", Some("Ж"), "агафия"),
+                "варианты словаря, которых нет в таблице синонимов (проверяющий 28.12.2026)");
+        assert!(has("Иоаннъ", None, "иоанн"), "набрано с «ъ» — и само имя без него (ревьюер 28.12.2026)");
+        assert!(!has("Иоанн", None, "иоанн"), "записанное так же — не «другое»");
+        assert!(name_variants(&conn, "Ива", None).unwrap().is_empty(), "недописанный «Иван» — ничего");
+        assert!(name_variants(&conn, "", None).unwrap().is_empty());
+        drop(conn);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

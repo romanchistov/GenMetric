@@ -1492,7 +1492,7 @@ fn suggest_infant(app: State<App>, prefix: String, limit: Option<i64>,
         };
         // «Иван» — и «Иоанн» из рождений (Олег 28.12.2026, п. 255).
         let names = genmetric_core::search::name_variants(
-            prefix.split_whitespace().next().unwrap_or_default(), gender.as_deref());
+            conn, prefix.split_whitespace().next().unwrap_or_default(), gender.as_deref())?;
         let names = (!names.is_empty()).then(|| serde_json::to_string(&names).unwrap_or_default());
         let mut stmt = conn.prepare(&statement("infant_suggest")?).map_err(|e| e.to_string())?;
         let rows = stmt

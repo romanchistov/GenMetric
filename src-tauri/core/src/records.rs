@@ -670,6 +670,29 @@ pub fn patr_spelling(w: &str) -> String {
     w.to_string()
 }
 
+/// Современный вид отчества, которого словарь не знает, — по окончанию
+/// (Роман 25.12.2026, п. 241: «Стафеев», оставленный «как в книге», ждали
+/// «Стафеевич»). Без конечного «ъ»; другое окончание — слово как есть.
+/// Пол по окончанию не угадывается (п. 120). Копия — `patrModern` в шиме.
+fn patr_modern_by_ending(word: &str) -> String {
+    let bare = word.trim_end_matches('ъ');
+    // Окончание книги, что с ним сделать: отбросить букв, дописать.
+    let (cut, add) = match bare.to_lowercase() {
+        w if w.ends_with("ова") || w.ends_with("ева") || w.ends_with("ёва") => (1, "на"),
+        w if w.ends_with("ина") => (2, "нична"),
+        w if w.ends_with("ов") || w.ends_with("ев") || w.ends_with("ёв") => (0, "ич"),
+        w if w.ends_with("ин") => (1, "ч"),
+        _ => return bare.to_string(),
+    };
+    let letters: Vec<char> = bare.chars().collect();
+    // «Лев» — имя, а не «Л‑ев»: перед окончанием не меньше двух букв.
+    let ending = if cut == 0 || add == "ч" { 2 } else { 3 };
+    if letters.len() < ending + 2 {
+        return bare.to_string();
+    }
+    letters[..letters.len() - cut].iter().collect::<String>() + add
+}
+
 /// После слова на месте отчества есть фамилия — одно слово или несколько:
 /// с буквы, не продолжение фамилии скобкой («Иванов (Петров)») и не
 /// заглушка («Иван Пискарев ?» — как раньше, фамилия «Пискарев ?»): п. 198.
@@ -991,9 +1014,9 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             // Отчество «как в книге» (п. 116): имени отца по нему не знаем,
             // пола оно не даёт — пол не угадывается (Роман 14.12.2026, п. 120:
             // «Ивановны» по окончанию выходила мужской); его даёт имя или роль.
-            let bare = first_rest.trim_end_matches('ъ');
+            // Современное — по окончанию (п. 241).
             out.patronymic = Some(first_rest.to_string());
-            out.patronymic_modern = Some(bare.to_string());
+            out.patronymic_modern = Some(patr_modern_by_ending(first_rest));
             // Пол, выбранный человеком в окне сверки отчества (имя пола не дало).
             if out.gender.is_none() {
                 out.gender = book_gender;
@@ -1044,7 +1067,7 @@ pub fn parse_iof_with(conn: &Connection, text: &str, name_surname: bool) -> Resu
             // в фамилии, как раньше (ревьюер 21.12.2026).
             if after_patr_surname(rest) {
                 out.patronymic = Some(first_rest.to_string());
-                out.patronymic_modern = Some(first_rest.trim_end_matches('ъ').to_string());
+                out.patronymic_modern = Some(patr_modern_by_ending(first_rest));
                 rest = &rest[1..];
             }
         }
@@ -3278,6 +3301,21 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    /// Современное отчество незнакомого слова — по окончанию (п. 241).
+    #[test]
+    fn patronymic_modern_by_ending() {
+        for (book, modern) in [
+            ("Стафеев", "Стафеевич"), ("Стафеева", "Стафеевна"), ("Стафеевъ", "Стафеевич"),
+            ("Фетисонов", "Фетисонович"), ("Фетисонова", "Фетисоновна"), ("Соловьёв", "Соловьёвич"),
+            ("Ильин", "Ильич"), ("Ильина", "Ильинична"),
+            // Уже современное и прочие окончания — как есть.
+            ("Стафеевич", "Стафеевич"), ("Стафеевна", "Стафеевна"), ("Ильинична", "Ильинична"),
+            ("Агеевны", "Агеевны"), ("Черных", "Черных"), ("Жданъ", "Ждан"), ("Лев", "Лев"), ("Ева", "Ева"), ("Нина", "Нина"),
+        ] {
+            assert_eq!(patr_modern_by_ending(book), modern, "{book}");
+        }
+    }
+
     /// «Оставить как в книге» (Бэклог р. 3 п. 116, Роман 14.12.2026):
     /// соответствие написания самому себе — слово известно, ни с чем не
     /// связано, окно сверки не нужно, замены и пометки нет.
@@ -3307,12 +3345,14 @@ mod tests {
         let p = parse_iof_in(&conn, "Гаврюша Фетисонов Кулаев").unwrap();
         assert_eq!((p.patronymic.as_deref(), p.patronymic_modern.as_deref(), p.surname.as_deref(), p.patr_unknown.as_deref(),
                     p.patr_alias.as_deref(), p.father_name.as_deref()),
-                   (Some("Фетисонов"), Some("Фетисонов"), Some("Кулаев"), None, None, None));
+                   (Some("Фетисонов"), Some("Фетисонович"), Some("Кулаев"), None, None, None),
+                   "поле — книга, современное — по окончанию (п. 241)");
         // Пол отчество «как в книге» не даёт — не угадывается (п. 120,
         // Роман 14.12.2026); «ъ» на конце не мешает; пол — от имени.
         save("patr", "Фетисонова", Some("Фетисонова"), None);
         let w = parse_iof_in(&conn, "*** Фетисонова").unwrap();
-        assert_eq!((w.patronymic.as_deref(), w.gender.as_deref(), w.surname.as_deref()), (Some("Фетисонова"), None, None));
+        assert_eq!((w.patronymic.as_deref(), w.patronymic_modern.as_deref(), w.gender.as_deref(), w.surname.as_deref()),
+                   (Some("Фетисонова"), Some("Фетисоновна"), None, None));
         // Пол, выбранный в окне отчества (имя пола не дало), — берётся
         // (ревьюер 14.12.2026).
         save("patr", "Агеевны", Some("Агеевны"), Some("Ж"));
@@ -3323,7 +3363,7 @@ mod tests {
         assert_eq!((g.patronymic.as_deref(), g.gender.as_deref()), (Some("Ивановны"), None), "«Ивановны» — не мужской");
         save("patr", "Фетисоновъ", Some("Фетисоновъ"), None);
         let m = parse_iof_in(&conn, "Петр Фетисоновъ").unwrap();
-        assert_eq!((m.patronymic_modern.as_deref(), m.gender.as_deref()), (Some("Фетисонов"), Some("М")));
+        assert_eq!((m.patronymic_modern.as_deref(), m.gender.as_deref()), (Some("Фетисонович"), Some("М")));
         // «Это не отчество» (цели нет) — по-прежнему фамилия.
         save("patr", "Кулаев", None, None);
         let f = parse_iof_in(&conn, "Петр Кулаев").unwrap();

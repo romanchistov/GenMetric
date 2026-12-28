@@ -4764,7 +4764,20 @@ def incident_20261225_umershij_v_podskazke():
           and "fn old_part_of(" in (core / "search" / "family.rs").read_text(encoding="utf-8"))
 
 
+def incident_20261225_otchestvo_kak_v_knige():
+    """25.12.2026 — «Стафеев», оставленный «как в книге», не стал «Стафеевичем» (Роман, п. 241)"""
+    # Правило окончаний — тест крейта patronymic_modern_by_ending, разбор —
+    # kept_as_in_book. Здесь — что оба места разбора зовут правило.
+    rec = (REPO / "src-tauri" / "core" / "src" / "records.rs").read_text(encoding="utf-8")
+    parse = rec.split("pub fn parse_iof_with(", 1)[1].split("\npub struct Case", 1)[0]
+    check("оба незнакомых отчества осовремениваются по окончанию",
+          parse.count("out.patronymic_modern = Some(patr_modern_by_ending(first_rest));") == 2)
+    check("разбор не пишет в современное слово книги без «ъ»",
+          "out.patronymic_modern = Some(first_rest" not in parse and "out.patronymic_modern = Some(bare" not in parse)
+
+
 ИНЦИДЕНТЫ = [
+    incident_20261225_otchestvo_kak_v_knige,
     incident_20261224_slijanie_spiskov,
     incident_20261223_vashe_slovo,
     incident_20261221_otchestvo_v_familiyu,

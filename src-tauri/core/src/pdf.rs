@@ -892,7 +892,8 @@ impl<'a> Doc<'a> {
         for im in &images {
             let own = self.area(im);
             let mut cover = own;
-            for k in ["Mask", "SMask"] {
+            // Картинка одна — мерить не с чем: битая ссылка маски ей не помеха.
+            for k in ["Mask", "SMask"].into_iter().filter(|_| images.len() > 1) {
                 if let Some(m @ Obj::Ref(_)) = im.get(k).cloned() {
                     let m = self.resolve(&m, 0)?;
                     cover = cover.max(self.area(&m));
@@ -1204,6 +1205,20 @@ pub(crate) mod tests {
                                     (&blank[..], "/BlackIs1 7 0 R", whole), (&[0xFF][..], "", whole)] {
             assert_eq!(pages(&layered(mask, more, layer)).unwrap()[0], Page::Unsupported("на странице 2 картинки".into()), "{mask:?} {more} {layer:?}");
         }
+    }
+
+    #[test]
+    fn single_photo_with_broken_smask() {
+        let mut photo = format!("<< /Subtype /Image /Width 641 /Height 1020 /Filter /DCTDecode /SMask 99 0 R /Length {} >>\nstream\r\n", JPEG.len()).into_bytes();
+        photo.extend_from_slice(JPEG);
+        photo.extend_from_slice(b"\r\nendstream");
+        let pdf = sample_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Resources << /XObject << /R9 4 0 R >> >> >>".to_vec(),
+            photo,
+        ], 1);
+        assert!(matches!(pages(&pdf).unwrap()[0], Page::Jpeg { .. }));
     }
 
     /// Файл человека: `GENMETRIC_PDF=путь cargo test -p genmetric-core pdf_real -- --ignored --nocapture`.

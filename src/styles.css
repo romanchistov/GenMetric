@@ -1126,6 +1126,14 @@ button.danger:disabled { opacity: 0.6; cursor: default; }
 }
 .dossierpossible h3 { margin: 0 -0.7em 0.4em; padding: 0.3em 0.7em; font-size: 0.95rem; background: #e5bce4; color: var(--ink); }
 .dossierpossible ul { margin: 0.2em 0; padding-left: 1.2em; }
+.whymaybe > .linkish { font-size: 0.9em; }
+.whyfacts { margin: 0.2em 0 0.6em; }
+.whyfacts ul { list-style: none; margin: 0 0 0.4em; padding-left: 0.6em; }
+.whyfacts li { padding-left: 1.3em; text-indent: -1.3em; }
+.whyfacts p { margin: 0; }
+.whyfacts .linkish { margin-left: 0.6em; text-indent: 0; }
+.whyfacts .mark { display: inline-block; width: 1.3em; text-indent: 0; font-weight: 700; }
+.facts-doubts .mark { color: var(--bad, #a33); }
 .dossier .who { font-size: inherit; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); }
 .dossier .who:hover { color: var(--accent); }
 table.events { width: 100%; border-collapse: collapse; }

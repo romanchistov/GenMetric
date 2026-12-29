@@ -248,7 +248,7 @@ pub(super) fn born_range(r: &Row) -> Option<(i64, i64)> {
 }
 
 /// Пересечение двух диапазонов; None у одного — берётся другой.
-fn meet(a: Option<(i64, i64)>, b: Option<(i64, i64)>) -> Result<Option<(i64, i64)>, ()> {
+pub(super) fn meet(a: Option<(i64, i64)>, b: Option<(i64, i64)>) -> Result<Option<(i64, i64)>, ()> {
     match (a, b) {
         (Some((a0, a1)), Some((b0, b1))) => {
             let (lo, hi) = (a0.max(b0), a1.min(b1));
@@ -274,7 +274,7 @@ fn stated(r: &Row) -> bool {
 /// возрасты, затем роли; то, что с уже собранным не сходится, пропускается.
 /// Им сверяется своё рождение (п. 1.3): у человека, которого та же жена
 /// держит в одном досье, ролевые диапазоны могут не сойтись.
-fn loose_range(rows: &[Row], mine: &[usize]) -> Option<(i64, i64)> {
+pub(super) fn loose_range(rows: &[Row], mine: &[usize]) -> Option<(i64, i64)> {
     let mut order: Vec<usize> = mine.to_vec();
     order.sort_by_key(|&i| (!stated(&rows[i]), i));
     order.iter().fold(None, |acc, &i| meet(acc, born_range(&rows[i])).unwrap_or(acc))
@@ -506,7 +506,7 @@ fn old_part_of(persons: &[Person], rows: &[Row], n: usize) -> Option<i64> {
 /// «умершего крестьянина сын», «умершего чиновника жена» — умер отец или
 /// муж, а не сам человек (первый замер на копии базы Романа 15.12.2026:
 /// 22 из 23 разведённых были такими).
-fn dead_mark(r: &Row) -> bool {
+pub(super) fn dead_mark(r: &Row) -> bool {
     r.rank.as_deref().is_some_and(|t| matches!(normalize(t).split_whitespace().next(), Some("умерший" | "умершая")))
 }
 
@@ -516,14 +516,14 @@ fn dead_mark(r: &Row) -> bool {
 /// Романа: умерший отец — родственник «отец» в записи о смерти сына).
 /// Роли импорта («bride_parent», «deceased_spouse») — по `role_class`, с
 /// родственниками своей стороны (ревьюер 15.12.2026).
-fn alive_role(role: &str) -> bool {
+pub(super) fn alive_role(role: &str) -> bool {
     let role = super::role_class(role);
     !matches!(role, "deceased" | "deceased_relative") && !role.starts_with("kin_") && !role.ends_with("_relative")
 }
 
 /// `b` строго позже `a`: год больше; в том же году — только по записанным у
 /// обоих месяцу (и дню при том же месяце). Неизвестно — не позже.
-fn surely_after(a: &Row, b: &Row) -> bool {
+pub(super) fn surely_after(a: &Row, b: &Row) -> bool {
     match (a.year, b.year) {
         (Some(x), Some(y)) if y != x => y > x,
         (Some(_), Some(_)) => match (a.month, b.month) {
@@ -579,7 +579,7 @@ fn surname_score(a: &str, b: &str) -> u8 {
 }
 
 /// Женщина: мать, невеста, умершая или записанная с полом «Ж».
-fn female(p: &Person, rows: &[Row]) -> bool {
+pub(super) fn female(p: &Person, rows: &[Row]) -> bool {
     p.rows.iter().any(|&i| matches!(rows[i].role.as_str(), "mother" | "bride") || rows[i].gender.as_deref() == Some("Ж"))
 }
 
@@ -646,7 +646,7 @@ fn same_human(a: &Row, b: &Row) -> bool {
 /// («Евфросиния» и «Ефросиния Ивановна», «Мария» и «Марфа Ксенофонтова») —
 /// тоже один человек: на его базе это варианты и описки, а не вторая жена
 /// (ревьюер 17.10.2026: половина разделений была ложной).
-fn same_spouse(a: &Row, b: &Row) -> bool {
+pub(super) fn same_spouse(a: &Row, b: &Row) -> bool {
     let woman = |r: &Row| matches!(r.role.as_str(), "mother" | "bride") || r.gender.as_deref() == Some("Ж");
     let fits = |x: &str, y: &str| x == y || x.is_empty() || y.is_empty();
     // Имя то же по вариантам словаря или по синонимам (задача 13).

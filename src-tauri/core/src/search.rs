@@ -24,6 +24,7 @@ use crate::statement;
 use crate::text::{normalize, normalize_name, normalize_words};
 
 mod family;
+mod reasons;
 pub(crate) mod synonyms;
 /// Словарь отчеств (`patronymics`): имя → мужское и женское.
 pub use family::Patronymics;
@@ -155,6 +156,8 @@ pub struct Dossier {
     pub died: Option<i64>,
     /// «Возможно, тот же человек» — без слияния (спека, «Общее»).
     pub possible: Vec<PersonHit>,
+    /// Доводы к каждой строке «Возможно», в том же порядке (`reasons.rs`).
+    pub reasons: Vec<reasons::Reasons>,
     /// Дети, у которых мать не записана, — «возможно» (Олег, Бэклог р. 3
     /// п. 105, Роман 11.12.2026): жене — дети мужа от венчания до её смерти;
     /// тёзке отца подходящего возраста без своей семьи — дети отца.
@@ -1224,10 +1227,10 @@ pub fn dossier_in(index: &Index, key: &str, place: &str, f: &Filter) -> Dossier 
     // «Возможно» нет (долг п. 72, проверяющий 17.10.2026).
     let everything = Filter { own: f.own, part: f.part, clergy: f.clergy, skip: f.skip.clone(), ..Filter::default() };
     let (maybe_children, maybe_own) = n.map(|n| index.maybe_children(n)).unwrap_or_default();
-    let possible = person.map(|p| p.possible.iter().filter_map(|&m| {
+    let (possible, reasons) = n.map(|n| index.persons[n].possible.iter().filter_map(|&m| {
         let theirs = index.mine(m, &everything, &None);
-        (!theirs.is_empty()).then(|| index.hit(m, &theirs))
-    }).collect()).unwrap_or_default();
+        (!theirs.is_empty()).then(|| (index.hit(m, &theirs), reasons::reasons(index, n, m)))
+    }).unzip()).unwrap_or_default();
     Dossier {
         iof: Index::dossier_title(&mine, n.and_then(|n| index.married[n].as_deref())),
         place: place.to_string(),
@@ -1238,6 +1241,7 @@ pub fn dossier_in(index: &Index, key: &str, place: &str, f: &Filter) -> Dossier 
         born_about: n.and_then(|n| index.born_about(n)),
         died: person.and_then(|p| p.died),
         possible,
+        reasons,
         maybe_children,
         maybe_own,
     }
@@ -1907,6 +1911,121 @@ mod tests {
         let pavel = find("павел ильич");
         assert_eq!(pavel.len(), 2);
         assert!(pavel.iter().all(|h| open(h).possible.is_empty()), "жёны разные — не тот же");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Доводы к «Возможно» (спека 2026-12-28-odin-chelovek-dovody, часть 1):
+    /// каждый факт — на своей паре; пары в разных пунктах, чтобы правила
+    /// склейки их не свели. Имена выдуманы.
+    #[test]
+    fn reasons_name_every_fact() {
+        let Some((path, conn)) = fresh("reasons") else { return };
+        let ilya = ("Ильин", "Ильич");
+        let who = |role: &str, first: &str, sur: &str, place: &str, rank: &str| person(role, 20, (first, ilya.0, sur), (first, ilya.1), place, rank, "М");
+        let aged = |p: PersonInput, age: i64| PersonInput { age_years: Some(age), ..p };
+        let wife = |first: &str, patr: (&str, &str), place: &str| person("mother", 30, (first, patr.0, ""), (first, patr.1), place, "законная жена его", "Ж");
+        let kid = |name: &str| person("child", 10, (name, "", ""), (name, ""), "", "", "М");
+        let put = |section: i64, year: i64, list: Vec<PersonInput>| save_entry(&conn, &entry(section, year, 1, 3, "1", list)).unwrap().id;
+        let dad = |sur: &str, place: &str| person("father", 20, ("Илья", "Фомин", sur), ("Илья", "Фомич"), place, "крестьянин", "М");
+        let (ivan, petr) = (("Иванова", "Ивановна"), ("Петрова", "Петровна"));
+        let (t, m) = ("Тестово", "Малово");
+
+        // Случай Романа: у одного не написана фамилия, больше ничего не мешает.
+        put(1, 1890, vec![kid("Нил"), who("father", "Лука", "", t, "дьячек")]);
+        put(1, 1892, vec![kid("Нил"), who("father", "Лука", "Пробов", t, "дьячек")]);
+        // Тёзки: без фамилии — и к Носову, и к Кротову.
+        put(1, 1890, vec![kid("Нил"), who("father", "Захар", "", t, "крестьянин")]);
+        put(1, 1890, vec![kid("Нил"), who("father", "Захар", "Носов", t, "крестьянин")]);
+        put(1, 1890, vec![kid("Нил"), who("father", "Захар", "Кротов", t, "крестьянин")]);
+        // Жена та же, фамилии разные; жёны разные; описка фамилии.
+        put(1, 1890, vec![kid("Нил"), who("father", "Семен", "Носов", t, ""), wife("Марфа", petr, t)]);
+        put(1, 1894, vec![kid("Нил"), who("father", "Семен", "Кротов", t, ""), wife("Марфа", petr, t)]);
+        put(1, 1890, vec![kid("Нил"), who("father", "Павел", "Политов", t, ""), wife("Дарья", ivan, t)]);
+        put(1, 1894, vec![kid("Нил"), who("father", "Павел", "Ипполитов", m, ""), wife("Ольга", petr, m)]);
+        // Родился 1885: в 1880 записан поручителем, в 1892 — восприемник в 7 лет.
+        put(1, 1885, vec![kid("Прокл"), dad("Пробов", t)]);
+        let witness_1880 = put(2, 1880, vec![who("groom", "Фока", "Орлов", m, ""), who("witness1", "Прокл", "Пробов", m, "")]);
+        put(1, 1885, vec![kid("Клим"), dad("Пробов", t)]);
+        put(1, 1892, vec![kid("Нил"), who("godparent1", "Клим", "Пробов", m, "")]);
+        put(1, 1885, vec![kid("Назар"), dad("Пробов", t)]);
+        put(1, 1898, vec![kid("Нил"), who("godparent1", "Назар", "Пробов", m, "дьячек")]);
+        // «Священника сын» — звание отца, не его.
+        put(1, 1885, vec![kid("Марк"), dad("Пробов", t)]);
+        put(1, 1898, vec![kid("Нил"), who("godparent1", "Марк", "Пробов", m, "священника сын")]);
+        // Смерть и отцовство: через пять лет — сомнительно, через год — нет.
+        put(3, 1890, vec![aged(who("deceased", "Гурий", "Пробов", t, ""), 40)]);
+        put(1, 1895, vec![kid("Нил"), who("father", "Гурий", "Пробов", m, "")]);
+        put(3, 1890, vec![aged(who("deceased", "Тит", "Пробов", t, ""), 40)]);
+        put(1, 1891, vec![kid("Нил"), who("father", "Тит", "Пробов", m, "")]);
+        put(1, 1890, vec![kid("Нил"), who("father", "Аким", "Пробов", t, "умерший крестьянин")]);
+        put(1, 1895, vec![kid("Нил"), who("godparent1", "Аким", "Пробов", m, "")]);
+        // Две смерти; два рождения; годы не сходятся; годы сходятся.
+        put(3, 1890, vec![aged(who("deceased", "Влас", "Пробов", t, ""), 40)]);
+        put(3, 1892, vec![aged(who("deceased", "Влас", "Пробов", m, ""), 42)]);
+        put(1, 1885, vec![kid("Ефим"), dad("Пробов", t)]);
+        put(1, 1887, vec![kid("Ефим"), dad("Пробов", m)]);
+        put(3, 1890, vec![aged(who("deceased", "Карп", "Пробов", t, ""), 30)]);
+        put(2, 1889, vec![aged(who("groom", "Карп", "Пробов", m, ""), 60)]);
+        for sur in ["", "Носов"] { put(1, 1890, vec![kid("Нил"), who("father", "Ерема", sur, "", "")]); }
+        // Женщина под разными фамилиями; без отчества.
+        put(1, 1890, vec![kid("Нил"), person("godparent2", 40, ("Агния", "Иванова", "Носова"), ("Агния", "Ивановна"), t, "", "Ж")]);
+        put(1, 1891, vec![kid("Нил"), person("godparent2", 40, ("Агния", "Иванова", "Кротова"), ("Агния", "Ивановна"), m, "", "Ж")]);
+        put(1, 1890, vec![kid("Нил"), person("godparent1", 40, ("Наум", "", "Носов"), ("Наум", ""), t, "", "М")]);
+
+        let index = Index::load(&conn).unwrap();
+        let persons = |first: &str| index.persons.iter().enumerate()
+            .filter(|(_, p)| p.merged_into.is_none() && p.rows.first().is_some_and(|&i| index.rows[i].iof_modern().split(' ').next() == Some(first)))
+            .map(|(n, _)| n).collect::<Vec<_>>();
+        let why = |first: &str| { let p = persons(first); assert_eq!(p.len(), 2, "{first}: двое"); reasons::reasons(&index, p[0], p[1]) };
+        let codes = |list: &[reasons::Fact]| list.iter().map(|f| f.code).collect::<Vec<_>>();
+        let doubts = |first: &str| codes(&why(first).doubts);
+
+        let luka = why("Лука");
+        assert_eq!((codes(&luka.fits), codes(&luka.lacks), codes(&luka.doubts)),
+                   (vec!["name_place", "rank", "only"], vec!["no_surname", "no_spouse", "no_age"], vec![]));
+        assert_eq!((luka.fits[1].here.as_str(), luka.lacks[0].here.as_str(), luka.lacks[0].there.as_str()), ("дьячек", "", "Пробов"));
+        // То же — в досье: доводы стоят в том же порядке, что «возможно».
+        for h in find_in(&index, &Filter { query: "лука ильич".into(), ..all() }).persons {
+            let d = dossier_in(&index, &h.key, &h.place, &all());
+            assert_eq!((d.possible.len(), d.reasons.len()), (1, 1));
+            assert_eq!(d.reasons[0].lacks[0].here.is_empty(), !d.iof.contains("Пробов"), "«здесь» — открытое досье");
+        }
+        let zakhar = persons("Захар");
+        assert_eq!(zakhar.len(), 3);
+        let z = reasons::reasons(&index, zakhar[0], zakhar[1]);
+        assert_eq!(z.lacks.iter().find(|f| f.code == "namesakes").and_then(|f| f.n), Some(1));
+        assert!(!codes(&z.fits).contains(&"only"));
+
+        let semen = why("Семен");
+        assert!(codes(&semen.fits).contains(&"spouse") && codes(&semen.doubts) == ["surnames"], "{semen:?}");
+        let pavel = why("Павел");
+        assert!(codes(&pavel.fits).contains(&"surname_variant") && codes(&pavel.lacks).contains(&"place"), "{pavel:?}");
+        assert_eq!((codes(&pavel.doubts), pavel.doubts[0].proofs.len()), (vec!["spouses"], 2));
+
+        let prokl = why("Прокл");
+        assert_eq!(codes(&prokl.doubts), ["before_birth"]);
+        assert_eq!((prokl.doubts[0].here.as_str(), prokl.doubts[0].proofs[1].entry_id, prokl.doubts[0].proofs[1].section), ("1885", witness_1880, 2));
+        let klim = why("Клим");
+        assert_eq!((codes(&klim.doubts), klim.doubts[0].n, klim.doubts[0].role.as_str()), (vec!["role_age"], Some(7), "godparent1"));
+        assert_eq!(doubts("Назар"), ["rank_age"]);
+        assert_eq!(doubts("Марк"), Vec::<&str>::new(), "звание отца — не его");
+        assert_eq!(doubts("Гурий"), ["after_death"]);
+        assert_eq!(doubts("Тит"), Vec::<&str>::new(), "ребёнок после смерти отца, в пределах года");
+        assert_eq!(doubts("Аким"), ["after_mark"]);
+        let vlas = why("Влас");
+        assert_eq!(codes(&vlas.doubts), ["two_deaths"]);
+        assert!(codes(&vlas.fits).contains(&"years") && codes(&vlas.fits).contains(&"surname"));
+        assert!(doubts("Ефим").contains(&"two_births"));
+        assert_eq!(doubts("Карп"), ["years_apart"]);
+        let agnia = why("Агния");
+        assert!(codes(&agnia.lacks).contains(&"surname_woman") && agnia.doubts.is_empty() && agnia.lacks.iter().all(|f| f.female), "{agnia:?}");
+        let naum = persons("Наум");
+        let first = reasons::reasons(&index, naum[0], zakhar[0]);
+        assert_eq!((first.fits[0].code, first.lacks[0].code), ("first_place", "no_patronymic"));
+        // Пункт не записан у обоих — не «сходится», а «не хватает».
+        let nowhere = why("Ерема");
+        assert_eq!((nowhere.fits[0].code, nowhere.lacks[0].code, nowhere.lacks[0].here.as_str()), ("name", "place", ""));
         drop(conn);
         let _ = std::fs::remove_file(path);
     }
@@ -2852,6 +2971,33 @@ mod tests {
         }
         println!("персон {}, жёнам детей «возможно» {wife}, тёзкам {namesake}, своих «возможно» {own}; всё {:?}, самое долгое досье {slowest:?}",
                  index.persons.len(), started.elapsed());
+    }
+
+    /// Доводы к «Возможно» на копии настоящей базы: сколько каких, сколько стоят.
+    ///   GENMETRIC_SEARCH_DB=… cargo test -p genmetric-core reasons_real -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn reasons_real() {
+        let Ok(path) = std::env::var("GENMETRIC_SEARCH_DB") else { return };
+        let conn = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let index = Index::load(&conn).unwrap();
+        let (mut count, mut slowest, mut pairs, mut clean) = (std::collections::BTreeMap::new(), std::time::Duration::ZERO, 0, 0);
+        for n in (0..index.persons.len()).filter(|&n| index.persons[n].merged_into.is_none()) {
+            let one = std::time::Instant::now();
+            for &m in &index.persons[n].possible {
+                let (r, back) = (reasons::reasons(&index, n, m), reasons::reasons(&index, m, n));
+                let codes = |l: &[reasons::Fact]| l.iter().map(|f| f.code).collect::<std::collections::BTreeSet<_>>();
+                assert_eq!((codes(&r.fits), codes(&r.lacks), codes(&r.doubts)), (codes(&back.fits), codes(&back.lacks), codes(&back.doubts)), "с обеих сторон — одно и то же");
+                assert!(!r.fits.is_empty());
+                pairs += 1;
+                clean += usize::from(r.doubts.is_empty());
+                for (group, list) in [("+", &r.fits), ("-", &r.lacks), ("!", &r.doubts)] {
+                    for code in codes(list) { *count.entry(format!("{group}{code}")).or_insert(0) += 1; }
+                }
+            }
+            slowest = slowest.max(one.elapsed());
+        }
+        println!("пар (с обеих сторон) {pairs}, без сомнений {clean}, самое долгое досье (вдвое) {slowest:?}\n{count:?}");
     }
 
     /// Связи «семьи целиком» на настоящей базе — только у разработчика:

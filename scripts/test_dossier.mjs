@@ -3,7 +3,8 @@
  * Проверка слов досье — src/dossier.ts (Роман 09.10.2026: «хронологическое
  * „досье“ человека»). Запуск: node --experimental-strip-types scripts/test_dossier.mjs
  */
-import { ageWords, bornMark, bornParen, childYear, computedBirth, dateOf, describe, diedMark, entriesWord, eventKind, family, familyTimeline, marriageLine, mentionedLine, nameless, personTail, roleKind } from "../src/dossier.ts";
+import { ageWords, bornMark, bornParen, childYear, computedBirth, dateOf, describe, diedMark, entriesWord, eventKind, factLine, family, familyTimeline, marriageLine, mentionedLine, nameless, personTail, roleKind, whyShort } from "../src/dossier.ts";
+import { readFileSync } from "node:fs";
 
 let ok = 0, bad = 0;
 const check = (title, cond, detail = "") => {
@@ -235,6 +236,30 @@ console.log("\nСвоё рождение (спека 2026-10-15-semya-celikom)\n
   const fm = family([ev(1, anna, [m("child", "Илья"), f1], { entry_id: 1, year: 1890 }), ev(1, anna, [m("child", "Иван"), f2], { entry_id: 2, year: 1894 })]);
   check("муж под описками фамилии — один «отец детей» (п. 188)", fm.spouses.length === 1 && fm.spouses[0].children.length === 2,
         fm.spouses.map((g) => g.spouse?.iof).join(" | "));
+}
+
+{
+  // Доводы к «Возможно» (спека 2026-12-28-odin-chelovek-dovody): слова — людям, у каждого факта свои.
+  const f = (code, extra = {}) => ({ code, here: "", there: "", n: null, role: "", female: false, proofs: [], ...extra });
+  const at = (...ys) => ys.map((year, i) => ({ entry_id: i + 1, section: 1, arch: null, year }));
+  const is = (title, fact, want) => check(title, factLine(fact) === want, factLine(fact));
+  is("довод: фамилии нет у одного", f("no_surname", { there: "Пробов" }), "фамилии: здесь не записана, там «Пробов»");
+  is("довод: супруга нет у обоих", f("no_spouse"), "жены: не названа ни здесь, ни там");
+  is("довод: женщине — про мужа", f("no_spouse", { female: true, here: "Петр Ильич" }), "мужа: здесь Петр Ильич, там не назван");
+  is("довод: восприемник в 7 лет", f("role_age", { here: "ок. 1785", n: 7, role: "godparent1", proofs: at(1815, 1792) }), "родился ок. 1785, тогда в 1792 восприемник — 7 лет");
+  is("довод: запись до рождения", f("before_birth", { here: "1885", role: "witness1", female: true, proofs: at(1885, 1880) }), "родилась 1885, а в 1880 уже поручительница");
+  is("довод: запись после смерти", f("after_death", { role: "father", proofs: at(1890, 1895) }), "смерть — 1890, а в 1895 отец");
+  is("довод: имя записано по-разному", f("name_place", { here: "Егор Ильич", there: "Георгий Ильич" }), "имя, отчество и пункт: здесь «Егор Ильич», там «Георгий Ильич»");
+  const codes = ["name_place", "name", "first_place", "first", "surname", "surname_variant", "spouse", "rank", "only", "years", "no_patronymic", "place", "no_surname",
+    "surname_woman", "no_spouse", "no_age", "namesakes", "surnames", "spouses", "years_apart", "role_age", "rank_age", "before_birth", "after_death", "after_mark", "two_deaths", "two_births"];
+  const rust = [...readFileSync(new URL("../src-tauri/core/src/search/reasons.rs", import.meta.url), "utf8").matchAll(/"([a-z]+(?:_[a-z]+)*)"/g)].map((m) => m[1]);
+  check("слова есть у каждого довода крейта", codes.every((c) => rust.includes(c) && factLine(f(c)) !== c), codes.filter((c) => !rust.includes(c) || factLine(f(c)) === c).join());
+  const short = (fits, lacks, doubts) => whyShort({ fits: fits.map((c) => f(c)), lacks: lacks.map((c) => f(c)), doubts: doubts.map((c) => f(c)) });
+  check("причина коротко: главное первым", short([], ["no_age", "no_spouse", "no_surname"], []) === "не записана фамилия"
+    && short([], ["no_surname"], ["role_age", "after_death"]) === "есть записи после смерти" && short(["only"], [], []) === "противоречий нет");
+  check("причина коротко есть у каждого «сомнительно» и «не хватает»",
+    ["surnames", "spouses", "years_apart", "role_age", "rank_age", "before_birth", "after_death", "after_mark", "two_deaths", "two_births"].every((c) => (short([], [], [c]) ?? "противоречий нет") !== "противоречий нет")
+    && ["no_patronymic", "place", "no_surname", "surname_woman", "no_spouse", "no_age", "namesakes"].every((c) => (short([], [c], []) ?? "противоречий нет") !== "противоречий нет"));
 }
 
 console.log(`\nИтог: успешно ${ok}, ошибок ${bad}`);

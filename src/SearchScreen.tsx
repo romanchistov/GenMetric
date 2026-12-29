@@ -4,7 +4,7 @@ import Suggest from "./Suggest";
 import { report } from "./errors";
 import { ScanLink } from "./scan";
 import { focusNextField } from "./focus";
-import { ageWords, bornMark, bornParen, childYear, computedBirth, dateOf, describe, diedMark, entriesWord, eventKind, family, familyTimeline, marriageLine, mentionedLine, nameless, personTail, type DossierEvent, type Mention, type Part } from "./dossier";
+import { ageWords, bornMark, bornParen, childYear, computedBirth, dateOf, describe, diedMark, entriesWord, eventKind, family, familyTimeline, marriageLine, mentionedLine, nameless, personTail, factLine, whyShort, type DossierEvent, type Fact, type Mention, type Part, type Proof, type Reasons } from "./dossier";
 
 /**
  * Экран «Поиск»: персона по приходу и её досье (спека
@@ -29,6 +29,8 @@ type PersonHit = { key: string; iof: string; place: string; mentions: number; ye
 type Found = { persons: PersonHit[]; total: number };
 type Dossier = { iof: string; place: string; ranks: string[]; mentions: number; events: DossierEvent[];
                  born?: number | null; born_about?: [number, number] | null; died?: number | null; possible?: PersonHit[];
+                 /** Доводы к строкам «Возможно», в том же порядке. */
+                 reasons?: Reasons[];
                  /** Дети «возможно» (п. 105): мать не записана — жене дети мужа, тёзке — дети отца-тёзки. */
                  maybe_children?: { event: DossierEvent; why: "wife" | "namesake" }[];
                  /** Свои дети без матери, которые могут быть детьми тёзки (номера записей). */
@@ -62,6 +64,42 @@ const ROLES: Record<RoleGroup, [string, string][]> = {
   clergy: [["clergy", "причт"]],
 };
 const years = (a: number | null, b: number | null) => (a === null ? "" : a === b || b === null ? String(a) : `${a}–${b}`);
+
+/** Доводы к «Возможно»: причина одной фразой, по щелчку — все факты. */
+function WhyMaybe({ reasons, onOpen }: { reasons: Reasons; onOpen: (p: Proof) => void }) {
+  const [open, setOpen] = useState(false);
+  const group = (title: string, mark: string, kind: string, facts: Fact[]) => facts.length > 0 && (
+    <div className={`facts-${kind}`} data-why={kind}>
+      <b>{title}</b>
+      <ul>
+        {facts.map((f, i) => (
+          <li key={i} data-fact={f.code}><span className="mark" aria-hidden>{mark}</span> {factLine(f)}
+            {f.proofs.map((p, n) => (
+              <button key={n} type="button" className="linkish" data-fact-open={p.entry_id} onClick={() => onOpen(p)}>
+                Открыть{f.proofs.length > 1 ? ` ${p.year ?? ""}` : ""}
+              </button>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  return (
+    <div className="whymaybe">
+      <button type="button" className="linkish" data-why-toggle aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? "▾" : "▸"} {whyShort(reasons)}
+      </button>
+      {open && (
+        <div className="whyfacts" data-why-facts>
+          {group("Сходится", "✓", "fits", reasons.fits)}
+          {group("Не хватает", "–", "lacks", reasons.lacks)}
+          {group("Сомнительно", "!", "doubts", reasons.doubts)}
+          {reasons.doubts.length === 0 && <p data-why-clean>Противоречий нет.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function SearchScreen({ active, request, onOpenEntry, onBack, backTitle }: Props) {
   const [query, setQuery] = useState("");
@@ -440,9 +478,9 @@ export default function SearchScreen({ active, request, onOpenEntry, onBack, bac
             {(dossier.possible ?? []).length > 0 && (
               <div className="dossierpossible" data-possible>
                 <h3>Возможно, тот же человек</h3>
-                <p className="hint">Совпадают имя, отчество и пункт, но однозначно связать нельзя. Программа их не сливает — проверьте сами.</p>
+                <p className="hint">Похожи по имени и отчеству, но однозначно связать нельзя. Программа их не сливает — решайте по доводам.</p>
                 <ul>
-                  {(dossier.possible ?? []).map((p) => (
+                  {(dossier.possible ?? []).map((p, i) => (
                     <li key={`${p.key}|${p.place}`}>
                       <button type="button" className="linkish who" data-possible-person={p.iof}
                               onClick={() => go({ key: p.key, role_code: p.role || "child", iof: p.iof, iof_modern: p.iof, place: p.place,
@@ -456,6 +494,10 @@ export default function SearchScreen({ active, request, onOpenEntry, onBack, bac
                                                   // Годы — если они не тот же год рождения или смерти.
                                                   [p.born, p.died].includes(p.year_from) && p.year_from === p.year_to ? entriesWord(p.mentions) : mentionedLine(p.year_from, p.year_to, p.mentions),
                                                   diedMark(p.died)].filter(Boolean).join(" · ")}</span>
+                      {dossier.reasons?.[i] && (
+                        <WhyMaybe key={`${dossier.iof}|${dossier.place}`} reasons={dossier.reasons[i]}
+                                  onOpen={(p) => onOpenEntry(p.section, p.entry_id, p.arch)} />
+                      )}
                     </li>
                   ))}
                 </ul>

@@ -4850,6 +4850,52 @@ def incident_20261229_rebenok_bez_otca() -> None:
           "nameSurname: !!k.parent_name_surname" in strip_comments(read("src/DeathForm.tsx")))
 
 
+def incident_20261229_prezhnij_chelovek() -> None:
+    """29.12.2026 (Олег, п. 271). «Смерти»: после «Сохранить и следующая» в новой
+    записи остался отец прошлой — ответ разбора имени пришёл между очисткой формы и
+    перерисовкой. 14.12 так было у матери, а защиту получили только мать и умерший.
+    Теперь она в самом блоке персоны, у всех сразу. Поймано стендом s194."""
+    block = strip_comments(read("src/PersonBlock.tsx"))
+    check("блок персоны не отдаёт форме человека прежнего захода",
+          re.search(r"function push\(next: Person\) \{\s*if \(isLate\(turn\)\) return;", block) is not None
+          and block.count("onChangeRef.current(") == 1 and "const turn = useContext(FormTurn);" in block)
+    field = strip_comments(read("src/IofField.tsx"))
+    check("поле ИОФ отбрасывает ответ разбора прежнего захода",
+          "if (isLate(turnRef.current) || valueRef.current !== value) return;" in field and "turnRef.current = turn;" in field)
+    for form in ("BirthForm", "MarriageForm", "DeathForm"):
+        src = strip_comments(read(f"src/{form}.tsx"))
+        body = src[src.index("  function next() {"):]
+        check(f"{form}: очистка и открытие записи начинают новый заход, до перевода курсора",
+              0 < body.find("nextTurn();") < body.find(".focus()") and src.count("nextTurn();") == 2
+              and re.search(r'"entry_load", \{ id \}\);\s*nextTurn\(\);', src) is not None)
+        check(f"{form}: все блоки людей — под заходом формы",
+              0 < src.index("<FormTurn.Provider value={turn}>") < src.index("<PersonBlock")
+              and src.rindex("<PersonBlock") < src.index("</FormTurn.Provider>"))
+
+
+def incident_20261229_schyot_s_serediny() -> None:
+    """29.12.2026 (пп. 267, 270). Раздельную книгу начали набирать с середины года —
+    счёт принимался за сквозной, и девочке предлагался номер из ряда мальчиков.
+    Фамилия с девичьей в скобках без отчества не получала «ИФ»."""
+    check("сквозной счёт — по тому, чей ряд идёт подряд", "return joined > apart" in strip_comments(read("src/count.ts")))
+    check("… случаи — в test_count.mjs", "(п. 267" in read("scripts/test_count.mjs"))
+    sql = read("db/statements.sql")
+    check("«ИФ» в запросах не считает девичью в скобках вторым словом",
+          re.search(r"instr\(trim\(\w\.surname\), ' '\) = 0", sql) is None and sql.count(".surname || '(', '(') - 1)), ' ') = 0") == 3)
+
+
+def incident_20261229_novaya_versiya() -> None:
+    """29.12.2026 (Александр). Сообщение о новой версии: наружу — один адрес и
+    только номер; ссылку собирает Rust. Правила — test_page.mjs и `release_url`."""
+    conf = read("src-tauri/tauri.conf.json")
+    connect = re.search(r"connect-src ([^;]*);", conf)
+    check("окну открыт наружу один адрес — api.github.com",
+          connect is not None and re.findall(r"https://\S+", connect.group(1)) == ["https://api.github.com"])
+    used = [p.name for p in (REPO / "src").rglob("*.ts*") if re.search(r"\bfetch\(", strip_comments(p.read_text(encoding="utf-8")))]
+    check("в сеть ходит только строка о новой версии", used == ["NewVersionLine.tsx"], ", ".join(used))
+    check("запрос — без данных прихода", "fetch(LATEST_URL, { signal: stop.signal, credentials: \"omit\"" in read("src/NewVersionLine.tsx"))
+
+
 def incident_20261229_schyot_i_kopiya() -> None:
     """29.12.2026. Пропущенный номер искали руками (Данила, п. 258); копию
     прихода забывали сделать и забывали, где она (Алекс, Александр, п. 261).
@@ -5070,6 +5116,9 @@ def incident_20261229_soobshcheniya() -> None:
     incident_20261223_np_v_spiske,
     incident_20261229_schyot_i_kopiya,
     incident_20261229_rebenok_bez_otca,
+    incident_20261229_prezhnij_chelovek,
+    incident_20261229_schyot_s_serediny,
+    incident_20261229_novaya_versiya,
 ]
 
 

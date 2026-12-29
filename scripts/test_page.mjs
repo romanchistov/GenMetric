@@ -119,5 +119,13 @@ check("5об раньше 6", comparePages("5об", "6") < 0, true);
 check("9 раньше 10 (числом, не буквами)", comparePages("9", "10") < 0, true);
 check("разворот 5об-6 — как 5об", comparePages("5об-6", "5об"), 0);
 check("без страницы — раньше любой", comparePages(null, "1") < 0, true);
+// Сообщение о новой версии (Александр 29.12.2026).
+{
+  const { isNewer } = await import("../src/newversion.ts");
+  check("версия новее — и по второму, и по третьему числу", isNewer("v1.3.0", "1.2.9") && isNewer("v1.2.10", "1.2.9") && isNewer("v2.0", "1.9.9"), true);
+  check("та же и прежняя — не новее", !isNewer("v1.2.1", "1.2.1") && !isNewer("v1.2", "1.2.0") && !isNewer("v1.2.0", "1.2.1"), true);
+  check("непонятный номер — молчим", !isNewer("latest-test", "1.2.1") && !isNewer("", "1.2.1") && !isNewer("v1.3", "стенд"), true);
+}
+
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);
 process.exit(fail ? 1 : 0);

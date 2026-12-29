@@ -2092,7 +2092,8 @@ pub fn name_surname(p: &PersonInput) -> bool {
         v.as_deref().map(str::trim).filter(|s| !s.is_empty())
     }
     part(&p.first_name).is_some() && part(&p.patronymic).is_none()
-        && part(&p.surname).is_some_and(|s| !s.contains(char::is_whitespace))
+        // Девичья в скобках — не второе слово: «Кузина (Ветрова)» (п. 270).
+        && part(&p.surname).is_some_and(|s| s.split('(').next().unwrap_or("").split_whitespace().count() == 1)
 }
 
 /// Собирает ИОФ из частей — в том порядке, в каком он записан в книге.
@@ -3182,6 +3183,10 @@ mod tests {
             assert_eq!(got, vec![(Some("Борисоглебское".to_string()), 6), (Some("Юрьевец".to_string()), 1)], "{block}");
         }
 
+        // Девичья в скобках — не второе слово (п. 270).
+        let if_mark = |surname: &str| name_surname(&serde_json::from_value(serde_json::json!({
+            "role_code": "mother", "sort_order": 30, "first_name": "Марфа", "surname": surname })).unwrap());
+        assert!(if_mark("Кузина (Ветрова)") && if_mark("Кузина(Ветрова)") && !if_mark("фон Мекк") && !if_mark("(Ветрова)"));
         // Отметка «ИФ» в памяти (Роман 15.10.2026): имя и фамилия без отчества — 1.
         save_entry(&conn, &birth(vec![person("father", "Иван", "", Some("Кулаев"), Some("Воспица"), "М")])).unwrap();
         let flag = |iof: &str| -> i64 {

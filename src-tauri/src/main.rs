@@ -3903,6 +3903,7 @@ fn main() {
             scanserve::scan_reveal,
             scanserve::scan_open_external,
             export::open_familio,
+            export::open_release,
             export::open_familio_doc
         ])
         .on_window_event(windows::on_event)

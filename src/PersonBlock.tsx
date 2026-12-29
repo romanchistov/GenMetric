@@ -8,7 +8,7 @@ import IofField, { pickedNote, type Parsed, type PersonHint } from "./IofField";
 import { PLACE_RENAMED, usePlaceCard, usePlaceRenamed } from "./placefield";
 import { focusNextField } from "./focus";
 import { report } from "./errors";
-import { appendNote, placeCase } from "./names";
+import { appendNote, placeCase, wordsBeforeBracket } from "./names";
 import { placeTypes } from "./placetypes";
 import { CONFESSION_LOCK, useParishFlag } from "./flags";
 
@@ -66,12 +66,12 @@ export const sameHuman = (was: string, now: string): boolean => {
 
 /** Отметка «ИФ» действует, только когда в поле ровно два слова. */
 export const nameSurnameNow = (p: { iof: string; nameSurname?: boolean }): boolean =>
-  !!p.nameSurname && p.iof.trim().split(/\s+/).length === 2;
+  !!p.nameSurname && wordsBeforeBracket(p.iof).length === 2;
 
 /** Запись поднята на правку: два слова, второе сохранено фамилией, отчества
  *  нет — это и есть «ИФ». */
 export const nameSurnameOf = (m: { first_name?: string | null; patronymic?: string | null; surname?: string | null }): boolean =>
-  !!m.first_name?.trim() && !m.patronymic?.trim() && !!m.surname?.trim() && !/\s/.test(m.surname.trim());
+  !!m.first_name?.trim() && !m.patronymic?.trim() && wordsBeforeBracket(m.surname ?? "").length === 1;
 
 export const EMPTY_PERSON: Person = {
   iof: "", parsed: null, place: "", rank: "", confession: "", note: "", maiden: "",
@@ -488,7 +488,7 @@ export default function PersonBlock({
           onPickPerson?.(hint.from_wife ? { ...hint, rank: autoRank.current?.rank ?? "" } : hint);
         }}
         nameSurname={nameSurnameNow(person)}
-        nameSurnameMark={!!person.nameSurname && person.iof.trim().split(/\s+/).filter(Boolean).length <= 2}
+        nameSurnameMark={!!person.nameSurname && wordsBeforeBracket(person.iof).length <= 2}
         onNameSurname={(on) => set({ nameSurname: on, parsed: null })}
         inputRef={inputRef}
         gender={sex}

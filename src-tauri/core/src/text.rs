@@ -92,9 +92,40 @@ pub fn place_clean<'a>(label: &'a str, comment: &str) -> &'a str {
     label.strip_suffix(&format!(" ({comment})")).map(str::trim_end).unwrap_or(label)
 }
 
+/// Адрес версии на GitHub: страница или установщик для этой системы. Номер
+/// приходит из окна — всё, что не «v1.2.3», отказ: чужой адрес не открыть.
+pub fn release_url(tag: &str, file: bool, mac: bool) -> Option<String> {
+    let version = tag.strip_prefix('v')?;
+    let good = version.split('.').count() >= 2
+        && version.split('.').all(|p| !p.is_empty() && p.len() < 5 && p.bytes().all(|b| b.is_ascii_digit()));
+    if !good {
+        return None;
+    }
+    const REPO: &str = "https://github.com/romanchistov/GenMetric/releases";
+    // Имена файлов — как их кладёт сборка (`build.yml`), номер всегда из трёх чисел.
+    let full = if version.split('.').count() == 2 { format!("{version}.0") } else { version.to_string() };
+    Some(match (file, mac) {
+        (false, _) => format!("{REPO}/tag/{tag}"),
+        (true, true) => format!("{REPO}/download/{tag}/GenMetric_{full}_aarch64.dmg"),
+        (true, false) => format!("{REPO}/download/{tag}/GenMetric_{full}_x64-setup.exe"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_url_only_for_version() {
+        assert_eq!(release_url("v1.2.1", true, false).as_deref(),
+                   Some("https://github.com/romanchistov/GenMetric/releases/download/v1.2.1/GenMetric_1.2.1_x64-setup.exe"));
+        assert_eq!(release_url("v1.2.1", true, true).as_deref(),
+                   Some("https://github.com/romanchistov/GenMetric/releases/download/v1.2.1/GenMetric_1.2.1_aarch64.dmg"));
+        assert_eq!(release_url("v1.3", false, false).as_deref(), Some("https://github.com/romanchistov/GenMetric/releases/tag/v1.3"));
+        for bad in ["1.2.1", "v1", "v1..2", "v1.2/../../x", "v1.2 & calc", "latest-test", ""] {
+            assert_eq!(release_url(bad, false, false), None, "{bad}");
+        }
+    }
 
     #[test]
     fn strips_place_type() {

@@ -173,6 +173,19 @@ fn open_in_browser(url: &str) -> Result<(), String> {
     result.map(|_| ()).map_err(|e| format!("не удалось открыть браузер: {e}"))
 }
 
+/// Страница новой версии или её установщик (строка на «Делах»). Окно передаёт
+/// только номер, адрес собирается здесь (`release_url` в крейте).
+#[tauri::command]
+pub fn open_release(app: State<App>, tag: String, file: bool) -> Result<(), String> {
+    let url = genmetric_core::text::release_url(&tag, file, cfg!(target_os = "macos"))
+        .ok_or("непонятный номер версии")?;
+    crate::write_log(&app.log_path, &format!("Новая версия: {url}"));
+    if std::env::var_os("GENMETRIC_NO_BROWSER").is_some() {
+        return Ok(());
+    }
+    open_in_browser(&url)
+}
+
 /// Документы Familio из согласий окна выгрузки (Нинель 30.11.2026, Бэклог
 /// р. 3 п. 56: ссылки — нажимаемые). Окно передаёт номер, адрес — отсюда:
 /// произвольную ссылку команда не откроет. Порядок — как `CONSENT` в

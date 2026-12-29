@@ -149,6 +149,10 @@ export function masculineSurname(surname: string): string {
   return s;
 }
 
+/** Слова ИОФ без девичьей фамилии в скобках: «Марфа Кузина (Ветрова)» — два,
+ *  имя и фамилия (п. 270). Копии — `records::name_surname`, `statements.sql`. */
+export const wordsBeforeBracket = (t: string): string[] => t.split("(")[0].trim().split(/\s+/).filter(Boolean);
+
 /**
  * Ребёнок без отца записан в рождениях с фамилией матери («Михаил Вяткин»):
  * выбрали его умершим — в поле одно имя, фамилию по матери допишет сохранение
@@ -165,7 +169,7 @@ export function pickedChild(iof: string, child: { kin: string | null; parent_sur
   const mother = motherInForm && child.kin === "мать" ? (child.parent_surname ?? "").split("(")[0].trim() : "";
   const last = bare(words[words.length - 1]);
   const same = mother !== "" && (last === bare(mother) || last === bare(masculineSurname(mother)));
-  return same ? { iof: words.slice(0, -1).join(" "), name_surname: false } : { iof, name_surname: words.length === 2 };
+  return same ? { iof: words.slice(0, -1).join(" "), name_surname: false } : { iof, name_surname: wordsBeforeBracket(iof).length === 2 };
 }
 
 /**

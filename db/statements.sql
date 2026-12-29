@@ -1466,7 +1466,7 @@ SELECT m.role_code,
        -- Отметка «ИФ» — по сохранённому, как у записи на правке (Роман
        -- 15.10.2026: «то же самое касается и записей причта после перезапуска»).
        (nullif(trim(m.first_name), '') IS NOT NULL AND nullif(trim(m.patronymic), '') IS NULL
-        AND nullif(trim(m.surname), '') IS NOT NULL AND instr(trim(m.surname), ' ') = 0) AS name_surname
+        AND nullif(trim(m.surname), '') IS NOT NULL AND instr(trim(substr(m.surname, 1, instr(m.surname || '(', '(') - 1)), ' ') = 0) AS name_surname
   FROM person_mention m
  WHERE m.entry_id = (SELECT max(e.id) FROM entry e WHERE (:section = 0 OR e.section = :section))
    AND m.role_code IN ('clergy1', 'clergy2', 'clergy3')
@@ -1963,7 +1963,7 @@ parent AS (
            trim(coalesce(nullif(trim(p.first_name), ''), '') || coalesce(' ' || nullif(trim(p.patronymic), ''), '') || coalesce(' ' || nullif(trim(p.surname), ''), '')) AS iof,
            -- Родитель сохранён именем и фамилией — «ИФ», как в birth_father.
            (nullif(trim(p.first_name), '') IS NOT NULL AND nullif(trim(p.patronymic), '') IS NULL
-            AND nullif(trim(p.surname), '') IS NOT NULL AND instr(trim(p.surname), ' ') = 0) AS name_surname
+            AND nullif(trim(p.surname), '') IS NOT NULL AND instr(trim(substr(p.surname, 1, instr(p.surname || '(', '(') - 1)), ' ') = 0) AS name_surname
       FROM person_mention p WHERE p.role_code IN ('father', 'mother')
 )
 SELECT k.iof, k.gender,
@@ -2026,7 +2026,7 @@ SELECT trim(coalesce(nullif(trim(f.first_name), ''), '') || coalesce(' ' || null
        count(*) OVER () AS births,
        -- Отец сохранён именем и фамилией — «ИФ» (Роман 15.10.2026).
        (nullif(trim(f.first_name), '') IS NOT NULL AND nullif(trim(f.patronymic), '') IS NULL
-        AND nullif(trim(f.surname), '') IS NOT NULL AND instr(trim(f.surname), ' ') = 0) AS name_surname
+        AND nullif(trim(f.surname), '') IS NOT NULL AND instr(trim(substr(f.surname, 1, instr(f.surname || '(', '(') - 1)), ' ') = 0) AS name_surname
   FROM person_mention c
   JOIN entry e ON e.id = c.entry_id AND e.section = 1
   JOIN person_mention f ON f.entry_id = c.entry_id AND f.role_code = 'father'

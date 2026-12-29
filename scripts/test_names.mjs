@@ -1,7 +1,7 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { pickedChild, brideFromWife, feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints, nameDiff, notPlace } from "../src/names.ts";
-import { staleGuard } from "../src/staleguard.ts";
+import { wordsBeforeBracket, pickedChild, brideFromWife, feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints, nameDiff, notPlace } from "../src/names.ts";
+import { isLate, staleGuard } from "../src/staleguard.ts";
 
 let ok = 0, fail = 0;
 function check(input, expected) {
@@ -331,7 +331,20 @@ same("жена «Ольга» одним словом — фамилия муж�
   t("у матери фамилии нет — остаётся с «ИФ»", "Михаил Пробов", m(null), "Михаил Пробов [ИФ]");
   t("отец записан — фамилия остаётся с «ИФ»", "Михаил Пробов", { kin: "отец", parent_surname: "Пробов", name_surname: true }, "Михаил Пробов [ИФ]");
   t("второе слово — отчество: не трогаем", "Михаил Петров", { kin: "мать", parent_surname: "Петрова", name_surname: false }, "Михаил Петров");
+  t("фамилия с девичьей в скобках, матери в форме нет — «ИФ»", "Анна Пробова (Тестова)", m("Иная"), "Анна Пробова (Тестова) [ИФ]", false);
   t("одно имя — как есть", "Михаил", { kin: "отец", parent_surname: "Пробов", name_surname: false }, "Михаил");
+}
+
+{
+  const t = (name, cond) => { if (cond) { ok++; console.log(`  [ок]     ${name}`); } else { fail++; console.log(`  [ОШИБКА] ${name}`); } };
+  // Девичья фамилия в скобках — не третье слово (п. 270).
+  t("«Марфа Кузина (Ветрова)» — имя и фамилия", wordsBeforeBracket("Марфа Кузина (Ветрова)").length === 2 && wordsBeforeBracket("Марфа Ильина Кузина(Ветрова) ").length === 3);
+  // Запоздавший ответ прежнего захода формы (Олег 29.12.2026, п. 271).
+  const now = { current: 4 };
+  t("ответ этого же захода проходит", !isLate({ shown: 4, now }));
+  now.current = 5;
+  t("форма очищена — ответ прежнего захода отброшен", isLate({ shown: 4, now }));
+  t("причт и списки захода не имеют", !isLate(null));
 }
 
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);

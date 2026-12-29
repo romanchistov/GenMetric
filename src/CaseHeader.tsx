@@ -10,6 +10,7 @@ import { takeReviewMark } from "./reviewmark";
 import ReviewDialog from "./ReviewDialog";
 import Modal from "./Modal";
 import CopyLine from "./CopyLine";
+import NewVersionLine from "./NewVersionLine";
 import PlaceCard, { type PlaceInfo, type Similar } from "./PlaceCard";
 import { PLACE_RENAMED, usePlaceRenamed } from "./PersonBlock";
 import { placeCase } from "./names";
@@ -197,6 +198,7 @@ export default function CaseHeader({ onCases, onCreated, reload, parishName, onO
           <button type="button" className="toggle" data-review-open onClick={() => setReview(true)}>Список на сверку…</button>
         )}
       </div>
+      <NewVersionLine />
       <CopyLine />
       {parishes && <ParishDialog onClose={() => setParishes(false)} />}
       {toReview !== null && toReview > 0 && (

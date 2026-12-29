@@ -274,6 +274,8 @@ export default function IofField({
   // на снимке в поле осталось «Мари». Тот же приём, что у подсказок: счётчик.
   const parseSeq = useRef(0);
   const turn = useContext(FormTurn);
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
   useEffect(() => {
     const mine = ++parseSeq.current;
     // Флаг набора читается здесь, до эффекта подсказок, который его снимает.
@@ -286,7 +288,9 @@ export default function IofField({
     }
     invoke<Parsed>("parse_iof", parseArgs(value))
       .then((result) => {
-        if (mine !== parseSeq.current || isLate(turn)) return; // поле или запись уже другие
+        if (mine !== parseSeq.current) return; // поле уже изменилось
+        // Форма очищена, а перерисовка или этот эффект ещё не дошли (п. 271).
+        if (isLate(turnRef.current) || valueRef.current !== value) return;
         parsedRef.current = result;
         setParsed(result);
         onChangeRef.current?.(value, result);
@@ -305,7 +309,7 @@ export default function IofField({
         setParsed(null);
         report("Не удалось разобрать имя, отчество и фамилию", e);
       });
-  }, [value, nameSurname, turn?.shown]);
+  }, [value, nameSurname]);
 
   /**
    * Закрывает список и отменяет всё, что уже улетело за подсказками.

@@ -476,6 +476,9 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
   const deadGone = useRef(staleGuard()).current;
   const confGone = useRef(staleGuard()).current;
   const rankManual = useRef(false);
+  /** ИОФ ребёнка, выбранного из рождений: «Дарья Иная» с «ИФ» — тоже младенец,
+   *  и звание ему остаётся (п. 270). */
+  const childPicked = useRef<string | null>(null);
   const BABY = { "М": "сын младенец", "Ж": "дочь младенец" } as const;
   const BABY_MAX_YEARS = 8;
   /** Какое звание положено по правилу: строка, "" — убрать наше, null — не трогать. */
@@ -493,7 +496,8 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     if (oneWord && sex) return BABY[sex] === d.rank ? null : BABY[sex];
     // Больше одного слова (или пусто) — наше «младенец» уже не к месту; звание
     // от выбранного из подсказки ребёнка (у него отец в записи) остаётся.
-    return ours && Object.values(BABY).includes(d.rank as never) && !oneWord && autoRel.current === null ? "" : null;
+    return ours && Object.values(BABY).includes(d.rank as never) && !oneWord && autoRel.current === null
+      && (grown || childPicked.current !== d.iof.trim()) ? "" : null;
   }
   /** Имя умершего стёрли — уходит и то, что программа подставила по нему
    *  (Нинель 23.12.2026, п. 217): одно «дочь младенец» в пустой форме не
@@ -669,6 +673,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
       place: hint.place && (hint.place !== dead.place || hint.place === picked.current?.place) ? hint.place : null,
       rank: hint.rank && (hint.rank !== dead.rank || hint.rank === picked.current?.rank) ? hint.rank : null,
     };
+    childPicked.current = hint.infant ? hint.iof.trim() : null;
     pickInto(setDead)(hint);
     const mine = ++pickSeq.current;
     // Выбран конкретный ребёнок (строка «младенец» с родителем) — гадать не

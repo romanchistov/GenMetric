@@ -452,6 +452,17 @@ def run(driver, wait, archive):
     # 26.09.2026). Команды зовём напрямую, как их зовёт окно: звание по
     # умолчанию, отметка новой фамилии, волость последнего пункта.
     driver.set_script_timeout(20)
+    # Новая версия (29.12.2026): правила окна пускают запрос к GitHub (любой код
+    # ответа — пускают), а к другому адресу — нет; ссылку собирает Rust.
+    net = driver.execute_async_script(
+        "const done = arguments[arguments.length - 1];"
+        "const go = (u) => fetch(u, {credentials: 'omit'}).then((r) => r.status, (e) => String(e));"
+        "const open = (tag) => window.__TAURI_INTERNALS__.invoke('open_release', {tag, file: true}).then(() => 'да', (e) => String(e));"
+        "Promise.all([go('https://api.github.com/repos/romanchistov/GenMetric/releases/latest'),"
+        " go('https://example.com/'), open('v1.2.1'), open('v1/../x')]).then(done);")
+    check("окно спрашивает номер версии только у GitHub",
+          isinstance(net[0], int) and not isinstance(net[1], int), str(net))
+    check("ссылка на версию собирается, чужой номер — отказ", net[2] == "да" and "номер" in net[3], str(net))
     called = driver.execute_async_script(
         "const done = arguments[arguments.length - 1];"
         "const call = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;"

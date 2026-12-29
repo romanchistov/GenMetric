@@ -737,6 +737,8 @@ h2.savedhead { display: flex; align-items: baseline; justify-content: space-betw
 /* «Копия: …» на «Делах» (п. 261). */
 .copyline { display: flex; flex-wrap: wrap; gap: 0.1em 0.8em; margin: 0 0 0.6em; font-size: 0.85rem; overflow-wrap: anywhere; }
 .copyline.bad > span { color: #7a1f1f; }
+/* Вышла новая версия — заметно, но без окна (р. 1 п. 35). */
+.copyline.newversion { padding: 0.3em 0.6em; background: #e6f2e8; border-radius: 0.4em; }
 /* «Мальчики: нет № 57…» над «Набрано» (п. 258). */
 .countgaps { margin: 0 0 0.3em; font-size: 0.85rem; }
 .countgaps > span { margin-right: 0.8em; }

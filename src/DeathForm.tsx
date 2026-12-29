@@ -656,8 +656,9 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
   /** Мать ребёнка встанет родственником или уже стоит, с той же фамилией. */
   const motherInForm = (k: NonNullable<PersonHint["infant"]>) => {
     if (relTaken()) return true;
-    const last = (t: string) => (t.split("(")[0].trim().split(/\s+/).pop() ?? "").toLowerCase();
-    return rel.kinship.trim().toLowerCase().startsWith("мать") && !!k.parent_surname && last(rel.iof) === last(k.parent_surname);
+    const bare = (t: string | null | undefined) => (t ?? "").split("(")[0].trim().toLowerCase();
+    // Разобранная фамилия, а не последнее слово: «Марфа Иванова» без «ИФ» — отчество.
+    return rel.kinship.trim().toLowerCase().startsWith("мать") && !!bare(k.parent_surname) && bare(rel.parsed?.surname) === bare(k.parent_surname);
   };
 
   function pickDeceased(hint: PersonHint) {

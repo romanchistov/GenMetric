@@ -247,6 +247,21 @@ pub struct Index {
     /// Фамилия мужа у женщины, записанной после венчания под девичьей
     /// (`married_of`, п. 180) — по персоне.
     married: Vec<Option<String>>,
+    /// Имя → другие его написания из словаря («Агафия» — «Агафья», п. 256).
+    spellings: HashMap<String, Vec<String>>,
+}
+
+/// Пары словаря, похожие на разные имена, — не связываем, пока Роман не
+/// скажет иначе (п. 256).
+const APART: &[(&str, &str)] = &[("виктор", "викторин"), ("виктор", "викторий"), ("герман", "германик"), ("флор", "флорентий"),
+    ("флор", "флориан"), ("филимон", "филон"), ("феолент", "феопемпт"), ("силван", "сильвиан"), ("фома", "фомаида")];
+
+/// Другое написание того же имени по словарю (оба нормализованы): не короче
+/// четырёх букв — по «Ива», недописанному «Ивану», нашлись бы «Иов» и «Фива»;
+/// решения Романа (Никита ≠ Аникита) важнее словаря.
+fn same_by_dict(a: &str, b: &str) -> bool {
+    let long = |w: &str| w.chars().count() >= 4;
+    a != b && long(a) && long(b) && !synonyms::synonyms().differ(a, b) && !APART.iter().any(|&p| p == (a, b) || p == (b, a))
 }
 
 impl Index {
@@ -266,6 +281,7 @@ impl Index {
         let old = old_patronymics(conn)?;
         // Варианты имён — одним корнем (union-find по связям словаря).
         let mut roots: HashMap<String, String> = HashMap::new();
+        let mut spellings: HashMap<String, Vec<String>> = HashMap::new();
         {
             fn find(roots: &mut HashMap<String, String>, x: &str) -> String {
                 let mut cur = x.to_string();
@@ -281,6 +297,12 @@ impl Index {
             for link in links {
                 let (name, base, variant) = link.map_err(|e| e.to_string())?;
                 let raw_a = normalize_name(&name);
+                for b in base.iter().chain(variant.iter()).flat_map(|v| v.split(',')).map(normalize_name).filter(|b| same_by_dict(&raw_a, b)) {
+                    for (x, y) in [(&raw_a, &b), (&b, &raw_a)] {
+                        let list = spellings.entry(x.clone()).or_default();
+                        if !list.contains(y) { list.push(y.clone()) }
+                    }
+                }
                 let a = find(&mut roots, &raw_a);
                 for other in [base, variant].into_iter().flatten().filter(|v| !v.trim().is_empty()) {
                     // Таблица синонимов считает их разными — связь не берём (п. 43).
@@ -327,7 +349,7 @@ impl Index {
             }
         }
         let married = (0..persons.len()).map(|n| married_of(&rows, &persons[n], &spouse)).collect();
-        Ok(Index { rows, persons, by_key, by_book, spouse, married })
+        Ok(Index { rows, persons, by_key, by_book, spouse, married, spellings })
     }
     pub fn len(&self) -> usize {
         self.rows.len()
@@ -715,7 +737,11 @@ pub fn find_in(index: &Index, f: &Filter) -> Found {
         // Отчество — только нынешней формы («…ич», «…вна», «…ична»): старая
         // «Иванова» — и фамилия, иначе запрос «иванова» находил всех
         // «Ивановн» (ревьюер 15.12.2026).
-        .map(|w| (syn.groups_of(w), Some(syn.patronymic(w)).filter(|p| p != w && ["ич", "вна", "ична"].iter().any(|e| w.ends_with(e)))))
+        // Другое написание по словарю («Агафия» — «Агафья», п. 256) — так же, со
+        // своей группой синонимов.
+        .map(|w| (syn.groups_of(w).into_iter()
+                      .chain(index.spellings.get(w).into_iter().flatten().flat_map(|o| syn.groups_of(o).into_iter().chain([o.clone()]))).collect(),
+                  Some(syn.patronymic(w)).filter(|p| p != w && ["ич", "вна", "ична"].iter().any(|e| w.ends_with(e)))))
         .collect();
     // Каждое набранное слово должно подойти какому-то слову персоны. Персоны,
     // у которых все слова совпали с начала, идут выше тех, у кого хоть одно
@@ -1011,8 +1037,7 @@ pub fn name_variants(conn: &Connection, word: &str, gender: Option<&str>) -> Res
         return Ok(Vec::new());
     }
     let mut names = syn.variants(&name, female);
-    let long = |w: &str| w.chars().count() >= 4;
-    if long(&name) {
+    if name.chars().count() >= 4 {
         let mut stmt = conn.prepare(&statement("search_name_links")?).map_err(|e| e.to_string())?;
         let links = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)))
@@ -1022,8 +1047,7 @@ pub fn name_variants(conn: &Connection, word: &str, gender: Option<&str>) -> Res
             let a = normalize_name(&a);
             for b in base.iter().chain(variant.iter()).flat_map(|v| v.split(',')).map(normalize_name) {
                 let other = if a == name { &b } else if b == name { &a } else { continue };
-                // Решения Романа (Никита ≠ Аникита) важнее словаря.
-                if long(other) && *other != name && !names.contains(other) && !syn.differ(&name, other) {
+                if !names.contains(other) && same_by_dict(&name, other) {
                     names.push(other.clone());
                 }
             }
@@ -1227,9 +1251,10 @@ pub fn dossier_in(index: &Index, key: &str, place: &str, f: &Filter) -> Dossier 
     // «Возможно» нет (долг п. 72, проверяющий 17.10.2026).
     let everything = Filter { own: f.own, part: f.part, clergy: f.clergy, skip: f.skip.clone(), ..Filter::default() };
     let (maybe_children, maybe_own) = n.map(|n| index.maybe_children(n)).unwrap_or_default();
+    let near = n.filter(|&n| !index.persons[n].possible.is_empty()).map(|n| reasons::neighbours(index, n)).unwrap_or_default();
     let (possible, reasons) = n.map(|n| index.persons[n].possible.iter().filter_map(|&m| {
         let theirs = index.mine(m, &everything, &None);
-        (!theirs.is_empty()).then(|| (index.hit(m, &theirs), reasons::reasons(index, n, m)))
+        (!theirs.is_empty()).then(|| (index.hit(m, &theirs), reasons::reasons(index, &near, n, m)))
     }).unzip()).unwrap_or_default();
     Dossier {
         iof: Index::dossier_title(&mine, n.and_then(|n| index.married[n].as_deref())),
@@ -1462,6 +1487,7 @@ mod tests {
                 "варианты словаря, которых нет в таблице синонимов (проверяющий 28.12.2026)");
         assert!(has("Иоаннъ", None, "иоанн"), "набрано с «ъ» — и само имя без него (ревьюер 28.12.2026)");
         assert!(!has("Иоанн", None, "иоанн"), "записанное так же — не «другое»");
+        assert!(!has("Виктор", None, "викторин") && !has("Флор", None, "флорентий"), "похожи на разные имена (п. 256)");
         assert!(name_variants(&conn, "Ива", None).unwrap().is_empty(), "недописанный «Иван» — ничего");
         assert!(name_variants(&conn, "", None).unwrap().is_empty());
         drop(conn);
@@ -1995,7 +2021,7 @@ mod tests {
         let persons = |first: &str| index.persons.iter().enumerate()
             .filter(|(_, p)| p.merged_into.is_none() && p.rows.first().is_some_and(|&i| index.rows[i].iof_modern().split(' ').next() == Some(first)))
             .map(|(n, _)| n).collect::<Vec<_>>();
-        let why = |first: &str| { let p = persons(first); assert_eq!(p.len(), 2, "{first}: двое"); reasons::reasons(&index, p[0], p[1]) };
+        let why = |first: &str| { let p = persons(first); assert_eq!(p.len(), 2, "{first}: двое"); reasons::reasons(&index, &reasons::neighbours(&index, p[0]), p[0], p[1]) };
         let codes = |list: &[reasons::Fact]| list.iter().map(|f| f.code).collect::<Vec<_>>();
         let doubts = |first: &str| codes(&why(first).doubts);
 
@@ -2011,7 +2037,7 @@ mod tests {
         }
         let zakhar = persons("Захар");
         assert_eq!(zakhar.len(), 3);
-        let z = reasons::reasons(&index, zakhar[0], zakhar[1]);
+        let z = reasons::reasons(&index, &reasons::neighbours(&index, zakhar[0]), zakhar[0], zakhar[1]);
         assert_eq!(z.lacks.iter().find(|f| f.code == "namesakes").and_then(|f| f.n), Some(1));
         assert!(!codes(&z.fits).contains(&"only"));
 
@@ -2039,7 +2065,7 @@ mod tests {
         let agnia = why("Агния");
         assert!(codes(&agnia.lacks).contains(&"surname_woman") && agnia.doubts.is_empty() && agnia.lacks.iter().all(|f| f.female), "{agnia:?}");
         let naum = persons("Наум");
-        let first = reasons::reasons(&index, naum[0], zakhar[0]);
+        let first = reasons::reasons(&index, &reasons::neighbours(&index, naum[0]), naum[0], zakhar[0]);
         assert_eq!((first.fits[0].code, first.lacks[0].code), ("first_place", "no_patronymic"));
         // Двое из одной записи — разные люди; родственник бывает назван дважды.
         let foka = why("Фока");
@@ -2842,6 +2868,15 @@ mod tests {
         let both = hits("юзеф");
         assert_eq!(both.last().map(String::as_str), Some("Иосиф Ильич Белов"), "написанное точно — выше синонима: {both:?}");
         assert!(both.contains(&"Юзеф Ковальский".to_string()));
+        // П. 256: другое написание из словаря — «Агафия» и «Агафья»; похожее на
+        // другое имя — нет.
+        save_entry(&conn, &entry(1, 1914, 1, 2, "1", vec![child("Флорентий"),
+            person("mother", 30, ("Агафья", "Ильина", "Перова"), ("Агафья", "Ильинична"), "Лубяны", "", "Ж"),
+            person("godparent1", 40, ("Викторин", "Ильин", "Перов"), ("Викторин", "Ильич"), "Лубяны", "", "М"),
+            person("godparent2", 40, ("Агафия", "Ильина", "Орлова"), ("Агафия", "Ильинична"), "Лубяны", "", "Ж")])).unwrap();
+        assert_eq!(hits("агафия"), vec!["Агафия Ильинична Орлова".to_string(), "Агафья Ильинична Перова".to_string()], "точное — первым");
+        assert_eq!(hits("агафья перова"), vec!["Агафья Ильинична Перова".to_string()]);
+        assert!(hits("флориан").is_empty() && hits("викторий").is_empty(), "Флориан — не Флорентий, Викторий — не Викторин");
         assert!(!hits("юзе").contains(&"Иосиф Ильич Белов".to_string()), "обрывок синонимом не ищется");
         save_entry(&conn, &entry(1, 1913, 1, 2, "1", vec![child("Анна"),
             person("mother", 30, ("Мария", "Егоровна", "Белова"), ("Мария", "Егоровна"), "Лубяны", "", "Ж")])).unwrap();
@@ -3013,7 +3048,7 @@ mod tests {
         for n in (0..index.persons.len()).filter(|&n| index.persons[n].merged_into.is_none()) {
             let one = std::time::Instant::now();
             for &m in &index.persons[n].possible {
-                let (r, back) = (reasons::reasons(&index, n, m), reasons::reasons(&index, m, n));
+                let (r, back) = (reasons::reasons(&index, &reasons::neighbours(&index, n), n, m), reasons::reasons(&index, &reasons::neighbours(&index, m), m, n));
                 let codes = |l: &[reasons::Fact]| l.iter().map(|f| f.code).collect::<std::collections::BTreeSet<_>>();
                 assert_eq!((codes(&r.fits), codes(&r.lacks), codes(&r.doubts)), (codes(&back.fits), codes(&back.lacks), codes(&back.doubts)), "с обеих сторон — одно и то же");
                 assert!(!r.fits.is_empty());

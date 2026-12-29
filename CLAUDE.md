@@ -34,14 +34,14 @@
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
     python3 db/test_export.py                                   # → «Итог: успешно 175, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
     python3 db/test_parish.py                                   # → «Итог: успешно 52, ошибок 0» (приходы, общие справочники, объединение пунктов)
-    node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 64, ошибок 0» (свой год события, счёт по полу, сквозной счёт, номер при смене пола, цвет строк «Набрано», группы «Дел прихода»)
+    node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 76, ошибок 0» (пропуски и повторы счёта, свой год события, счёт по полу, сквозной счёт, номер при смене пола, цвет строк «Набрано», группы «Дел прихода»)
     node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 83, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
     node --experimental-strip-types scripts/test_month.mjs      # → «Итог: успешно 75, ошибок 0» (месяц сам: по дню обряда, первая цифра дня, смена года)
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 79, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение, доводы к «Возможно»)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 284, ошибок 0» (невеста, известная женой, заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу, отличие в имени жены)
     node --experimental-strip-types scripts/test_scanrow.mjs    # → «Итог: успешно 60, ошибок 0» (рамка «Фокусирования»: место, подгонка, мышь внутри, сдвиг, подстройка шага, память листов, Ctrl+стрелки)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 955, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 961, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет
@@ -59,7 +59,7 @@ Rust проверяется без сборки приложения, из ко�
 (`statement`), нормализация, заполнение xlsx, сборка файлов выгрузки. Его
 тесты идут и локально, и в быстрой проверке конвейера (Linux, без Tauri):
 
-    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 193 passed»
+    (cd src-tauri && cargo test -p genmetric-core)              # → «test result: ok. 194 passed»
 
 Новая чистая логика — туда же, с тестом; в `src-tauri/src` остаются только
 команды окна. С 02.10.2026 в крейте: открытие и обновление базы (`db.rs`),
@@ -282,6 +282,13 @@ B, как у метрик), `lists::familio_bytes`, команда
 места» идёт месяц обряда. В «Поиске» (`search_mentions`, `at_rite`) восприемники и
 причт такой записи — по дате обряда. Невеста, известная женой, — без фамилии мужа
 (`brideFromWife` в `names.ts`, `brideOnly`, п. 259). Стенд s191.
+
+**Копия прихода сама** (с 29.12.2026, пп. 258, 261, спека 2026-12-29-schyot-i-kopiya):
+`core/src/autocopy.rs`, строка — `src/CopyLine.tsx` на «Делах». При выходе — после
+`close_cleanly`, в потоке, не дольше 30 с; изменилось ли набранное — по отпечатку
+всех таблиц, кроме `setting`. Чужих файлов в папке не заменять и не удалять.
+Проверка счёта — `countGaps` в `count.ts`, `CountGaps.tsx`. Другие написания имени из
+словаря в «Поиске» — `same_by_dict`, разные имена — `APART`. Стенд s192.
 
 **Очистка неиспользуемых значений справочников** (с 04.11.2026,
 `src-tauri/core/src/cleanup.rs`, окно — `src/CleanupBlock.tsx` на «ⓘ О

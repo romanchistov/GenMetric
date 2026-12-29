@@ -195,3 +195,51 @@ export function nextCount(saved: Counted[], sex: Sex | null): number {
   for (const e of numbered) top = Math.max(top, (of === "М" ? e.no_male : e.no_female) ?? 0);
   return top + 1;
 }
+
+/** Место, где счёт не сходится: слова и записи, к которым ведёт щелчок. */
+export type CountGap = { text: string; open: number[] };
+export type CountGapRow = { who: Sex | null; gaps: CountGap[]; more: number };
+type Numbered = Counted & { id: number; book?: number };
+const GAPS_SHOWN = 5;
+
+/** Пропуски и повторы одного ряда номеров. */
+function gapsOf(rows: { id: number; no: number }[]): { from: number; to: number; before: number }[] {
+  const out: { from: number; to: number; before: number }[] = [];
+  const sorted = [...rows].sort((a, b) => a.no - b.no);
+  for (let i = 1; i < sorted.length; i++)
+    if (sorted[i].no > sorted[i - 1].no + 1) out.push({ from: sorted[i - 1].no + 1, to: sorted[i].no - 1, before: sorted[i - 1].id });
+  return out;
+}
+
+/**
+ * Проверка счёта (Данила 28.12.2026, п. 258): пропущенные и повторные номера
+ * года. Ряд — по полу; `oneRow` (браки) и сквозной счёт — один. Один общий
+ * номер снимает «сквозной» (isThrough), и по полу вышли бы сплошные дыры,
+ * поэтому берётся тот счёт, в котором расхождений меньше. Набирают из книги
+ * выборочно (дыр больше трети набранного) — пропуски не называются.
+ */
+export function countGaps(saved: Numbered[], oneRow = false): CountGapRow[] {
+  const all = saved.map((e) => ({ id: e.id, at: e.book ?? e.id, m: e.no_male, f: e.no_female }))
+    .sort((a, b) => a.at - b.at || a.id - b.id);
+  const list = (pick: (e: typeof all[number]) => number | null) =>
+    all.flatMap((e) => { const no = pick(e); return no === null ? [] : [{ id: e.id, no }]; });
+  const repeats = (rows: { id: number; no: number }[]) => {
+    const by = new Map<number, number[]>();
+    for (const r of rows) by.set(r.no, [...(by.get(r.no) ?? []), r.id]);
+    return [...by].filter(([, ids]) => ids.length > 1).sort((a, b) => a[0] - b[0]);
+  };
+  const wrong = (rows: { id: number; no: number }[]) => gapsOf(rows).length + repeats(rows).length;
+  const one = list((e) => e.m ?? e.f), men = list((e) => e.m), women = list((e) => e.f);
+  const apart = wrong(men) + wrong(women), joined = wrong(one);
+  const single = oneRow || (men.length > 1 && women.length > 1 && (joined < apart || (joined === apart && isThrough(saved))));
+  const rows: [Sex | null, { id: number; no: number }[]][] = single ? [[null, one]] : [["М", men], ["Ж", women]];
+  return rows.flatMap(([who, nums]) => {
+    const holes = gapsOf(nums);
+    const found = [
+      ...(holes.length > 1 && holes.length * 3 > nums.length ? [] : holes)
+        .map((g) => ({ no: g.from, text: `нет № ${g.from === g.to ? g.from : `${g.from}–${g.to}`}`, open: [g.before] })),
+      ...repeats(nums).map(([no, ids]) => ({ no, text: `${ids.length === 2 ? "дважды" : `${ids.length} ${ids.length < 5 ? "раза" : "раз"}`} № ${no}`, open: ids })),
+    ].sort((a, b) => a.no - b.no);
+    return found.length ? [{ who, gaps: found.slice(0, GAPS_SHOWN).map(({ text, open }) => ({ text, open })), more: Math.max(0, found.length - GAPS_SHOWN) }] : [];
+  });
+}

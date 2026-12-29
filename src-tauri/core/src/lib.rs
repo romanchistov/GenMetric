@@ -7,6 +7,7 @@
 
 pub mod age;
 pub mod aliases;
+pub mod autocopy;
 pub mod book_order;
 pub mod cases;
 pub mod cleanup;

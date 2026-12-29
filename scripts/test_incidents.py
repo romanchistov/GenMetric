@@ -4837,6 +4837,23 @@ def incident_20261228_ioann_i_ivan() -> None:
           "hint.infant?.other_name && typedName" in iof and "deadFirst || otherFirst" in iof)
 
 
+def incident_20261229_schyot_i_kopiya() -> None:
+    """29.12.2026. Пропущенный номер искали руками (Данила, п. 258); копию
+    прихода забывали сделать и забывали, где она (Алекс, Александр, п. 261).
+    Правила — test_count.mjs и core/src/autocopy.rs, вид — стенд s192."""
+    for form in ("BirthForm", "MarriageForm", "DeathForm"):
+        check(f"{form}: «Набрано» говорит, что счёт не сходится", "<CountGaps saved={saved}" in strip_comments(read(f"src/{form}.tsx")))
+    main = strip_comments(read("src-tauri/src/main.rs"))
+    leave = main[main.index("tauri::RunEvent::Exit =>"):][:1500]
+    check("копия при закрытии — после закрытия базы прихода и не дольше полуминуты",
+          0 < leave.find("close_cleanly(") < leave.find("auto_copy_on_exit(") and "recv_timeout(" in main)
+    check("строка о копии на «Делах» видна всегда", "<CopyLine />" in strip_comments(read("src/CaseHeader.tsx")))
+    core = strip_comments(read("src-tauri/core/src/autocopy.rs"))
+    check("чужие файлы в папке копий не заменяются и не удаляются",
+          "target(to, &parish::export_default_name(dir, id, &date), &st.files)" in core and core.split("mod tests")[0].count("remove_file(") == 1
+          and "remove_file(st.files.remove(0))" in core)
+
+
 def incident_20261229_soobshcheniya() -> None:
     """29.12.2026. Сообщения пользователей (спека 2026-12-29-ispravleniya): папку
     дела было не сменить, если ошиблись (Алекс, п. 260); год рождения взрослого
@@ -5035,6 +5052,7 @@ def incident_20261229_soobshcheniya() -> None:
     incident_20261225_umershij_v_podskazke,
     incident_20261224_zhena_dvazhdy,
     incident_20261223_np_v_spiske,
+    incident_20261229_schyot_i_kopiya,
 ]
 
 

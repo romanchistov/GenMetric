@@ -1851,6 +1851,7 @@ def resumed(driver, wait):
     parishes(driver, wait)
     join_parishes(driver, wait)
     export_copy(driver, wait)
+    auto_copy(driver, wait)
 
 
 def list_excel(driver):
@@ -1959,6 +1960,48 @@ def export_copy(driver, wait):
     wait_until(lambda: "не сохранена" in note(), 10)
     check("в папку данных копия не пишется — отказ словами", "папку данных" in note() and not inside.exists(), note()[:300])
     driver.execute_script("delete window.__pickExportPath;")
+
+
+COPY_DIR = None
+
+
+def auto_copy(driver, wait):
+    """Автоматическая копия (п. 261): выбрали папку — копия сразу; закрыли
+    программу — копия снова (проверяет `copy_on_exit`)."""
+    global COPY_DIR
+    import tempfile
+    print("\n18а. Копия прихода сама: папка выбрана — копия в ней")
+    COPY_DIR = Path(tempfile.mkdtemp(prefix="genmetric-autocopy-")).resolve()
+    fresh_window(driver, wait)
+    tab(driver, "Дела")
+    line = lambda: " ".join(e.text for e in driver.find_elements(By.CSS_SELECTOR, "[data-copy-line]"))
+    wait_until(lambda: line() != "", 10)
+    check("папки нет — «Дела» предлагают её выбрать", "Копии прихода нет" in line(), line()[:300])
+    driver.execute_script("window.__pickCopyDir = () => arguments[0];", str(COPY_DIR))
+    driver.find_element(By.CSS_SELECTOR, "[data-copy=pick]").click()
+    wait_until(lambda: str(COPY_DIR) in line(), 60)
+    files = list(COPY_DIR.glob("*.sqlite"))
+    check("копия сделана сразу, строка говорит когда и где", bool(files) and str(COPY_DIR) in line() and "не сделана" not in line(),
+          f"{line()[:300]} | файлов {len(files)}")
+    driver.execute_script("delete window.__pickCopyDir;")
+
+
+def copy_on_exit(app):
+    """Окно закрывают, как человек, — программа кладёт копию и выходит."""
+    if COPY_DIR is None or app.poll() is not None:
+        return
+    print("\n18б. Закрытие программы кладёт копию")
+    for f in COPY_DIR.glob("*.sqlite"):
+        f.unlink()
+    subprocess.run(["taskkill", "/PID", str(app.pid)], capture_output=True)
+    try:
+        app.wait(timeout=60)
+    except Exception:  # noqa: BLE001 — проверка ниже скажет
+        pass
+    check("программа закрылась сама", app.poll() is not None)
+    files = list(COPY_DIR.glob("*.sqlite"))
+    check("копия на месте, временных файлов нет", bool(files) and not list(COPY_DIR.glob("*genmetric-tmp")),
+          str([f.name for f in COPY_DIR.iterdir()])[:300])
 
 
 def join_parishes(driver, wait):
@@ -2701,6 +2744,7 @@ def main() -> int:
         check("сценарий дошёл до конца", False, f"{type(e).__name__}: {e}")
     finally:
         snapshot()
+        copy_on_exit(app)
         stop(app, driver)
 
     if not fail_count:

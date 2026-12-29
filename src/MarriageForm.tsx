@@ -1,3 +1,4 @@
+import CountGaps from "./CountGaps";
 import DeleteEntry from "./DeleteEntry";
 import { FormNew, FormYear } from "./formyear";
 import { EntryCase } from "./cases";
@@ -114,7 +115,7 @@ type Brief = {
   scan_file?: string | null;
   /** Место в порядке книги (задача 19, `book_order`). */
   book?: number;
-  id: number; page: string | null; no_male: number | null;
+  id: number; page: string | null; no_male: number | null; no_female: number | null;
   event_day: number | null; event_month: number | null; event_year: number | null;
   groom: string | null; bride: string | null; clergy_noname: boolean;
 };
@@ -894,6 +895,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
         <section>
           <h2 className="savedhead"><span>Набрано браков: {saved.length}{year !== null && <span className="ofyear"> — за {year} год</span>}</span>
             <EntryOrderToggle byBook={byBook} onChange={setByBook} /></h2>
+          <CountGaps saved={saved} onOpen={(id) => { notFromReview(); void openEntry(id); }} />
           <p className="hint">Нажмите «Открыть», чтобы поправить запись. Форма при этом должна быть пустой.</p>
           <table className="facts saved" ref={savedList}>
             <tbody>

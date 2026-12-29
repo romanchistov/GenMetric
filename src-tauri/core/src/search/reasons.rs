@@ -102,8 +102,18 @@ fn she(r: &Row) -> bool {
     r.gender.as_deref() == Some("Ж") || matches!(r.role.as_str(), "mother" | "bride")
 }
 
-/// Доводы о паре досье `a` (открытое) и `b` (строка «Возможно»).
-pub(super) fn reasons(index: &Index, a: usize, b: usize) -> Reasons {
+/// Досье того же пункта, что у `a`: тёзки ищутся среди них. Считается один раз
+/// на открытое досье, а не на каждую строку «Возможно» (п. 257): `normalize`
+/// дорогой.
+pub(super) fn neighbours(index: &Index, a: usize) -> Vec<usize> {
+    let home = normalize(&index.persons[a].place);
+    if home.is_empty() { return Vec::new() }
+    index.persons.iter().enumerate().filter(|(_, p)| p.merged_into.is_none() && normalize(&p.place) == home).map(|(n, _)| n).collect()
+}
+
+/// Доводы о паре досье `a` (открытое) и `b` (строка «Возможно»); `near` —
+/// `neighbours` открытого.
+pub(super) fn reasons(index: &Index, near: &[usize], a: usize, b: usize) -> Reasons {
     let (rows, pa, pb) = (&index.rows, &index.persons[a], &index.persons[b]);
     let mut out = Reasons::default();
     if pa.rows.is_empty() || pb.rows.is_empty() {
@@ -220,13 +230,8 @@ pub(super) fn reasons(index: &Index, a: usize, b: usize) -> Reasons {
     // написаниях — считаются тёзки обоих, с какой стороны ни открой.
     if patr(&ra) && patr(&rb) && placed {
         let names: BTreeSet<(&str, &str)> = ra.iter().chain(&rb).filter(|r| !r.patr_n.is_empty()).map(|r| (r.first_n.as_str(), r.patr_n.as_str())).collect();
-        let home = normalize(&pa.place);
-        // Пункт — последним: `normalize` дорогой.
-        let others = index.persons.iter().enumerate().filter(|(n, p)| {
-            *n != a && *n != b && p.merged_into.is_none()
-                && p.rows.iter().any(|&i| names.contains(&(rows[i].first_n.as_str(), rows[i].patr_n.as_str())))
-                && normalize(&p.place) == home
-        }).count();
+        let others = near.iter().filter(|&&n| n != a && n != b
+            && index.persons[n].rows.iter().any(|&i| names.contains(&(rows[i].first_n.as_str(), rows[i].patr_n.as_str())))).count();
         if others == 0 { out.fits.push(fact("only")) } else { out.lacks.push(Fact { n: Some(others as i64), ..fact("namesakes") }) }
     }
 
@@ -261,8 +266,9 @@ pub(super) fn reasons(index: &Index, a: usize, b: usize) -> Reasons {
     // Годы рождения: свои диапазоны досье, как у склейки.
     let years = |p: &[usize]| loose_range(rows, p);
     let known = |list: &[&Row]| list.iter().any(|r| birth_year(r).is_some());
-    // Возраст записан и там, где у записи нет года.
-    let aged = |list: &[&Row]| known(list) || list.iter().any(|r| r.age_years.is_some_and(|a| a > 0));
+    // Возраст записан и там, где у записи нет года; у младенца — в месяцах,
+    // неделях или днях (п. 257).
+    let aged = |list: &[&Row]| known(list) || list.iter().any(|r| r.age_small || r.age_years.is_some_and(|a| a > 0));
     match (years(&pa.rows), years(&pb.rows)) {
         (Some(x), Some(y)) if meet(Some(x), Some(y)).is_ok() => {
             // Только по ролям годы широкие — это не довод «сходится».

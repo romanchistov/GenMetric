@@ -3242,6 +3242,64 @@ fn parish_export(handle: tauri::AppHandle, app: State<App>, id: i64, path: Optio
 }
 
 // ----------------------------------------------------------------------------
+//  Автоматическая копия приходов (п. 261): правила — core/src/autocopy.rs
+// ----------------------------------------------------------------------------
+
+use genmetric_core::autocopy;
+
+/// Копии изменившихся приходов — в выбранную папку; что вышло — в журнал.
+fn auto_copy_run(data_dir: &Path, log_path: &Path) {
+    match autocopy::run(data_dir) {
+        Ok(lines) => lines.iter().for_each(|l| write_log(log_path, l)),
+        Err(e) => write_log(log_path, &format!("Копии приходов: {e}")),
+    }
+}
+
+/// То же при закрытии программы. Не дольше полуминуты: недоступный сетевой
+/// диск не должен держать программу. Оборванная копия — временный файл,
+/// прежняя цела; несделанное сделает следующее закрытие.
+fn auto_copy_on_exit(data_dir: PathBuf, log_path: PathBuf) {
+    let (done, wait) = std::sync::mpsc::channel();
+    let log = log_path.clone();
+    std::thread::spawn(move || {
+        auto_copy_run(&data_dir, &log);
+        let _ = done.send(());
+    });
+    if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(std::time::Duration::from_secs(30)) {
+        write_log(&log_path, "Копии приходов: за полминуты не успели — будут при следующем закрытии");
+    }
+}
+
+#[tauri::command(async)]
+fn auto_copy_state(app: State<App>) -> Result<autocopy::Shown, String> {
+    autocopy::shown(&app.data_dir)
+}
+
+/// Выбрать папку для копий и сразу сделать первую. `path` подставляют стенд и
+/// e2e. None — окно закрыли, ничего не выбрав.
+#[tauri::command(async)]
+fn auto_copy_pick(handle: tauri::AppHandle, app: State<App>, path: Option<String>) -> Result<Option<autocopy::Shown>, String> {
+    let to = match path.filter(|p| !p.trim().is_empty()) {
+        Some(p) => p,
+        None => {
+            use tauri_plugin_dialog::DialogExt;
+            let Some(folder) = handle.dialog().file().set_title("Папка для копий прихода").blocking_pick_folder() else { return Ok(None) };
+            folder.into_path().map_err(|e| format!("путь не прочитан ({e})"))?.to_string_lossy().to_string()
+        }
+    };
+    autocopy::set_folder(&app.data_dir, Some(&to))?;
+    auto_copy_run(&app.data_dir, &app.log_path);
+    autocopy::shown(&app.data_dir).map(Some)
+}
+
+/// Больше не копировать; сделанные копии остаются.
+#[tauri::command(async)]
+fn auto_copy_off(app: State<App>) -> Result<autocopy::Shown, String> {
+    autocopy::set_folder(&app.data_dir, None)?;
+    autocopy::shown(&app.data_dir)
+}
+
+// ----------------------------------------------------------------------------
 //  Импорт из Excel-индексатора (спека 2026-10-02, п. 4)
 // ----------------------------------------------------------------------------
 
@@ -3805,6 +3863,9 @@ fn main() {
             parish_rename,
             parish_delete,
             parish_export,
+            auto_copy_state,
+            auto_copy_pick,
+            auto_copy_off,
             import_chunk,
             import_inspect,
             import_run,
@@ -3856,6 +3917,8 @@ fn main() {
                                 write_log(&state.log_path, &format!("Закрытие базы при выходе: {e}"));
                             }
                         }
+                        // П. 261: копия — после закрытия базы, с полным файлом прихода.
+                        auto_copy_on_exit(state.data_dir.clone(), state.log_path.clone());
                     }
                 }
                 _ => {}

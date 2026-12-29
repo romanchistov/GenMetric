@@ -151,7 +151,7 @@ fn adopt_orphans(common: &Connection, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn current_id(common: &Connection) -> i64 {
+pub(crate) fn current_id(common: &Connection) -> i64 {
     common
         .query_row("SELECT CAST(value AS INTEGER) FROM setting WHERE key = 'current_parish'", [], |r| r.get(0))
         .optional()

@@ -301,7 +301,7 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
   const [suggest, setSuggest] = useState<string | null>(null);
   // Отказ мягкой проверки папки — в самом окне, а не полосой под ним
   // (Нинель 16.12.2026, п. 158: «скрыто окошком»).
-  const [dirRefused, setDirRefused] = useState<{ text: string; scans: boolean } | null>(null);
+  const [dirRefused, setDirRefused] = useState<string | null>(null);
   // Выбранная папка — сразу в блоке скана, реквизиты вписываются по ней
   // (Роман и Олег 03.12.2026, Бэклог р. 3 п. 71); окно закрылось — скан
   // возвращается к набору (после «Создать» блок перечитает папку дела).
@@ -467,11 +467,7 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
       // сохранены — список «Дел» перечитывается.
       if (refused && !created && !merge) {
         savedTitle.current = { title: title || null, manual };
-        // Пояснение про сканы — только у отказа мягкой проверки («Папка не
-        // изменена»); у прочих отказов (папка над папкой другого дела) — нет
-        // (ревьюер 16.12.2026).
-        setDirRefused({ text: refused.replace(/\.?\s*Папка не изменена\.?$/, "").replace(/\.$/, ""),
-                        scans: /Папка не изменена/.test(refused) });
+        setDirRefused(refused.replace(/\.?\s*Папка не изменена\.?$/, "").replace(/\.$/, ""));
         onReload();
         return;
       }
@@ -505,9 +501,7 @@ function CaseDialog({ initial, onClose, onDone, onReload }: {
       </div>
       {dirRefused && (
         <p className="reviewbusy" data-case-dir-refused>
-          Реквизиты сохранены, а папка не сменилась. {dirRefused.text}.{dirRefused.scans
-            ? " Программа ищет в новой папке файлы сканов записей этого дела по именам — проверьте, та ли это папка, или выберите другую."
-            : " Выберите другую папку."}
+          Реквизиты сохранены, а папка не сменилась. {dirRefused}. Выберите другую папку.
         </p>
       )}
       {suggest && (

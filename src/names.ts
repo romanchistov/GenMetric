@@ -106,6 +106,18 @@ const RANK_FOR_GROOM: Record<string, string> = {
   "крестьянин": "крестьянский сын",
   "мещанин": "мещанский сын",
 };
+/**
+ * Невестой выбрана женщина, известная женой (Данила, 28.12.2026, п. 259): в
+ * памяти она под фамилией мужа, а невеста венчается под девичьей — остаются
+ * имя и отчество. null — это не жена: девица, вдова (у вдовы фамилия мужа
+ * верна), «умершего солдата жена».
+ */
+export function brideFromWife(hint: { iof: string; rank?: string | null; name_surname?: boolean | null }): string | null {
+  const rank = (hint.rank ?? "").toLowerCase();
+  if (!/(^|[^а-яёѣі])жена(?![а-яёѣі])/.test(rank) || /умерш|вдов/.test(rank)) return null;
+  return hint.iof.trim().split(/\s+/).slice(0, hint.name_surname ? 1 : 2).join(" ");
+}
+
 export function rankForRole(rank: string | null | undefined, role: "father" | "groom" | "guarantor"): string | null {
   if (!rank) return rank ?? null;
   const key = rank.trim().toLowerCase().replace(/і/g, "и").replace(/ѣ/g, "е").replace(/ъ(?=\s|$)/g, "").replace(/\s+/g, " ");

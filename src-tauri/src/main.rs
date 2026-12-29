@@ -2886,7 +2886,7 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
     let slot = scan_slot(year, arch);
     let (dir_key, _) = scan_keys(&slot);
     // Мягкая проверка (спека п. 22, Роман 01.12.2026): у записей дела уже
-    // есть сканы — их файлы должны найтись в новой папке. Ни одного — отказ;
+    // есть сканы — их файлы должны найтись в новой папке. Ни одного или
     // часть — вопрос окну (`force` — сменить всё равно).
     let mut moved: Option<genmetric_core::cases::DirMove> = None;
     if let Some(a) = arch {
@@ -2909,12 +2909,14 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
             .map_or((None, 0, false), |b| genmetric_core::cases::dir_change(b, &dir, &files));
         moved = m;
         if let Some(before) = before.filter(|b| *b != dir && !files.is_empty()) {
-            if found == 0 && !lost {
-                return Err(fail(format!("Сканов у записей дела — {}, они из папки «{before}»; в «{dir}» не найдено ни одного. Папка не изменена.", files.len())));
-            }
             if found < files.len() && force != Some(true) {
                 return Ok(ScanState { confirm: Some(if lost {
                                           format!("Сканов у записей дела — {}. Ни одного нет ни в прежней папке «{before}», ни в «{dir}»: файлы ищутся по именам. Записи останутся без скана, пока файлы с прежними именами не появятся в этой папке.", files.len())
+                                      } else if found == 0 {
+                                          // До 29.12.2026 — отказ: ошибся папкой, и верную было не
+                                          // выбрать (Алекс, п. 260). Путь записей прежний: вернёт
+                                          // прежнюю папку — вернутся и сканы.
+                                          format!("Сканов у записей дела — {}, они из папки «{before}»; в «{dir}» не найдено ни одного. Записи останутся без скана, пока их файлы не появятся в этой папке или вы не вернёте прежнюю.", files.len())
                                       } else {
                                           format!("В «{dir}» найдено {found} из {} сканов записей дела. Остальные записи останутся без скана, пока их файлы не появятся в этой папке.", files.len())
                                       }),

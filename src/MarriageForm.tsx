@@ -772,6 +772,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
                        gender="Ж" withConfession confessionLabel="Вероисп."
                        // Как у жениха (Роман 27.11.2026: «Да, добавь невесте звание само»).
                        defaultRank={fresh ? "bride" : undefined}
+                       brideOnly={editingId === null}
                        onPickPerson={pickInto(setBride)} {...common}
                        titleAfter={<FoldLink block="marriage_bride" onFold={() => foldBride(true)} />}
                        extra={spouseExtra(bride, setBride)} />

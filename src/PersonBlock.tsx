@@ -171,6 +171,8 @@ type Props = {
   onIofResolved?: () => void;
   /** Мать: «законная жена его» в подсказке персон — как есть. */
   keepWifeRank?: boolean;
+  /** Невеста новой записи: чья-то жена из подсказки — без фамилии мужа (п. 259). */
+  brideOnly?: boolean;
   /** Отец: тёзки с разными жёнами — строкой на жену (задача 5). */
   withWives?: boolean;
   /** Блок свёрнут (Fold.tsx): он остаётся в окне, но не на экране — его
@@ -267,7 +269,7 @@ export default function PersonBlock({
   title, person, onChange, rankKind, withConfession, withMaiden, onPickPerson,
   inputRef, gender, genderGuessed, compact, placeDefaults, onPlaceRenamed, before, modernOverride, extra, titleExtra, noPlace, titleAfter, noNoteLink, rankAuto,
   onNoteShown, noteClose, confessionLabel, preferInfant, noIof, infantRows, infantYear, infantPlace,
-  defaultRank, enterToEmpty, onIofLeave, onIofResolved, keepWifeRank, withWives, hidden,
+  defaultRank, enterToEmpty, onIofLeave, onIofResolved, keepWifeRank, brideOnly, withWives, hidden,
 }: Props) {
   const latest = useRef(person);
   latest.current = person;
@@ -496,6 +498,7 @@ export default function PersonBlock({
         }}
         noSurnameMark={compact}
         keepWifeRank={keepWifeRank}
+        brideOnly={brideOnly}
         withWives={withWives}
         infantRows={infantRows}
         infantYear={infantYear}

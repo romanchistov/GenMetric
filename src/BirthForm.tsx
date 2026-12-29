@@ -12,8 +12,9 @@ import NumberField from "./NumberField";
 import PageField from "./PageField";
 import ClergyBlock from "./ClergyBlock";
 import NextYear from "./NextYear";
+import { OwnYearField, OwnYearLink } from "./OwnYear";
 import { useFormClergy } from "./clergy";
-import { columnSex, countOnSexChange, eventYearOf, isThrough, nextCount, riteBeforeEvent, rowSexClass, splitCount, THROUGH_TITLE, type Sex } from "./count";
+import { columnSex, countOnSexChange, eventYearOf, isThrough, nextCount, nextEventMonth, ownYearOf, ownYearWrong, prevYearOf, riteBeforeEvent, rowSexClass, splitCount, THROUGH_TITLE, type OwnYear as OwnYearValue, type Sex } from "./count";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
 import { placeCardFirst } from "./placefield";
@@ -144,6 +145,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
   const [riteMonth, setRiteMonth] = useState<number | null>(null);
   // Крещение в следующем году — отмечает человек (NextYear.tsx).
   const [riteNextYear, setRiteNextYear] = useState(false);
+  // Свой год рождения — «другой год» (OwnYear.tsx, п. 262).
+  const [ownYear, setOwnYear] = useState<OwnYearValue>(undefined);
   /** Месяц рождения, набранный руками. */
   function changeBirthMonth(v: number | null) {
     monthManual.current = true;
@@ -155,7 +158,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     // книги), и обряд не остаётся раньше события — месяц события подняли выше
     // месяца обряда, значит, перешли к другому месяцу книги.
     const was = monthsNow.current.riteMonth;
-    const follow = autoMonths() && !riteMonthManual.current;
+    // Свой год (п. 262): месяц события к книге не относится, обряд за ним не идёт.
+    const follow = autoMonths() && !riteMonthManual.current && ownYear === undefined;
     if (follow && was === null) riteFilled.current = true;
     const next = followEvent(was, v, follow, riteFilled.current);
     // Обряд перешёл вслед за событием — это решение человека: правило по дню
@@ -199,6 +203,19 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     setRiteDay(v);
     if (autoMonths()) settle("rite", { riteDay: v });
   }
+  /** «Другой год»: месяц события к книге больше не относится — подставленный
+   *  убирается, чтобы его набрали. «Как в книге» возвращает прежнее правило. */
+  function changeOwnYear(v: OwnYearValue) {
+    setOwnYear(v);
+    if (!autoMonths() || (v === undefined) === (ownYear === undefined)) return;
+    if (v !== undefined) {
+      if (!monthManual.current) setBirthMonth(null);
+      monthManual.current = true;
+    } else {
+      monthManual.current = false;
+      if (riteMonth !== null) setBirthMonth(eventMonthFrom(riteMonth, birthDay, riteDay));
+    }
+  }
   /** Ушли из поля дня обряда — отложенное решение о месяце принимается. Из
    *  поля дня события уход ничего не решает: день обряда ещё впереди. */
   function leaveDay() {
@@ -211,7 +228,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     const last = saved[0];
     if (editingId !== null || !last || (birthDay === null && riteDay === null)) return { event: false, rite: false };
     return {
-      event: !monthManual.current && birthMonth !== null && last.event_month !== null && birthMonth !== last.event_month,
+      event: !monthManual.current && birthMonth !== null && nextEventMonth(last) !== null && birthMonth !== nextEventMonth(last),
       rite: !riteMonthManual.current && riteMonth !== null && bookMonth(last) !== null && riteMonth !== bookMonth(last),
     };
   }
@@ -444,7 +461,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     if ((last.rite_year ?? last.event_year) !== null) setYear(last.rite_year ?? last.event_year);
     // Причт восстанавливает общий ClergyProvider (27.09.2026). Счёт ставит
     // себе сам — по списку записей года (эффект ниже).
-    setBirthMonth((v) => v ?? last.event_month);
+    setBirthMonth((v) => v ?? nextEventMonth(last));
     setRiteMonth((v) => v ?? last.rite_month);
   }
 
@@ -1049,6 +1066,12 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
       root.current?.querySelector<HTMLInputElement>(".row.tight input")?.focus();
       return;
     }
+    const wrongYear = ownYearWrong(ownYear, year);
+    if (wrongYear) {
+      warn("Проверьте год рождения", wrongYear);
+      root.current?.querySelector<HTMLInputElement>("[data-own-year-input]")?.focus();
+      return;
+    }
     // Ctrl+Enter сразу после имени: разбор пола мог ещё не дойти до поля
     // «Счёт», и в нём стоит номер прежнего пола — считаем здесь тем же
     // правилом, что и эффект. Набранный руками номер остаётся.
@@ -1088,7 +1111,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
           no_female: columns.no_female,
           event_day: birthDay,
           event_month: months.eventMonth,
-          event_year: eventYearOf(year, months.eventMonth, months.riteMonth, riteNextYear),
+          event_year: eventYearOf(year, months.eventMonth, months.riteMonth, riteNextYear, ownYear),
           rite_day: riteDay,
           rite_month: months.riteMonth,
           rite_year: year,
@@ -1110,7 +1133,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
       // перечитать список может не удаться (ревьюер 08.10.2026).
       if (editingId === null)
         setSaved((l) => [{ id: done.id, page, no_male: columns.no_male, no_female: columns.no_female,
-                           event_day: birthDay, event_month: months.eventMonth, event_year: null,
+                           event_day: birthDay, event_month: months.eventMonth, event_year: ownYear ?? null,
                            rite_day: riteDay, rite_month: months.riteMonth, rite_year: year, child: titleCase(childText).trim() || null,
                            father: father.iof.trim() || null, clergy_noname: false }, ...l]);
       if (editingId !== null) restoreAfterEdit();
@@ -1143,6 +1166,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     setBirthMonth(1);
     setRiteMonth(1);
     setRiteNextYear(false);
+    setOwnYear(undefined);
   }
   useEffect(() => {
     if (!workYear) return;
@@ -1270,7 +1294,8 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
       if ((e.rite_year ?? e.event_year) !== null) setYear(e.rite_year ?? e.event_year);
       setRiteDay(e.rite_day);
       setRiteMonth(e.rite_month);
-      setRiteNextYear(e.rite_year !== null && e.event_year !== null && e.event_year < e.rite_year);
+      setRiteNextYear(prevYearOf(e));
+      setOwnYear(ownYearOf(e));
       setEntryNote(e.note ?? "");
       setNoteShown(!!e.note);
       setFatherState(person(by("father"), { ...NEW_FATHER }));
@@ -1358,6 +1383,13 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     motherGone.arm(latestMother.current.iof);
     godPicked.current = [false, false, false, false];
     setRiteNextYear(false);
+    // Месяц рождения взрослого следующей записи не годится (п. 262).
+    if (ownYear !== undefined) {
+      setBirthMonth(riteMonth);
+      // Уход из дня обряда ниже (фокус — в первое поле) решал бы по дням сохранённой записи.
+      monthsNow.current = { eventDay: null, eventMonth: riteMonth, riteDay: null, riteMonth: riteMonth };
+    }
+    setOwnYear(undefined);
     copiedPlace.current = null;
     autoMother.current = null;
     surnameDoneFor.current = null;
@@ -1448,6 +1480,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
             (27.09.2026: минус строка высоты); узко — переносятся. */}
         <div className="row wrap">
           <NumberField label="Рожд., день" value={birthDay} onChange={typeBirthDay} min={1} max={31} inputRef={dayField} />
+          <OwnYearLink value={ownYear} title="Другой год рождения — если он написан в книге" onChange={changeOwnYear} />
           {/* Месяцы ставятся сами и стоят вне обхода клавишами, как «Счёт» (Роман
               12.10.2026). Пустой месяц — у первой записи книги — в обходе
               остаётся: иначе до него только мышью. */}
@@ -1456,9 +1489,10 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
           <NumberField label="Крещ., день" onLeave={leaveDay} value={riteDay} onChange={typeRiteDay} min={1} max={31} />
           <NumberField label="месяц" value={riteMonth} onChange={typeRiteMonth} min={1} max={12}
                        noTab={riteMonth !== null} auto={monthAuto().rite} />
+          <OwnYearField label="Год рожд." value={ownYear} bookYear={year} onChange={changeOwnYear} />
         </div>
-        <NextYear eventMonth={birthMonth} riteMonth={riteMonth} year={year} rite="крещение"
-                  checked={riteNextYear} onChange={setRiteNextYear} />
+        {ownYear === undefined && <NextYear eventMonth={birthMonth} riteMonth={riteMonth} year={year} rite="крещение"
+                  checked={riteNextYear} onChange={setRiteNextYear} />}
         <div className="childline">
         <IofField
           label="Ребёнок"
@@ -1731,7 +1765,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
                         с колонкой — единственное место, где видно, что счёт лёг
                         по полу ребёнка (инцидент 13.09.2026). */}
                     {e.no_male !== null ? `№ м. ${e.no_male}` : e.no_female !== null ? `№ ж. ${e.no_female}` : "без №"}
-                    {" · "}{dayMonth(e.event_day, e.event_month)} · {e.child || "без имени"}
+                    {" · "}{dayMonth(e.event_day, e.event_month)}{ownYearOf(e) !== undefined && `.${ownYearOf(e)}`} · {e.child || "без имени"}
                     {/* Отец в строке: правка отца иначе в списке не видна (Роман 23.09.2026). */}
                     {e.father && <span className="sub"> · отец {e.father}</span>}
                   </td>

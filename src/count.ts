@@ -100,9 +100,38 @@ export function riteBeforeEvent(eventMonth: number | null, riteMonth: number | n
  * отметил: угадывать нельзя.
  */
 export function eventYearOf(year: number | null, eventMonth: number | null, riteMonth: number | null,
-                            prev: boolean): number | null {
+                            prev: boolean, own?: OwnYear): number | null {
+  if (typeof own === "number") return own;
   if (year === null) return null;
   return prev && riteBeforeEvent(eventMonth, riteMonth) ? year - 1 : year;
+}
+
+/**
+ * Свой год события — «другой год» (OwnYear.tsx, п. 262, 28.12.2026):
+ * взрослого присоединили в 1913 году, а родился он в 1895-м. undefined —
+ * поле закрыто, null — открыто и пусто.
+ */
+export type OwnYear = number | null | undefined;
+type Years = { event_month: number | null; event_year: number | null; rite_month?: number | null; rite_year?: number | null };
+
+/** «Событие было в предыдущем году» у сохранённой записи (NextYear.tsx). */
+export function prevYearOf(e: Years): boolean {
+  return e.rite_year != null && e.event_year === e.rite_year - 1 && riteBeforeEvent(e.event_month, e.rite_month ?? null);
+}
+/** Свой год сохранённой записи: не год книги и не «в предыдущем году». */
+export function ownYearOf(e: Years): number | undefined {
+  return e.event_year === null || e.rite_year == null || e.event_year === e.rite_year || prevYearOf(e) ? undefined : e.event_year;
+}
+/** Месяц события для следующей записи: у записи со своим годом он к книге
+ *  не относится — берётся месяц обряда. */
+export function nextEventMonth(e: Years): number | null {
+  return ownYearOf(e) !== undefined ? e.rite_month ?? null : e.event_month;
+}
+/** Почему свой год сохранять нельзя; null — можно. */
+export function ownYearWrong(own: OwnYear, book: number | null): string | null {
+  if (own === undefined) return null;
+  if (own === null) return "поле года пусто — наберите год или нажмите «как в книге»";
+  return own < 1700 || (book !== null && own > book) ? `год «${own}» не подходит — он не раньше 1700 и не позже года книги` : null;
 }
 
 /** Запись списка «Набрано», сколько от неё нужно счёту. Список идёт от

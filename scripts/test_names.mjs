@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints, nameDiff, notPlace } from "../src/names.ts";
+import { brideFromWife, feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints, nameDiff, notPlace } from "../src/names.ts";
 import { staleGuard } from "../src/staleguard.ts";
 
 let ok = 0, fail = 0;
@@ -127,6 +127,18 @@ for (const [rank, role, want] of [
   ["крестьянин", "guarantor", "крестьянин"],
   ["вдовый крестьянин", "guarantor", "вдовый крестьянин"],
 ]) same(`«${rank}» — ${({ father: "отцом", groom: "женихом", guarantor: "поручителем" })[role]} → «${want}»`, rankForRole(rank, role), want);
+
+console.log("\nНевеста, известная женой (Данила 28.12.2026, п. 259)");
+for (const [iof, rank, want, name_surname] of [
+  ["Мария Иванова Котова", "законная жена его", "Мария Иванова"],
+  ["Мария Иванова Котова", "Крестьянская жена", "Мария Иванова"],
+  ["Мария Котова", "солдатская жена", "Мария", true],
+  ["Мария Иванова", "жена", "Мария Иванова"],
+  ["Мария Иванова Котова", "крестьянская вдова", null],
+  ["Мария Иванова Котова", "умершего солдата жена", null],
+  ["Мария Иванова Котова", "крестьянская дочь", null],
+  ["Мария Иванова Котова", null, null],
+]) same(`${iof}, «${rank}» → ${want}`, brideFromWife({ iof, rank, name_surname }), want);
 
 console.log("\nОбрывок имени со звёздочками — в примечание (Роман 16.10.2026)");
 for (const [text, want] of [

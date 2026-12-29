@@ -3396,8 +3396,11 @@ SELECT m.id, m.entry_id, m.role_code, m.sort_order,
        m.gender, m.rank, coalesce(p.name, '') AS place,
        m.age_years, m.age_months, m.age_weeks, m.age_days, m.age_text,
        m.death_cause, m.marriage_order, m.kinship, m.note,
-       e.section, coalesce(e.event_year, e.rite_year) AS year,
-       e.event_day, e.event_month, e.page, e.note AS entry_note, e.scan_file,
+       -- Присоединение взрослого (п. 262): ребёнок и родители — по году
+       -- рождения, а восприемники и причт были на обряде — по году книги.
+       e.section, CASE WHEN x.at_rite THEN e.rite_year ELSE coalesce(e.event_year, e.rite_year) END AS year,
+       CASE WHEN x.at_rite THEN e.rite_day ELSE e.event_day END AS event_day,
+       CASE WHEN x.at_rite THEN e.rite_month ELSE e.event_month END AS event_month, e.page, e.note AS entry_note, e.scan_file,
        -- Год книги (дело записи): по нему ищут папку её скана.
        coalesce(e.rite_year, e.event_year) AS book_year,
        -- Девичья фамилия — поиск женщины и по ней; село «Дела» — НП причта
@@ -3407,7 +3410,10 @@ SELECT m.id, m.entry_id, m.role_code, m.sort_order,
        m.kin_of,
        -- Архивное дело записи (схема 15): папка её скана — у дела.
        c.arch_id AS book_arch
-  FROM person_mention m
+  FROM (SELECT q.id AS mid, coalesce(w.section = 1 AND w.rite_year > w.event_year + 1
+                    AND q.role_code NOT IN ('child', 'father', 'mother'), 0) AS at_rite
+          FROM person_mention q JOIN entry w ON w.id = q.entry_id) x
+  JOIN person_mention m ON m.id = x.mid
   JOIN entry e ON e.id = m.entry_id
   LEFT JOIN mk_case c ON c.id = e.case_id
   LEFT JOIN place p ON p.id = m.place_id

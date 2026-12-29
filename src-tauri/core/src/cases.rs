@@ -520,8 +520,21 @@ pub fn dir_change(old: &str, new: &str, files: &[String]) -> (Option<DirMove>, u
         .filter(|m| matches!(m, DirMove::Add(_)) || files.iter().all(|f| moved_name(Some(m), f).is_some()));
     let found = count(moved.as_ref());
     if found > 0 || files.is_empty() { return (moved, found, false) }
+    // Папкой дела была папка прихода, у записей путь «дело/0012.jpg», а верная
+    // папка лежит в другом месте (п. 260, Алекс 28.12.2026): листы ищутся и
+    // без общей у всех записей начальной части пути.
+    let mut cut = String::new();
+    while let Some((head, _)) = files[0][cut.len()..].split_once('/') {
+        cut = format!("{cut}{head}/");
+        if !files.iter().all(|f| f.len() > cut.len() && f.starts_with(&cut)) { break }
+        let strip = DirMove::Strip(cut.clone());
+        let found = count(Some(&strip));
+        if found > 0 { return (Some(strip), found, false) }
+    }
     let lost = !std::path::Path::new(old).is_dir() || !files.iter().any(|f| has(old, None, f));
-    if !lost { return (moved, 0, false) }
+    // Листов в новой папке нет — путь записей не трогаем: согласие на такую
+    // папку должно оставлять возврат к прежней.
+    if !lost { return (None, 0, false) }
     let found = count(None);
     (None, found, found == 0)
 }
@@ -1356,7 +1369,7 @@ mod tests {
         let files = vec!["сп 1.jpg".to_string()];
         let change = |old: &str, new: &str| dir_change(&at(old), &at(new), &files);
         assert_eq!(change("старая", "новая"), (None, 1, false));
-        assert_eq!(change("старая", "чужая"), (None, 0, false), "прежняя цела — отказ");
+        assert_eq!(change("старая", "чужая"), (None, 0, false), "прежняя цела — вопрос");
         assert_eq!(change("верх/внутри", "верх"), (Some(DirMove::Add("внутри/".into())), 1, false));
         assert_eq!(change("нет такой", "чужая"), (None, 0, true));
         assert_eq!(change("верх/нет такой", "верх"), (None, 0, true), "путь записей не меняется");
@@ -1365,6 +1378,11 @@ mod tests {
         let part = vec!["внутри/сп 1.jpg".to_string(), "сп 2.jpg".to_string()];
         assert_eq!(dir_change(&at("верх"), &at("верх/внутри"), &part[..1]), (Some(DirMove::Strip("внутри/".into())), 1, false));
         assert_eq!(dir_change(&at("верх"), &at("верх/внутри"), &part), (None, 0, false), "часть листов — не во вложенной");
+        // П. 260: общая начальная часть пути отпадает, если без неё листы нашлись.
+        let deep = vec!["внутри/сп 1.jpg".to_string(), "внутри/сп 2.jpg".to_string()];
+        assert_eq!(dir_change(&at("верх"), &at("новая"), &deep), (Some(DirMove::Strip("внутри/".into())), 1, false));
+        assert_eq!(dir_change(&at("верх"), &at("чужая"), &deep), (None, 0, false), "не нашлись — путь прежний");
+        assert_eq!(dir_change(&at("верх"), &at("новая"), &part), (None, 0, false), "части пути общей нет");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

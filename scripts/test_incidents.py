@@ -1080,7 +1080,7 @@ def incident_20261007_otvet_na_sborku_06_10():
     check("правило младенца — не у записи на правке и не поверх звания, тронутого руками",
           "if (editingId !== null || nameless || rankManual.current) return null;" in death)
     check("…и срабатывает при Ctrl+Enter прямо из ИОФ (итог не зависит от клавиши сохранения)",
-          "const babyRank = babyRankFor(d, sex);" in death.split("async function saveNow()", 1)[-1][:3400])
+          "const babyRank = babyRankFor(d, sex);" in death.split("async function saveNow()", 1)[-1][:3800])
     check("подставленное формой звание и НП умершего блок персоны не затирает своей копией",
           "rank: p.rank === prev.rank ? s.rank : p.rank," in death and "place: p.place === prev.place ? s.place : p.place," in death)
     check("НП родственника, подставленный от умершего, не мешает подставить отца выбранного ребёнка",
@@ -3233,7 +3233,8 @@ def incident_20261130_papka_ushla_k_chuzhomu_godu():
     check("кнопка папки на «Делах» называет дело", "<ScanCaseBlock caseTitle=" in read("src/App.tsx")
           and "дела «${caseTitle}»…" in read("src/scan.tsx"))
     check("смена папки дела — мягкая проверка по сканам записей",
-          "не найдено ни одного. Папка не изменена." in main
+          # С 29.12.2026 и «ни одного» — вопрос, а не отказ (п. 260).
+          "} else if found == 0 {" in main and "не найдено ни одного. Записи останутся без скана" in main
           # Первая папка дела (своей ещё нет) — без проверки (проверяющий 01.12.2026).
           and ".filter(|b| *b != dir && !files.is_empty())" in main and 'statement("arch_scan_files")' in main)
     check("новый год дела папку не спрашивает и не передаёт — она одна у дела",
@@ -4713,7 +4714,7 @@ def incident_20261228_otvety() -> None:
           "let images = self.painted(images)?;" in pdf and "fn blank_layers_of_compressed_pdf()" in pdf)
     main = strip_comments(read("src-tauri/src/main.rs"))
     check("сканов нет ни в прежней папке, ни в новой — вопрос, а не отказ; путь записей цел (п. 243)",
-          "cases::dir_change(b, &dir, &files)" in main and "if found == 0 && !lost {" in main
+          "cases::dir_change(b, &dir, &files)" in main and "Some(if lost {" in main
           and "fn lost_scan_dir()" in read("src-tauri/core/src/cases.rs"))
     frame, scan = strip_comments(read("src/RowFrame.tsx")), strip_comments(read("src/scan.tsx"))
     check("сохранили на новом листе — на прежних в рамке последняя запись (п. 244)",
@@ -4836,7 +4837,29 @@ def incident_20261228_ioann_i_ivan() -> None:
           "hint.infant?.other_name && typedName" in iof and "deadFirst || otherFirst" in iof)
 
 
+def incident_20261229_soobshcheniya() -> None:
+    """29.12.2026. Сообщения пользователей (спека 2026-12-29-ispravleniya): папку
+    дела было не сменить, если ошиблись (Алекс, п. 260); год рождения взрослого
+    не записать, а записанный терялся при правке (Алексей, п. 262); невеста
+    получала фамилию мужа (Данила, п. 259). Вид — стенд s191."""
+    main = strip_comments(read("src-tauri/src/main.rs"))
+    body = main[main.index("fn scan_set_dir("):main.index("fn scan_inherit(")]
+    check("в новой папке нет ни одного скана — вопрос, а не отказ (п. 260)",
+          "Папка не изменена" not in body and body.count("confirm: Some(") == 1)
+    for form in ("BirthForm", "DeathForm"):
+        src = strip_comments(read(f"src/{form}.tsx"))
+        check(f"{form}: свой год события открывается, сохраняется и не заменяется годом книги (п. 262)",
+              "setOwnYear(ownYearOf(e));" in src and "NextYear, ownYear)," in src
+              and "ownYearWrong(ownYear, year)" in src and "<OwnYearField label=" in src and "<OwnYearLink value=" in src)
+        check(f"{form}: свой год в следующую запись не переходит", src.count("setOwnYear(undefined);") >= 1)
+    check("невеста, известная женой, — без фамилии мужа, звания и НП; запись на правке не меняется (п. 259)",
+          "brideOnly ? brideFromWife(hint) : null" in read("src/IofField.tsx")
+          and "place: null, rank: null, name_surname: false" in read("src/IofField.tsx")
+          and "brideOnly={editingId === null}" in read("src/MarriageForm.tsx"))
+
+
 ИНЦИДЕНТЫ = [
+    incident_20261229_soobshcheniya,
     incident_20261225_otchestvo_kak_v_knige,
     incident_20261224_slijanie_spiskov,
     incident_20261223_vashe_slovo,

@@ -1598,6 +1598,21 @@ mod tests {
         let hit = find(&conn, &savva).unwrap().persons.remove(0);
         assert_eq!((hit.year_from, hit.year_to), (Some(1899), Some(1899)));
         assert_eq!(dossier(&conn, &hit.key, &hit.place, &all()).unwrap().events[0].year, Some(1899));
+        // Присоединение взрослого (п. 262): родилась в 1895, обряд в 1913 —
+        // у ребёнка год рождения, у восприемника год и день обряда.
+        let mut adult = entry(1, 1895, 27, 8, "5", vec![
+            person("child", 10, ("Васса", "", ""), ("Васса", ""), "", "", "Ж"),
+            person("godparent1", 40, ("Нил", "Титов", "Кружилин"), ("Нил", "Титович"), "Малово", "крестьянин", "М"),
+        ]);
+        (adult.rite_year, adult.rite_month, adult.rite_day) = (Some(1913), Some(4), Some(11));
+        save_entry(&conn, &adult).unwrap();
+        let when = |q: &str| {
+            let hit = find(&conn, &Filter { query: q.into(), ..all() }).unwrap().persons.remove(0);
+            let e = dossier(&conn, &hit.key, &hit.place, &all()).unwrap().events.remove(0);
+            (e.day, e.month, e.year)
+        };
+        assert_eq!(when("васса"), (Some(27), Some(8), Some(1895)));
+        assert_eq!(when("кружилин"), (Some(11), Some(4), Some(1913)));
         // Женщина с фамилией и без — разные персоны одного пункта; ключ ведёт к своей.
         for (surname, times) in [("", 1), ("Иванова", 3)] {
             for i in 0..times {

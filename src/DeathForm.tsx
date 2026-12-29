@@ -15,13 +15,14 @@ import Suggest from "./Suggest";
 import { EntryOrderToggle, shownOrder, useEntryOrder } from "./entryorder";
 import { useFormClergy } from "./clergy";
 import { useFullIof } from "./FullIof";
-import { columnSex, countOnSexChange, eventYearOf, isThrough, nextCount, riteBeforeEvent, rowSexClass, splitCount, THROUGH_TITLE, type Sex } from "./count";
+import { columnSex, countOnSexChange, eventYearOf, isThrough, nextCount, nextEventMonth, ownYearOf, ownYearWrong, prevYearOf, riteBeforeEvent, rowSexClass, splitCount, THROUGH_TITLE, type OwnYear as OwnYearValue, type Sex } from "./count";
 import { knownPages, pageOverflow, turnPage } from "./page";
 import { bookMonth, eventMonthFrom, followEvent, monthOnYearChange, NO_WAIT, settleMonths } from "./month";
 import { placeCardFirst } from "./placefield";
 import { parseAge } from "./age";
 import { focusNextField } from "./focus";
 import NextYear from "./NextYear";
+import { OwnYearField, OwnYearLink } from "./OwnYear";
 import { dismissWarn, report, warn } from "./errors";
 import { setClearer, setDirty } from "./dirty";
 import { editEnded, notFromReview } from "./reviewback";
@@ -129,6 +130,8 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
   const [burialMonth, setBurialMonth] = useState<number | null>(null);
   // Погребение в следующем году — отмечает человек (NextYear.tsx).
   const [burialNextYear, setBurialNextYear] = useState(false);
+  // Свой год смерти — «другой год» (OwnYear.tsx, п. 262).
+  const [ownYear, setOwnYear] = useState<OwnYearValue>(undefined);
   /** Месяц смерти, набранный руками. */
   function changeDeathMonth(v: number | null) {
     monthManual.current = true;
@@ -140,7 +143,8 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     // книги), и обряд не остаётся раньше события — месяц события подняли выше
     // месяца обряда, значит, перешли к другому месяцу книги.
     const was = monthsNow.current.riteMonth;
-    const follow = autoMonths() && !burialMonthManual.current;
+    // Свой год (п. 262): месяц события к книге не относится, обряд за ним не идёт.
+    const follow = autoMonths() && !burialMonthManual.current && ownYear === undefined;
     if (follow && was === null) riteFilled.current = true;
     const next = followEvent(was, v, follow, riteFilled.current);
     // Обряд перешёл вслед за событием — это решение человека: правило по дню
@@ -184,6 +188,19 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     setBurialDay(v);
     if (autoMonths()) settle("rite", { riteDay: v });
   }
+  /** «Другой год»: месяц события к книге больше не относится — подставленный
+   *  убирается, чтобы его набрали. «Как в книге» возвращает прежнее правило. */
+  function changeOwnYear(v: OwnYearValue) {
+    setOwnYear(v);
+    if (!autoMonths() || (v === undefined) === (ownYear === undefined)) return;
+    if (v !== undefined) {
+      if (!monthManual.current) setDeathMonth(null);
+      monthManual.current = true;
+    } else {
+      monthManual.current = false;
+      if (burialMonth !== null) setDeathMonth(eventMonthFrom(burialMonth, deathDay, burialDay));
+    }
+  }
   /** Ушли из поля дня обряда — отложенное решение о месяце принимается. Из
    *  поля дня события уход ничего не решает: день обряда ещё впереди. */
   function leaveDay() {
@@ -196,7 +213,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     const last = saved[0];
     if (editingId !== null || !last || (deathDay === null && burialDay === null)) return { event: false, rite: false };
     return {
-      event: !monthManual.current && deathMonth !== null && last.event_month !== null && deathMonth !== last.event_month,
+      event: !monthManual.current && deathMonth !== null && nextEventMonth(last) !== null && deathMonth !== nextEventMonth(last),
       rite: !burialMonthManual.current && burialMonth !== null && bookMonth(last) !== null && burialMonth !== bookMonth(last),
     };
   }
@@ -380,7 +397,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     // открывается тем же мигом. Уже открыта — место не в неё, а новой.
     const fill = (w: typeof workNow.current) => ({ ...w,
       page: w.page ?? last.page, year: last.rite_year ?? last.event_year ?? w.year,
-      deathMonth: w.deathMonth ?? last.event_month, burialMonth: w.burialMonth ?? last.rite_month,
+      deathMonth: w.deathMonth ?? nextEventMonth(last), burialMonth: w.burialMonth ?? last.rite_month,
       });
     if (beforeEdit.current) { beforeEdit.current = { ...beforeEdit.current, ...fill(beforeEdit.current) }; return; }
     workNow.current = fill(workNow.current);
@@ -388,7 +405,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     setPage((v) => { if (v === null) entryScan.align(last.scan_file); return v ?? last.page; });
     if ((last.rite_year ?? last.event_year) !== null) setYear(last.rite_year ?? last.event_year);
     // Счёт ставит себе сам — по списку записей года (эффект ниже).
-    setDeathMonth((v) => v ?? last.event_month);
+    setDeathMonth((v) => v ?? nextEventMonth(last));
     setBurialMonth((v) => v ?? last.rite_month);
   }
 
@@ -823,6 +840,12 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
       root.current?.querySelector<HTMLInputElement>(".row.tight input")?.focus();
       return;
     }
+    const wrongYear = ownYearWrong(ownYear, year);
+    if (wrongYear) {
+      warn("Проверьте год смерти", wrongYear);
+      root.current?.querySelector<HTMLInputElement>("[data-own-year-input]")?.focus();
+      return;
+    }
     const sex: Sex | null = (d.parsed?.gender as Sex | null | undefined) ?? sexManual;
     // Ctrl+Enter прямо из ИОФ: ухода из поля не было — правило младенца
     // применяем здесь же, итог не зависит от клавиши сохранения.
@@ -892,7 +915,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
           id: editingId, case_id: mkCase.id, section: 3, page,
           no_male: columns.no_male, no_female: columns.no_female,
           event_day: deathDay, event_month: months.eventMonth,
-          event_year: eventYearOf(year, months.eventMonth, months.riteMonth, burialNextYear),
+          event_year: eventYearOf(year, months.eventMonth, months.riteMonth, burialNextYear, ownYear),
           rite_day: burialDay, rite_month: months.riteMonth,
           rite_year: year,
           note: null, uncertain: null, burial_place: burial.trim() || null, persons,
@@ -911,7 +934,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
       // перечитать список может не удаться (ревьюер 08.10.2026).
       if (editingId === null)
         setSaved((l) => [{ id: done.id, page, no_male: columns.no_male, no_female: columns.no_female,
-                           event_day: deathDay, event_month: months.eventMonth, event_year: null,
+                           event_day: deathDay, event_month: months.eventMonth, event_year: ownYear ?? null,
                            rite_day: burialDay, rite_month: months.riteMonth, rite_year: year, deceased: d.iof.trim() || null,
                            clergy_noname: false, deceased_gender: sex }, ...l]);
       if (editingId !== null) restoreAfterEdit();
@@ -990,7 +1013,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     // его не было: «Открыть» из поиска молча стирало набранный день смерти).
     return [dead, rel, conf, wit1, wit2, wit3].some((p) => p.iof.trim() || p.place.trim() || p.rank.trim())
       || dead.cause.trim().length > 0 || dead.age.trim().length > 0 || nameless
-      || deathDay !== null || burialDay !== null || (burialByHand.current && burialPlace.trim().length > 0);
+      || deathDay !== null || burialDay !== null || ownYear !== undefined || (burialByHand.current && burialPlace.trim().length > 0);
   }
 
   async function openEntry(id: number) {
@@ -1026,7 +1049,8 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
       editSex.current = ((dm?.gender as Sex | null | undefined) ?? null) ?? columnSex(e);
       setDeathDay(e.event_day); setDeathMonth(e.event_month);
       setBurialDay(e.rite_day); setBurialMonth(e.rite_month);
-      setBurialNextYear(e.rite_year !== null && e.event_year !== null && e.event_year < e.rite_year);
+      setBurialNextYear(prevYearOf(e));
+      setOwnYear(ownYearOf(e));
       // Год формы — год книги, то есть год погребения.
       if ((e.rite_year ?? e.event_year) !== null) setYear(e.rite_year ?? e.event_year);
       deadGone.disarm();
@@ -1112,6 +1136,12 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     monthPending.current = NO_WAIT;
     riteFilled.current = false;
     setBurialNextYear(false);
+    if (ownYear !== undefined) {
+      setDeathMonth(burialMonth);
+      // Уход из дня обряда ниже (фокус — в первое поле) решал бы по дням сохранённой записи.
+      monthsNow.current = { eventDay: null, eventMonth: burialMonth, riteDay: null, riteMonth: burialMonth };
+    }
+    setOwnYear(undefined);
     setDead({ ...NEW_DECEASED });
     setRankCleared(false);
     setNameless(false);
@@ -1308,6 +1338,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
         {entryScan.pageHint(page)}
         <div className="row wrap">
           <NumberField label="Смерть, день" value={deathDay} onChange={typeDeathDay} min={1} max={31} inputRef={dayField} />
+          <OwnYearLink value={ownYear} title="Другой год смерти — если он написан в книге" onChange={changeOwnYear} />
           {/* Месяцы ставятся сами и стоят вне обхода клавишами, как «Счёт» (Роман
               12.10.2026). Пустой месяц — у первой записи книги — в обходе
               остаётся: иначе до него только мышью. */}
@@ -1316,9 +1347,10 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
           <NumberField label="Погреб., день" onLeave={leaveDay} value={burialDay} onChange={typeBurialDay} min={1} max={31} />
           <NumberField label="месяц" value={burialMonth} onChange={typeBurialMonth} min={1} max={12}
                        noTab={burialMonth !== null} auto={monthAuto().rite} />
+          <OwnYearField label="Год смерти" value={ownYear} bookYear={year} onChange={changeOwnYear} />
         </div>
-        <NextYear eventMonth={deathMonth} riteMonth={burialMonth} year={year} rite="погребение"
-                  checked={burialNextYear} onChange={setBurialNextYear} />
+        {ownYear === undefined && <NextYear eventMonth={deathMonth} riteMonth={burialMonth} year={year} rite="погребение"
+                  checked={burialNextYear} onChange={setBurialNextYear} />}
       </section>
 
       <div className="cols">
@@ -1443,7 +1475,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
                 <tr key={e.id} className={[rowSexClass(e, e.deceased_gender), e.id === editingId ? "editing" : ""].filter(Boolean).join(" ")}>
                   <td>
                     {e.no_male !== null ? `№ м. ${e.no_male}` : e.no_female !== null ? `№ ж. ${e.no_female}` : "без №"}
-                    {" · "}{dayMonth(e.event_day, e.event_month)} · {e.deceased || "личность не установлена"}
+                    {" · "}{dayMonth(e.event_day, e.event_month)}{ownYearOf(e) !== undefined && `.${ownYearOf(e)}`} · {e.deceased || "личность не установлена"}
                     {/* Младенец (умерший без отчества) — с родителем, как в «Рождениях»
                         (Роман 30.11.2026); родителя без отчества у умершего отдаёт запрос. */}
                     {e.deceased_parent && e.deceased && <span className="sub"> · {e.deceased_parent}</span>}

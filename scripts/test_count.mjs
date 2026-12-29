@@ -9,7 +9,7 @@
  * Инцидент 13.09.2026: счёт всегда ложился в мужскую колонку. Половина
  * записей с неверным номером, на экране не видно.
  */
-import { eventYearOf, riteBeforeEvent, splitCount, nextCount, isThrough, rowSex, rowSexClass, countOnSexChange, columnSex } from "../src/count.ts";
+import { eventYearOf, nextEventMonth, ownYearOf, ownYearWrong, prevYearOf, riteBeforeEvent, splitCount, nextCount, isThrough, rowSex, rowSexClass, countOnSexChange, columnSex } from "../src/count.ts";
 
 let ok = 0, bad = 0;
 const check = (title, cond, detail = "") => {
@@ -47,6 +47,18 @@ check("месяц неизвестен — не спрашивать", !riteBefo
 check("не отмечено — год события = год книги", eventYearOf(1887, 12, 1, false) === 1887);
 check("отмечено — событие в предыдущем году", eventYearOf(1887, 12, 1, true) === 1886);
 check("отмечено, но месяцы уже не наоборот — год книги", eventYearOf(1887, 5, 6, true) === 1887);
+
+console.log("\nСвой год события — присоединение взрослого (Алексей 28.12.2026, п. 262)\n");
+const rec = (event_year, event_month, rite_year, rite_month) => ({ event_year, event_month, rite_year, rite_month });
+check("набран свой год — он и пишется", eventYearOf(1913, 8, 4, false, 1895) === 1895 && eventYearOf(1913, 8, 4, true, 1895) === 1895);
+check("не открыт или пуст — прежнее правило", eventYearOf(1913, 12, 1, true, undefined) === 1912 && eventYearOf(1913, 5, 5, false, null) === 1913);
+check("открыта запись 1895/1913 — свой год, а не «в предыдущем»", ownYearOf(rec(1895, 8, 1913, 4)) === 1895 && !prevYearOf(rec(1895, 8, 1913, 4)));
+check("декабрь 1912 → январь 1913 — «в предыдущем», своего года нет", ownYearOf(rec(1912, 12, 1913, 1)) === undefined && prevYearOf(rec(1912, 12, 1913, 1)));
+check("год раньше, а месяцы не наоборот или неизвестны — свой год", ownYearOf(rec(1912, 3, 1913, 4)) === 1912 && ownYearOf(rec(1912, null, 1913, 4)) === 1912);
+check("тот же год или года нет — своего нет", ownYearOf(rec(1913, 4, 1913, 4)) === undefined && ownYearOf(rec(null, 4, 1913, 4)) === undefined && ownYearOf(rec(1913, 4, null, null)) === undefined);
+check("месяц следующей записи — от обряда, а не от рождения взрослого", nextEventMonth(rec(1895, 8, 1913, 4)) === 4 && nextEventMonth(rec(1913, 3, 1913, 4)) === 3);
+check("недописанный, пустой и поздний год не сохраняются", !!ownYearWrong(18, 1913) && !!ownYearWrong(null, 1913) && !!ownYearWrong(1914, 1913)
+      && ownYearWrong(1895, 1913) === null && ownYearWrong(undefined, 1913) === null);
 
 console.log("\nСледующий номер — по полу (Роман 08.10.2026)\n");
 // Список «Набрано» идёт от последней записи к первой. Раздельный счёт:

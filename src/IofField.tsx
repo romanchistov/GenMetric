@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { feminineSurname, masculineSurname, maskFragment, nameDiff, noNameWord, onlyFeminineOf, showNoName, showNoNameFio, titleCase, typedCase } from "./names";
+import { brideFromWife, feminineSurname, masculineSurname, maskFragment, nameDiff, noNameWord, onlyFeminineOf, showNoName, showNoNameFio, titleCase, typedCase } from "./names";
 import { focusNextField, focusNextEmptyField, scrollInList, toScanNo } from "./focus";
 import type { Item } from "./Suggest";
 import { report } from "./errors";
@@ -153,6 +153,9 @@ type Props = {
    *  есть. В остальных полях звание жены показывается по званию мужа —
    *  «крестьянская жена» (Роман 06.10.2026). */
   keepWifeRank?: boolean;
+  /** Поле невесты в новой записи: выбрана чья-то жена — без фамилии мужа,
+   *  звания и НП, курсор остаётся дописать девичью (п. 259). */
+  brideOnly?: boolean;
   /** Поле «Отец»: тёзки с разными жёнами — строкой на жену (задача 5). */
   withWives?: boolean;
   /** Отметка «ИФ»: второе слово — фамилия (Роман 14.10.2026). Флажок
@@ -192,7 +195,7 @@ export default function IofField({
   infantRows,
   infantYear,
   infantPlace,
-  singleWord, enterToEmpty, onLeave, noSurnameMark, keepWifeRank, withWives, nameSurname, nameSurnameMark, onNameSurname,
+  singleWord, enterToEmpty, onLeave, noSurnameMark, keepWifeRank, brideOnly, withWives, nameSurname, nameSurnameMark, onNameSurname,
   surnameFirst,
 }: Props) {
   const nameSurnameRef = useRef(!!nameSurname);
@@ -776,6 +779,12 @@ export default function IofField({
     // фамилия (Роман 05.10.2026: «фокус автоматически перепрыгивает»).
     if (!hint.infant && !/\s/.test(hint.iof.trim()) && !hint.place && !hint.rank) {
       onChange(hint.iof.trim() + " ", parsed);
+      return;
+    }
+    const given = brideOnly ? brideFromWife(hint) : null;
+    if (given !== null) {
+      onChange(given + " ", parsed);
+      onPickPersonRef.current?.({ ...hint, iof: given, place: null, rank: null, name_surname: false });
       return;
     }
     // Ребёнок записан в рождении иначе («Иоанн»), а набрано «Иван» — имя

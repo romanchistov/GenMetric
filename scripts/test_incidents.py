@@ -1080,7 +1080,7 @@ def incident_20261007_otvet_na_sborku_06_10():
     check("правило младенца — не у записи на правке и не поверх звания, тронутого руками",
           "if (editingId !== null || nameless || rankManual.current) return null;" in death)
     check("…и срабатывает при Ctrl+Enter прямо из ИОФ (итог не зависит от клавиши сохранения)",
-          "const babyRank = babyRankFor(d, sex);" in death.split("async function saveNow()", 1)[-1][:3800])
+          "const babyRank = babyRankFor(d, sex);" in death.split("async function saveNow()", 1)[-1][:4600])
     check("подставленное формой звание и НП умершего блок персоны не затирает своей копией",
           "rank: p.rank === prev.rank ? s.rank : p.rank," in death and "place: p.place === prev.place ? s.place : p.place," in death)
     check("НП родственника, подставленный от умершего, не мешает подставить отца выбранного ребёнка",

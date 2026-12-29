@@ -189,13 +189,13 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     if (autoMonths()) settle("rite", { riteDay: v });
   }
   /** «Другой год»: месяц события к книге больше не относится — подставленный
-   *  убирается, чтобы его набрали. «Убрать» возвращает прежнее правило. */
+   *  убирается, чтобы его набрали. Крестик возвращает прежнее правило. */
   const handMonth = useRef<number | null>(null);
   function changeOwnYear(v: OwnYearValue) {
     setOwnYear(v);
     if (!autoMonths() || (v === undefined) === (ownYear === undefined)) return;
     if (v !== undefined) {
-      // Набранный руками месяц остаётся и при «убрать» возвращается.
+      // Набранный руками месяц остаётся и при крестике возвращается.
       handMonth.current = monthManual.current ? deathMonth : null;
       if (!monthManual.current) setDeathMonth(null);
       monthManual.current = true;

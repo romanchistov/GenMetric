@@ -47,9 +47,9 @@ export function OwnYearField({ label, value, bookYear, onChange }: FieldProps) {
       <NumberField label={label} value={value} onChange={(v) => onChange(v)} min={1700} max={bookYear ?? 1930} noEmptyStep
                    inputRef={input} attrs={{ "data-own-year-input": "" }} />
       <span className="ownyear">
-        <button type="button" className="linkish" data-own-year="close" tabIndex={-1} title="Год — как у книги"
+        <button type="button" className="linkish" data-own-year="close" tabIndex={-1} aria-label="Убрать год" title="Убрать: год — как у книги"
                 onMouseDown={(e) => e.preventDefault()} onClick={() => onChange(undefined)}>
-          убрать
+          ×
         </button>
       </span>
     </>

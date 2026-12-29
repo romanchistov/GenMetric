@@ -130,7 +130,7 @@ export function nextEventMonth(e: Years): number | null {
 /** Почему свой год сохранять нельзя; null — можно. */
 export function ownYearWrong(own: OwnYear, book: number | null): string | null {
   if (own === undefined) return null;
-  if (own === null) return "поле года пусто — наберите год или нажмите «убрать»";
+  if (own === null) return "поле года пусто — наберите год или уберите поле крестиком";
   return own < 1700 || (book !== null && own > book) ? `год «${own}» не подходит — он не раньше 1700 и не позже года книги` : null;
 }
 

@@ -543,10 +543,12 @@ UPDATE entry SET scan_file = substr(scan_file, length(:prefix) + 1)
 
 -- @arch_scan_add
 -- Папка дела сменилась на папку над ней: к пути записей — путь от новой
--- папки до прежней (п. 70).
+-- папки до прежней (п. 70). :stay — JSON-массив листов, чей путь уже от новой
+-- папки (cases::added_stays, п. 260): их не трогаем.
 UPDATE entry SET scan_file = :prefix || scan_file
  WHERE case_id IN (SELECT id FROM mk_case WHERE arch_id = :arch)
-   AND trim(coalesce(scan_file, '')) <> '';
+   AND trim(coalesce(scan_file, '')) <> ''
+   AND scan_file NOT IN (SELECT value FROM json_each(:stay));
 
 -- @list_scan_strip
 -- То же у строк дела-списка (схема 18).
@@ -557,7 +559,8 @@ UPDATE list_row SET scan_file = substr(scan_file, length(:prefix) + 1)
 
 -- @list_scan_add
 UPDATE list_row SET scan_file = :prefix || scan_file
- WHERE arch_id = :arch AND trim(coalesce(scan_file, '')) <> '';
+ WHERE arch_id = :arch AND trim(coalesce(scan_file, '')) <> ''
+   AND scan_file NOT IN (SELECT value FROM json_each(:stay));
 
 -- @list_place_rename
 -- Пункт переименовали или объединили: НП над строками списков (схема 18).

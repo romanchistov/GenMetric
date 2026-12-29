@@ -851,7 +851,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
       return;
     }
     // Подставленный месяц убран вместе с открытием года — пустой молча не пишем.
-    if (ownYear !== undefined && deathDay !== null && deathMonth === null) {
+    if (editingId === null && ownYear !== undefined && deathDay !== null && deathMonth === null) {
       warn("Нет месяца смерти", "день и год набраны, а месяц пуст");
       root.current?.querySelectorAll<HTMLInputElement>(".row.wrap input")[1]?.focus();
       return;

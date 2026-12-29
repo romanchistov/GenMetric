@@ -1411,9 +1411,9 @@ mod tests {
         let r = &rows(&conn, arch).unwrap()[0];
         assert_eq!((r.place.as_deref(), r.vals.get("r").map(String::as_str)), (Some("Горелое"), Some("Горелое")));
         assert_eq!(next_no(&conn, arch).unwrap(), 2);
-        crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Strip("1917/".into())).unwrap();
+        crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Strip("1917/".into()), None).unwrap();
         assert_eq!(rows(&conn, arch).unwrap()[0].scan_file.as_deref(), Some("0001.jpg"));
-        crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Add("Горелое/".into())).unwrap();
+        crate::cases::apply_dir_move(&conn, arch, &crate::cases::DirMove::Add("Горелое/".into()), None).unwrap();
         assert_eq!(rows(&conn, arch).unwrap()[0].scan_file.as_deref(), Some("Горелое/0001.jpg"));
     }
 

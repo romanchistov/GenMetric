@@ -1572,3 +1572,5 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
    ширины и строки не занимает (п. 262). Поверх соседа: его пустая подпись
    иначе забирает щелчок (проверяющий 29.12.2026). */
 .ownyear { position: relative; z-index: 1; left: 0.3em; width: 0; margin-left: -0.5em; align-self: center; white-space: nowrap; }
+/* Четыре цифры года помещаются целиком (проверяющий 29.12.2026). */
+.field.num .numrow input[data-own-year-input] { padding-left: 0.05em; padding-right: 0.05em; }

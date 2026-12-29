@@ -503,6 +503,18 @@ pub fn moved_name(m: Option<&DirMove>, name: &str) -> Option<String> {
     }
 }
 
+/// При смене папки `old` на папку над ней путь листа `name` уже от новой папки
+/// — приписывать нечего (п. 260, ревьюер 29.12.2026). Папкой была «дело», у
+/// записей «1858/0001.jpg»; выбрали «дело/1859» и набрали там «0006.jpg»;
+/// вернули «дело» — «1859/» нужно только второй записи.
+pub fn added_stays(old: &str, new: &str, name: &str) -> bool {
+    let is = |dir: &str, f: &str| crate::scans::sheet_file(std::path::Path::new(dir), f).is_ok_and(|p| p.is_file());
+    if is(old, name) { return false }
+    let sub = crate::scans::sheet_sub(name);
+    let has_sub = |dir: &str| crate::scans::sub_path(std::path::Path::new(dir), sub).is_dir();
+    is(new, name) || (!sub.is_empty() && has_sub(new) && !has_sub(old))
+}
+
 /// Смена папки сканов дела: сколько листов записей `files` нашлось в новой
 /// папке, как меняется их путь и `lost` — нет ни одного ни в новой папке, ни в
 /// прежней (переименована, удалена, отключён диск; Светлана 27.12.2026,
@@ -518,7 +530,12 @@ pub fn dir_change(old: &str, new: &str, files: &[String]) -> (Option<DirMove>, u
     // и возврат к прежней папке их бы уже не вернул (ревьюер 03.12.2026).
     let moved = dir_move(old, new)
         .filter(|m| matches!(m, DirMove::Add(_)) || files.iter().all(|f| moved_name(Some(m), f).is_some()));
-    let found = count(moved.as_ref());
+    let found = match &moved {
+        // Приписка не нашла ни одного листа — она и не нужна (файлы переложили выше).
+        Some(DirMove::Add(_)) if count(moved.as_ref()) == 0 => 0,
+        Some(DirMove::Add(_)) => files.iter().filter(|f| has(new, moved.as_ref(), f) || (added_stays(old, new, f) && has(new, None, f))).count(),
+        m => count(m.as_ref()),
+    };
     if found > 0 || files.is_empty() { return (moved, found, false) }
     let lost = !std::path::Path::new(old).is_dir() || !files.iter().any(|f| has(old, None, f));
     // Листов в новой папке нет — путь записей не трогаем: согласие на такую
@@ -569,20 +586,33 @@ pub fn dir_above(conn: &Connection, arch: i64, new: &str, before: Option<&str>) 
 }
 
 /// Сменить путь у записей дела `arch` (и места вкладок дела) после смены
-/// папки. Без своей транзакции.
-pub fn apply_dir_move(conn: &Connection, arch: i64, m: &DirMove) -> Result<(), String> {
+/// папки. Без своей транзакции. `dirs` — прежняя и новая папка: при папке над
+/// прежней по ним видно, чей путь уже верен (`added_stays`).
+pub fn apply_dir_move(conn: &Connection, arch: i64, m: &DirMove, dirs: Option<(&str, &str)>) -> Result<(), String> {
     use crate::parish::{setting_get, setting_set};
     // Строки дела-списка — так же (схема 18, ревьюер 09.12.2026).
     let (sql, lists, prefix) = match m {
         DirMove::Strip(p) => (statement("arch_scan_strip")?, statement("list_scan_strip")?, p),
         DirMove::Add(p) => (statement("arch_scan_add")?, statement("list_scan_add")?, p),
     };
-    conn.execute(&sql, rusqlite::named_params! { ":arch": arch, ":prefix": prefix }).map_err(|e| e.to_string())?;
-    conn.execute(&lists, rusqlite::named_params! { ":arch": arch, ":prefix": prefix }).map_err(|e| e.to_string())?;
+    let stays = |name: &str| matches!(m, DirMove::Add(_)) && dirs.is_some_and(|(old, new)| added_stays(old, new, name));
+    if matches!(m, DirMove::Add(_)) {
+        let mut st = conn.prepare(&statement("arch_scan_files")?).map_err(|e| e.to_string())?;
+        let files = st.query_map(rusqlite::named_params! { ":arch": arch }, |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+        let stay = serde_json::to_string(&files.into_iter().filter(|f| stays(f)).collect::<Vec<_>>()).map_err(|e| e.to_string())?;
+        for q in [&sql, &lists] {
+            conn.execute(q, rusqlite::named_params! { ":arch": arch, ":prefix": prefix, ":stay": stay }).map_err(|e| e.to_string())?;
+        }
+    } else {
+        for q in [&sql, &lists] {
+            conn.execute(q, rusqlite::named_params! { ":arch": arch, ":prefix": prefix }).map_err(|e| e.to_string())?;
+        }
+    }
     for base in ["scan_last_case_", "scan_last_pdf_case_"] {
         for tail in ["", "_0", "_1", "_2", "_3", "_4"] {
             let key = format!("{base}{arch}{tail}");
-            if let Some(v) = setting_get(conn, &key)?.filter(|v| !v.is_empty()) {
+            if let Some(v) = setting_get(conn, &key)?.filter(|v| !v.is_empty() && !stays(v)) {
                 setting_set(conn, &key, &moved_name(Some(m), &v).unwrap_or_default())?;
             }
         }
@@ -651,7 +681,7 @@ pub fn year_prefix_repairs(conn: &Connection) -> Result<Vec<(i64, String, DirMov
 pub fn repair_year_prefixes(conn: &Connection, repairs: &[(i64, String, DirMove)]) -> Result<(), String> {
     for (arch, dir, m) in repairs {
         crate::parish::setting_set(conn, &format!("scan_dir_case_{arch}"), dir)?;
-        apply_dir_move(conn, *arch, m)?;
+        apply_dir_move(conn, *arch, m, None)?;
     }
     Ok(())
 }
@@ -1358,11 +1388,11 @@ mod tests {
         scan_entry(&conn, 1, "IMG_2.JPG");
         setting_set(&conn, &format!("scan_last_case_{arch}_1"), "IMG_2.JPG").unwrap();
         let up = dir_move("D:/Горелое/1858", "D:/Горелое").unwrap();
-        apply_dir_move(&conn, arch, &up).unwrap();
+        apply_dir_move(&conn, arch, &up, None).unwrap();
         assert_eq!(files_of(&conn), vec!["1858/IMG_1.JPG", "1858/IMG_2.JPG"]);
         assert_eq!(setting_get(&conn, &format!("scan_last_case_{arch}_1")).unwrap().as_deref(), Some("1858/IMG_2.JPG"));
         let down = dir_move("D:/Горелое", "D:/Горелое/1858").unwrap();
-        apply_dir_move(&conn, arch, &down).unwrap();
+        apply_dir_move(&conn, arch, &down, None).unwrap();
         assert_eq!(files_of(&conn), vec!["IMG_1.JPG", "IMG_2.JPG"]);
     }
 
@@ -1402,6 +1432,19 @@ mod tests {
         assert_eq!(dir_change(&at("верх"), &at("верх/сосед"), &deep), (None, 0, false));
         assert_eq!(unprefix("верх", "верх/сосед", &deep), None);
         assert_eq!(dir_change(&at("верх/сосед"), &at("верх"), &deep), (None, 1, false), "вернулись — сканы на месте");
+        // Старые записи — «внутри/…», набранные в папке «сосед» — без пути; вернули «верх».
+        std::fs::write(root.join("верх/сосед/сп 6.jpg"), b"x").unwrap();
+        let mixed = vec!["внутри/сп 1.jpg".to_string(), "сп 6.jpg".to_string()];
+        assert_eq!(dir_change(&at("верх/сосед"), &at("верх"), &mixed), (Some(DirMove::Add("сосед/".into())), 2, false));
+        let conn = base();
+        case_year(&conn, 1, Some(1858), Some("5701"), "Горелое");
+        attach(&conn).unwrap();
+        let arch: i64 = conn.query_row("SELECT arch_id FROM mk_case WHERE id = 1", [], |r| r.get(0)).unwrap();
+        for f in ["внутри/сп 1.jpg", "внутри/нет файла.jpg", "сп 6.jpg"] { scan_entry(&conn, 1, f); }
+        crate::parish::setting_set(&conn, &format!("scan_last_case_{arch}_1"), "внутри/сп 1.jpg").unwrap();
+        apply_dir_move(&conn, arch, &DirMove::Add("сосед/".into()), Some((&at("верх/сосед"), &at("верх")))).unwrap();
+        assert_eq!(files_of(&conn), vec!["внутри/сп 1.jpg", "внутри/нет файла.jpg", "сосед/сп 6.jpg"]);
+        assert_eq!(crate::parish::setting_get(&conn, &format!("scan_last_case_{arch}_1")).unwrap().as_deref(), Some("внутри/сп 1.jpg"));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

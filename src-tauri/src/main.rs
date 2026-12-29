@@ -2935,7 +2935,7 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
             // Вложенная папка или папка над прежней — путь у записей и мест
             // вкладок пересчитан вместе с папкой, одной транзакцией; места остаются.
             let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-            genmetric_core::cases::apply_dir_move(&tx, a, m)?;
+            genmetric_core::cases::apply_dir_move(&tx, a, m, before.as_deref().map(|b| (b, dir.as_str())))?;
             parish::setting_set(&tx, &dir_key, &dir)?;
             tx.commit().map_err(|e| e.to_string())?;
         } else {

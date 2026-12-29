@@ -3142,7 +3142,7 @@ def incident_20261203_skany_posle_perehoda():
           and "name.contains(SCANS_FIX_MARK)" in read("src-tauri/core/src/db.rs"))
     check("смена папки на вложенную — путь записей пересчитан, проверка ищет по нему",
           "let has = |dir: &str, m: Option<&DirMove>, f: &str| moved_name(m, f)" in cases and "cases::dir_change(b, &dir, &files)" in main
-          and "genmetric_core::cases::apply_dir_move(&tx, a, m)?;" in main)
+          and "genmetric_core::cases::apply_dir_move(&tx, a, m, before.as_deref()" in main)
     check("лист из другой вложенной папки дела показывается",
           main.count("arch: Option<i64>, open: Option<String>) -> Result<ScanState, String>") == 1
           and read("src/scan.tsx").count("inOtherSub(") >= 4)
@@ -4849,6 +4849,9 @@ def incident_20261229_soobshcheniya() -> None:
     check("файлы с теми же именами в другой папке — записи к ним только с согласия (ревьюер 29.12.2026)",
           "Some(if rebind.is_some() {" in body and "moved = moved.or(rebind);" in body
           and "if dir_move(old, new).is_some() { return None }" in read("src-tauri/core/src/cases.rs"))
+    check("вернули прежнюю папку — путь листа, верный и без приписки, не меняется (ревьюер 29.12.2026)",
+          "map(|b| (b, dir.as_str()))" in body and all(":stay" in read("db/statements.sql").split(f"-- @{b}\n", 1)[1].split("-- @", 1)[0]
+                  for b in ("arch_scan_add", "list_scan_add")))
     for form in ("BirthForm", "DeathForm"):
         src = strip_comments(read(f"src/{form}.tsx"))
         check(f"{form}: свой год события открывается, сохраняется и не заменяется годом книги (п. 262)",

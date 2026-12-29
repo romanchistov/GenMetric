@@ -1077,7 +1077,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
       return;
     }
     // Подставленный месяц убран вместе с открытием года — пустой молча не пишем.
-    if (ownYear !== undefined && birthDay !== null && birthMonth === null) {
+    if (editingId === null && ownYear !== undefined && birthDay !== null && birthMonth === null) {
       warn("Нет месяца рождения", "день и год набраны, а месяц пуст");
       root.current?.querySelectorAll<HTMLInputElement>(".row.wrap input")[1]?.focus();
       return;

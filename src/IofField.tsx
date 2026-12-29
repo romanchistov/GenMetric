@@ -1,4 +1,6 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { FormTurn } from "./formturn";
+import { isLate } from "./staleguard";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { pickedChild, brideFromWife, feminineSurname, masculineSurname, maskFragment, nameDiff, noNameWord, onlyFeminineOf, showNoName, showNoNameFio, titleCase, typedCase } from "./names";
@@ -271,6 +273,7 @@ export default function IofField({
   // стирал её. Поймано сквозной проверкой на Windows 18.09.2026 (сборка #27):
   // на снимке в поле осталось «Мари». Тот же приём, что у подсказок: счётчик.
   const parseSeq = useRef(0);
+  const turn = useContext(FormTurn);
   useEffect(() => {
     const mine = ++parseSeq.current;
     // Флаг набора читается здесь, до эффекта подсказок, который его снимает.
@@ -283,7 +286,7 @@ export default function IofField({
     }
     invoke<Parsed>("parse_iof", parseArgs(value))
       .then((result) => {
-        if (mine !== parseSeq.current) return; // поле уже изменилось
+        if (mine !== parseSeq.current || isLate(turn)) return; // поле или запись уже другие
         parsedRef.current = result;
         setParsed(result);
         onChangeRef.current?.(value, result);
@@ -302,7 +305,7 @@ export default function IofField({
         setParsed(null);
         report("Не удалось разобрать имя, отчество и фамилию", e);
       });
-  }, [value, nameSurname]);
+  }, [value, nameSurname, turn?.shown]);
 
   /**
    * Закрывает список и отменяет всё, что уже улетело за подсказками.

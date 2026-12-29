@@ -1,5 +1,6 @@
 import CountGaps from "./CountGaps";
 import DeleteEntry from "./DeleteEntry";
+import { FormTurn, useFormTurn } from "./formturn";
 import { FormNew, FormYear } from "./formyear";
 import { EntryCase } from "./cases";
 import { SAVE_KEY } from "./keys";
@@ -337,6 +338,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
   // Правка сохранённой записи: id открытой записи или null — новая.
   // Заказчик 22.09.2026 индексирует в программе по-настоящему; до этого
   // единственный способ поправить запись был перенабрать её.
+  const [turn, nextTurn] = useFormTurn();
   const [editingId, setEditingId] = useState<number | null>(null);
   // Год скана этой вкладки — год новой записи формы (Бэклог р. 3 п. 16).
   // Недонабранный год (1, 19, 190) скан не дёргает.
@@ -1266,6 +1268,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     }
     try {
       const e = await invoke<EntryFull>("entry_load", { id });
+      nextTurn();
       if (editingId === null) {
         beforeEdit.current = { page, count, year, birthMonth, riteMonth };
       }
@@ -1392,6 +1395,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
    */
   function next() {
     motherGone.arm(latestMother.current.iof);
+    nextTurn();
     godPicked.current = [false, false, false, false];
     setRiteNextYear(false);
     // Месяц рождения взрослого следующей записи не годится (п. 262).
@@ -1451,6 +1455,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
   return (
     <FormYear.Provider value={year}>
     <FormNew.Provider value={editingId === null}>
+    <FormTurn.Provider value={turn}>
     <div onKeyDown={hotkeys} ref={root} className="birth formroot" data-form-name="Рождения">
       {/* Предохранитель «забытая страница» (Роман 07.10.2026): не останавливает
           набор и пропадает сам, когда страницу сменили. */}
@@ -1796,6 +1801,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
         </section>
       )}
     </div>
+    </FormTurn.Provider>
     </FormNew.Provider>
     </FormYear.Provider>
   );

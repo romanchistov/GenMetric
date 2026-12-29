@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { FormTurn } from "./formturn";
 import { invoke } from "@tauri-apps/api/core";
 import PersonBlock, { type Person } from "./PersonBlock";
 import { report } from "./errors";
@@ -287,15 +288,18 @@ export default function ClergyBlock({ people, onChange, reloadKey }: Props) {
 
       {([0, 1, 2] as const).map((i) => (
         <div key={i} className="clergyslot">
-          <PersonBlock
-            title={TITLES[i]}
-            person={people[i]}
-            onChange={(p) => onChange(i, p)}
-            rankKind="rank_clergy"
-            gender="М"
-            compact
-            titleAfter={pickButton(i)}
-          />
+          {/* Причт переходит в следующую запись — очистка формы его не касается. */}
+          <FormTurn.Provider value={null}>
+            <PersonBlock
+              title={TITLES[i]}
+              person={people[i]}
+              onChange={(p) => onChange(i, p)}
+              rankKind="rank_clergy"
+              gender="М"
+              compact
+              titleAfter={pickButton(i)}
+            />
+          </FormTurn.Provider>
           {pickList(i)}
         </div>
       ))}

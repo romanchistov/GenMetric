@@ -1,5 +1,6 @@
 import CountGaps from "./CountGaps";
 import DeleteEntry from "./DeleteEntry";
+import { FormTurn, useFormTurn } from "./formturn";
 import { FormNew, FormYear } from "./formyear";
 import { EntryCase } from "./cases";
 import { SAVE_KEY } from "./keys";
@@ -276,6 +277,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
   const clergyState = useFormClergy();
   const [clergy1, clergy2, clergy3] = clergyState.people;
 
+  const [turn, nextTurn] = useFormTurn();
   const [editingId, setEditingId] = useState<number | null>(null);
   // Год скана этой вкладки — год новой записи формы (Бэклог р. 3 п. 16).
   // Недонабранный год (1, 19, 190) скан не дёргает.
@@ -1052,6 +1054,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     }
     try {
       const e = await invoke<EntryFull>("entry_load", { id });
+      nextTurn();
       pickSeq.current++;
       autoRel.current = null;
       autoPlace.current = null;
@@ -1145,6 +1148,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
   function next() {
     deadGone.arm(latestDead.current.iof);
     confGone.arm(conf.iof);
+    nextTurn();
     setDeadNoteClose((n) => n + 1);
     pickSeq.current++;
     autoRel.current = null;
@@ -1332,6 +1336,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
   return (
     <FormYear.Provider value={year}>
     <FormNew.Provider value={editingId === null}>
+    <FormTurn.Provider value={turn}>
     <div onKeyDown={hotkeys} ref={root} className="death formroot" data-form-name="Смерти">
       {/* Предохранитель «забытая страница» (Роман 07.10.2026): не останавливает
           набор и пропадает сам, когда страницу сменили. */}
@@ -1520,6 +1525,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
         </section>
       )}
     </div>
+    </FormTurn.Provider>
     </FormNew.Provider>
     </FormYear.Provider>
   );

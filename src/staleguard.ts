@@ -29,3 +29,11 @@ export function staleGuard() {
     },
   };
 }
+
+/** Заход формы, на котором перерисован блок (`shown`), и нынешний (`now`) —
+ *  см. `formturn.ts`. */
+export type Turn = { shown: number; now: { current: number } };
+/** true — форма с тех пор очищена или открыла другую запись: правку отбросить. */
+export function isLate(turn: Turn | null): boolean {
+  return turn !== null && turn.shown !== turn.now.current;
+}

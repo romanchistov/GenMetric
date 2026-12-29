@@ -1,4 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
+import { FormTurn } from "./formturn";
+import { isLate } from "./staleguard";
 import { FormNew, FormYear } from "./formyear";
 import { invoke } from "@tauri-apps/api/core";
 import Suggest from "./Suggest";
@@ -280,7 +282,9 @@ export default function PersonBlock({
    *  известным»: две правки подряд до перерисовки (ответ разбора имени и
    *  подстановка звания) иначе брали бы за основу одно и то же старое
    *  состояние, и вторая затирала первую (стенд 06.10.2026). */
+  const turn = useContext(FormTurn);
   function push(next: Person) {
+    if (isLate(turn)) return; // форма уже очищена — прежнего человека не возвращать (п. 271)
     latest.current = next;
     onChangeRef.current(next);
   }

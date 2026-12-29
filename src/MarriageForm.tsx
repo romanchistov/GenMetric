@@ -1,5 +1,6 @@
 import CountGaps from "./CountGaps";
 import DeleteEntry from "./DeleteEntry";
+import { FormTurn, useFormTurn } from "./formturn";
 import { FormNew, FormYear } from "./formyear";
 import { EntryCase } from "./cases";
 import { SAVE_KEY } from "./keys";
@@ -173,6 +174,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
   const clergyState = useFormClergy();
   const [clergy1, clergy2, clergy3] = clergyState.people;
 
+  const [turn, nextTurn] = useFormTurn();
   const [editingId, setEditingId] = useState<number | null>(null);
   // Год скана этой вкладки — год новой записи формы (Бэклог р. 3 п. 16).
   // Недонабранный год (1, 19, 190) скан не дёргает.
@@ -542,6 +544,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
     }
     try {
       const e = await invoke<EntryFull>("entry_load", { id });
+      nextTurn();
       if (editingId === null)
         beforeEdit.current = { page, count, year, month };
       witnessPlaceManual.current = [false, false, false, false, false, false];
@@ -631,6 +634,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
 
   /** Следующая запись: страница, год, месяц и причт остаются. */
   function next() {
+    nextTurn();
     setGroom({ ...NEW_SPOUSE });
     setBride({ ...NEW_SPOUSE });
     setGroomRel({ ...NEW_RELATIVE });
@@ -703,6 +707,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
   return (
     <FormYear.Provider value={year}>
     <FormNew.Provider value={editingId === null}>
+    <FormTurn.Provider value={turn}>
     <div onKeyDown={hotkeys} ref={root} className="marriage formroot" data-form-name="Браки">
       {/* Предохранитель «забытая страница» (Роман 07.10.2026): не останавливает
           набор и пропадает сам, когда страницу сменили. */}
@@ -920,6 +925,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
         </section>
       )}
     </div>
+    </FormTurn.Provider>
     </FormNew.Provider>
     </FormYear.Provider>
   );

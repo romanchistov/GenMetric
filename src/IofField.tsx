@@ -55,6 +55,8 @@ export type PersonHint = {
   confession?: string | null;
   /** Пометки написания из книги, сохранённые у персоны (п. 115). */
   doc_note?: string | null;
+  /** Невестой выбрана чья-то жена (п. 259): НП и звание прежней персоны уходят. */
+  from_wife?: boolean;
   /** Найдена по написанию книги — пометки к заменённым словам (п. 115). */
   book_note?: string | null;
   /** Ребёнок из записи о рождении (подсказка умершего): его родитель, место
@@ -784,7 +786,7 @@ export default function IofField({
     const given = brideOnly ? brideFromWife(hint) : null;
     if (given !== null) {
       onChange(given + " ", parsed);
-      onPickPersonRef.current?.({ ...hint, iof: given, place: null, rank: null, name_surname: false });
+      onPickPersonRef.current?.({ ...hint, iof: given, place: "", rank: "", name_surname: false, from_wife: true });
       return;
     }
     // Ребёнок записан в рождении иначе («Иоанн»), а набрано «Иван» — имя

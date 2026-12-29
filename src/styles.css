@@ -1569,5 +1569,6 @@ section.listplace { padding: 0.35em 0.6em 0.2em; margin: 0.2em 0 0.6em; }
 .burialplace > .field { flex: 1 1 15em; min-width: 0; }
 
 /* «год…» — свой год рождения или смерти: в просвете между днём и месяцем,
-   ширины и строки не занимает (п. 262). */
-.ownyear { position: relative; left: 0.3em; width: 0; margin-left: -0.5em; align-self: center; white-space: nowrap; }
+   ширины и строки не занимает (п. 262). Поверх соседа: его пустая подпись
+   иначе забирает щелчок (проверяющий 29.12.2026). */
+.ownyear { position: relative; z-index: 1; left: 0.3em; width: 0; margin-left: -0.5em; align-self: center; white-space: nowrap; }

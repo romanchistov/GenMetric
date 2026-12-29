@@ -2909,8 +2909,11 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
             .map_or((None, 0, false), |b| genmetric_core::cases::dir_change(b, &dir, &files));
         moved = m;
         if let Some(before) = before.filter(|b| *b != dir && !files.is_empty()) {
+            let rebind = if found == 0 { genmetric_core::cases::dir_unprefix(&before, &dir, &files) } else { None };
             if found < files.len() && force != Some(true) {
-                return Ok(ScanState { confirm: Some(if lost {
+                return Ok(ScanState { confirm: Some(if rebind.is_some() {
+                                          format!("Сканов у записей дела — {}, они из папки «{before}». В «{dir}» есть файлы с теми же именами: записи будут привязаны к ним. Проверьте, что это те же сканы.", files.len())
+                                      } else if lost {
                                           format!("Сканов у записей дела — {}. Ни одного нет ни в прежней папке «{before}», ни в «{dir}»: файлы ищутся по именам. Записи останутся без скана, пока файлы с прежними именами не появятся в этой папке.", files.len())
                                       } else if found == 0 {
                                           // До 29.12.2026 — отказ: ошибся папкой, и верную было не
@@ -2923,6 +2926,7 @@ fn scan_set_dir(handle: tauri::AppHandle, app: State<App>, year: Option<i64>, pa
                                       // Папка — окну, чтобы оно могло спросить и повторить с `force`.
                                       ..scan_empty(Some(dir.clone()), None) });
             }
+            moved = moved.or(rebind);
         }
     }
     let (last, kind) = with_conn(&app, "Папка сканов", |conn| {

@@ -478,7 +478,9 @@ export default function PersonBlock({
           if (book) markDocNotes(hint.iof, book, docFor.current);
           set({ note: book ? appendNote(latest.current.note, book) : latest.current.note, docPicked: book || undefined });
           pickedFromHint.current = true;
-          onPickPerson?.(hint);
+          // Перевыбрали с другой женщины — её НП и звание не остаются; звание,
+          // поставленное программой по роли, — на месте (п. 259).
+          onPickPerson?.(hint.from_wife ? { ...hint, rank: autoRank.current?.rank ?? "" } : hint);
         }}
         nameSurname={nameSurnameNow(person)}
         nameSurnameMark={!!person.nameSurname && person.iof.trim().split(/\s+/).filter(Boolean).length <= 2}

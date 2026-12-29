@@ -4714,7 +4714,7 @@ def incident_20261228_otvety() -> None:
           "let images = self.painted(images)?;" in pdf and "fn blank_layers_of_compressed_pdf()" in pdf)
     main = strip_comments(read("src-tauri/src/main.rs"))
     check("сканов нет ни в прежней папке, ни в новой — вопрос, а не отказ; путь записей цел (п. 243)",
-          "cases::dir_change(b, &dir, &files)" in main and "Some(if lost {" in main
+          "cases::dir_change(b, &dir, &files)" in main and "} else if lost {" in main
           and "fn lost_scan_dir()" in read("src-tauri/core/src/cases.rs"))
     frame, scan = strip_comments(read("src/RowFrame.tsx")), strip_comments(read("src/scan.tsx"))
     check("сохранили на новом листе — на прежних в рамке последняя запись (п. 244)",
@@ -4846,15 +4846,19 @@ def incident_20261229_soobshcheniya() -> None:
     body = main[main.index("fn scan_set_dir("):main.index("fn scan_inherit(")]
     check("в новой папке нет ни одного скана — вопрос, а не отказ (п. 260)",
           "Папка не изменена" not in body and body.count("confirm: Some(") == 1)
+    check("файлы с теми же именами в другой папке — записи к ним только с согласия (ревьюер 29.12.2026)",
+          "Some(if rebind.is_some() {" in body and "moved = moved.or(rebind);" in body
+          and "if dir_move(old, new).is_some() { return None }" in read("src-tauri/core/src/cases.rs"))
     for form in ("BirthForm", "DeathForm"):
         src = strip_comments(read(f"src/{form}.tsx"))
         check(f"{form}: свой год события открывается, сохраняется и не заменяется годом книги (п. 262)",
               "setOwnYear(ownYearOf(e));" in src and "NextYear, ownYear)," in src
               and "ownYearWrong(ownYear, year)" in src and "<OwnYearField label=" in src and "<OwnYearLink value=" in src)
-        check(f"{form}: свой год в следующую запись не переходит", src.count("setOwnYear(undefined);") >= 1)
+        check(f"{form}: свой год в следующую запись не переходит", src.count("setOwnYear(undefined);") == 2
+              and "setOwnYear(undefined);" in src.split("function startFresh(", 1)[1][:900])
     check("невеста, известная женой, — без фамилии мужа, звания и НП; запись на правке не меняется (п. 259)",
           "brideOnly ? brideFromWife(hint) : null" in read("src/IofField.tsx")
-          and "place: null, rank: null, name_surname: false" in read("src/IofField.tsx")
+          and 'place: "", rank: "", name_surname: false, from_wife: true' in read("src/IofField.tsx")
           and "brideOnly={editingId === null}" in read("src/MarriageForm.tsx"))
 
 

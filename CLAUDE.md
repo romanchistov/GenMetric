@@ -41,7 +41,7 @@
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 284, ошибок 0» (невеста, известная женой, заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу, отличие в имени жены)
     node --experimental-strip-types scripts/test_scanrow.mjs    # → «Итог: успешно 60, ошибок 0» (рамка «Фокусирования»: место, подгонка, мышь внутри, сдвиг, подстройка шага, память листов, Ctrl+стрелки)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 953, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 954, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет

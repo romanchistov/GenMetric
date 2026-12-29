@@ -520,23 +520,32 @@ pub fn dir_change(old: &str, new: &str, files: &[String]) -> (Option<DirMove>, u
         .filter(|m| matches!(m, DirMove::Add(_)) || files.iter().all(|f| moved_name(Some(m), f).is_some()));
     let found = count(moved.as_ref());
     if found > 0 || files.is_empty() { return (moved, found, false) }
-    // Папкой дела была папка прихода, у записей путь «дело/0012.jpg», а верная
-    // папка лежит в другом месте (п. 260, Алекс 28.12.2026): листы ищутся и
-    // без общей у всех записей начальной части пути.
-    let mut cut = String::new();
-    while let Some((head, _)) = files[0][cut.len()..].split_once('/') {
-        cut = format!("{cut}{head}/");
-        if !files.iter().all(|f| f.len() > cut.len() && f.starts_with(&cut)) { break }
-        let strip = DirMove::Strip(cut.clone());
-        let found = count(Some(&strip));
-        if found > 0 { return (Some(strip), found, false) }
-    }
     let lost = !std::path::Path::new(old).is_dir() || !files.iter().any(|f| has(old, None, f));
     // Листов в новой папке нет — путь записей не трогаем: согласие на такую
     // папку должно оставлять возврат к прежней.
     if !lost { return (None, 0, false) }
     let found = count(None);
     (None, found, found == 0)
+}
+
+/// Папкой дела была папка прихода, у записей путь «дело/0012.jpg», а верная
+/// папка лежит в другом месте (п. 260, Алекс 28.12.2026): общая у всех записей
+/// начальная часть пути, без которой в `new` нашлись ВСЕ листы. Имена вида
+/// «0012.jpg» есть почти в каждой папке, поэтому только с согласия человека и
+/// не для папки внутри прежней: «дело» → «дело/1859» при записях «1858/…»
+/// привязало бы их к листам другого года (ревьюер 29.12.2026).
+pub fn dir_unprefix(old: &str, new: &str, files: &[String]) -> Option<DirMove> {
+    if dir_move(old, new).is_some() { return None }
+    let first = files.first()?;
+    let mut cut = String::new();
+    while let Some((head, _)) = first[cut.len()..].split_once('/') {
+        cut = format!("{cut}{head}/");
+        if !files.iter().all(|f| f.starts_with(&cut)) { return None }
+        if files.iter().all(|f| crate::scans::sheet_file(std::path::Path::new(new), &f[cut.len()..]).is_ok_and(|p| p.is_file())) {
+            return Some(DirMove::Strip(cut));
+        }
+    }
+    None
 }
 
 /// Почему папку `new` нельзя сделать папкой дела `arch` (п. 89, Роман
@@ -1378,11 +1387,21 @@ mod tests {
         let part = vec!["внутри/сп 1.jpg".to_string(), "сп 2.jpg".to_string()];
         assert_eq!(dir_change(&at("верх"), &at("верх/внутри"), &part[..1]), (Some(DirMove::Strip("внутри/".into())), 1, false));
         assert_eq!(dir_change(&at("верх"), &at("верх/внутри"), &part), (None, 0, false), "часть листов — не во вложенной");
-        // П. 260: общая начальная часть пути отпадает, если без неё листы нашлись.
-        let deep = vec!["внутри/сп 1.jpg".to_string(), "внутри/сп 2.jpg".to_string()];
-        assert_eq!(dir_change(&at("верх"), &at("новая"), &deep), (Some(DirMove::Strip("внутри/".into())), 1, false));
-        assert_eq!(dir_change(&at("верх"), &at("чужая"), &deep), (None, 0, false), "не нашлись — путь прежний");
-        assert_eq!(dir_change(&at("верх"), &at("новая"), &part), (None, 0, false), "части пути общей нет");
+        // П. 260: общая начальная часть пути снимается только отдельным вопросом.
+        let deep = vec!["внутри/сп 1.jpg".to_string()];
+        let two = vec!["внутри/сп 1.jpg".to_string(), "внутри/сп 2.jpg".to_string()];
+        assert_eq!(dir_change(&at("верх"), &at("новая"), &deep), (None, 0, false), "молча путь не меняется");
+        let unprefix = |old: &str, new: &str, f: &[String]| dir_unprefix(&at(old), &at(new), f);
+        assert_eq!(unprefix("верх", "новая", &deep), Some(DirMove::Strip("внутри/".into())));
+        assert_eq!(unprefix("верх", "новая", &two), None, "нашлись не все — путь прежний");
+        assert_eq!(unprefix("верх", "чужая", &deep), None);
+        assert_eq!(unprefix("верх", "новая", &part), None, "общей части нет");
+        // Соседняя папка года с теми же именами: ни молча, ни вопросом.
+        std::fs::create_dir_all(root.join("верх/сосед")).unwrap();
+        std::fs::write(root.join("верх/сосед/сп 1.jpg"), b"x").unwrap();
+        assert_eq!(dir_change(&at("верх"), &at("верх/сосед"), &deep), (None, 0, false));
+        assert_eq!(unprefix("верх", "верх/сосед", &deep), None);
+        assert_eq!(dir_change(&at("верх/сосед"), &at("верх"), &deep), (None, 1, false), "вернулись — сканы на месте");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

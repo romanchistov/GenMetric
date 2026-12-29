@@ -189,16 +189,20 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     if (autoMonths()) settle("rite", { riteDay: v });
   }
   /** «Другой год»: месяц события к книге больше не относится — подставленный
-   *  убирается, чтобы его набрали. «Как в книге» возвращает прежнее правило. */
+   *  убирается, чтобы его набрали. «Убрать» возвращает прежнее правило. */
+  const handMonth = useRef<number | null>(null);
   function changeOwnYear(v: OwnYearValue) {
     setOwnYear(v);
     if (!autoMonths() || (v === undefined) === (ownYear === undefined)) return;
     if (v !== undefined) {
+      // Набранный руками месяц остаётся и при «убрать» возвращается.
+      handMonth.current = monthManual.current ? deathMonth : null;
       if (!monthManual.current) setDeathMonth(null);
       monthManual.current = true;
     } else {
-      monthManual.current = false;
-      if (burialMonth !== null) setDeathMonth(eventMonthFrom(burialMonth, deathDay, burialDay));
+      monthManual.current = handMonth.current !== null;
+      if (handMonth.current !== null) setDeathMonth(handMonth.current);
+      else if (burialMonth !== null) setDeathMonth(eventMonthFrom(burialMonth, deathDay, burialDay));
     }
   }
   /** Ушли из поля дня обряда — отложенное решение о месяце принимается. Из
@@ -846,6 +850,12 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
       root.current?.querySelector<HTMLInputElement>("[data-own-year-input]")?.focus();
       return;
     }
+    // Подставленный месяц убран вместе с открытием года — пустой молча не пишем.
+    if (ownYear !== undefined && deathDay !== null && deathMonth === null) {
+      warn("Нет месяца смерти", "день и год набраны, а месяц пуст");
+      root.current?.querySelectorAll<HTMLInputElement>(".row.wrap input")[1]?.focus();
+      return;
+    }
     const sex: Sex | null = (d.parsed?.gender as Sex | null | undefined) ?? sexManual;
     // Ctrl+Enter прямо из ИОФ: ухода из поля не было — правило младенца
     // применяем здесь же, итог не зависит от клавиши сохранения.
@@ -965,6 +975,8 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     monthYear.current = y;
     setDeathMonth(1);
     setBurialMonth(1);
+    setBurialNextYear(false);
+    setOwnYear(undefined);
   }
   useEffect(() => {
     if (!workYear) return;
@@ -1137,9 +1149,10 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     riteFilled.current = false;
     setBurialNextYear(false);
     if (ownYear !== undefined) {
-      setDeathMonth(burialMonth);
+      const rite = monthsNow.current.riteMonth;
+      setDeathMonth(rite);
       // Уход из дня обряда ниже (фокус — в первое поле) решал бы по дням сохранённой записи.
-      monthsNow.current = { eventDay: null, eventMonth: burialMonth, riteDay: null, riteMonth: burialMonth };
+      monthsNow.current = { eventDay: null, eventMonth: rite, riteDay: null, riteMonth: rite };
     }
     setOwnYear(undefined);
     setDead({ ...NEW_DECEASED });
@@ -1344,10 +1357,10 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
               остаётся: иначе до него только мышью. */}
           <NumberField label="месяц" value={deathMonth} onChange={changeDeathMonth} min={1} max={12}
                        noTab={deathMonth !== null} auto={monthAuto().event} />
+          <OwnYearField label="Год смерти" value={ownYear} bookYear={year} onChange={changeOwnYear} />
           <NumberField label="Погреб., день" onLeave={leaveDay} value={burialDay} onChange={typeBurialDay} min={1} max={31} />
           <NumberField label="месяц" value={burialMonth} onChange={typeBurialMonth} min={1} max={12}
                        noTab={burialMonth !== null} auto={monthAuto().rite} />
-          <OwnYearField label="Год смерти" value={ownYear} bookYear={year} onChange={changeOwnYear} />
         </div>
         {ownYear === undefined && <NextYear eventMonth={deathMonth} riteMonth={burialMonth} year={year} rite="погребение"
                   checked={burialNextYear} onChange={setBurialNextYear} />}

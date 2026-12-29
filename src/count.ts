@@ -147,6 +147,12 @@ export type Counted = { no_male: number | null; no_female: number | null };
  * По два номера (ревьюер 04.12.2026): «мальчик 1, девочка 2» бывает и в
  * раздельной книге (девочка 1 — в прошлом году), а ошибочный сквозной
  * номер держит себя сам — совпадений больше не будет.
+ *
+ * Совпадений нет и в раздельной книге, начатой с середины: мальчики 40–48,
+ * девочки 31–36 (п. 267, 29.12.2026) — девочке предлагался 49. Поэтому смотрим,
+ * чей ряд идёт подряд: в сквозной книге соседние записи — соседние номера, кем бы
+ * ни были, в раздельной — только у своего пола. Подряд не идёт ничего (набирают
+ * выборочно) — сквозной, если номера хотя бы не скачут назад.
  */
 export function isThrough(saved: Counted[]): boolean {
   const m = new Set<number>(), f = new Set<number>();
@@ -156,7 +162,13 @@ export function isThrough(saved: Counted[]): boolean {
   }
   if (m.size < 2 || f.size < 2) return false;
   for (const n of m) if (f.has(n)) return false;
-  return true;
+  const all = saved.flatMap((e) => (e.no_male ?? e.no_female) === null ? [] : [(e.no_male ?? e.no_female)!]);
+  const men = saved.flatMap((e) => e.no_male === null ? [] : [e.no_male]);
+  const women = saved.flatMap((e) => e.no_male !== null || e.no_female === null ? [] : [e.no_female]);
+  const inRow = (nos: number[]) => nos.filter((n, i) => i > 0 && Math.abs(n - nos[i - 1]) === 1).length;
+  const joined = inRow(all), apart = inRow(men) + inRow(women);
+  if (joined !== apart || apart > 0) return joined > apart;
+  return all.every((n, i) => i === 0 || n < all[i - 1]) || all.every((n, i) => i === 0 || n > all[i - 1]);
 }
 
 /**

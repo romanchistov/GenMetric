@@ -624,7 +624,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
   const fullDead = useFullIof(dead.iof, deadSex, rel.kinship.trim().toLowerCase().startsWith("отец") ? rel.iof : "", nameSurnameNow(rel));
   // Родственник «мать» с фамилией — фамилия ребёнку по матери, тоже только
   // показ (Олег 30.11.2026, п. 48; решение Романа 16.10.2026: в базе — как в книге).
-  const motherSurname = rel.kinship.trim().toLowerCase().startsWith("мать") ? rel.parsed?.surname?.trim() : null;
+  const motherSurname = rel.kinship.trim().toLowerCase().startsWith("мать") ? rel.parsed?.surname?.split("(")[0].trim() : null;
   const deadWord = dead.iof.trim();
   const fullByMother = motherSurname && deadSex && deadWord && !/\s/.test(deadWord) && !deadWord.includes("*")
     ? `${dead.parsed?.first_name_modern ?? deadWord} ${deadSex === "Ж" ? feminineSurname(motherSurname) : masculineSurname(motherSurname)}`

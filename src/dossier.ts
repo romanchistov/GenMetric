@@ -465,7 +465,7 @@ export function factLine(f: Fact): string {
     case "no_spouse": return `${f.female ? "мужа" : "жены"}: ${whose(f, f.female ? "не назван" : "не названа", (t) => t)}`;
     case "no_age": return `возраста: не записан ${!f.here && !f.there ? "ни здесь, ни там" : f.here ? "там" : "здесь"}`;
     case "namesakes": return `в пункте есть ещё люди с таким именем и отчеством: ${f.n}`;
-    case "same_entry": return `оба названы в одной записи: ${roleWord(f.here, f.female)} и ${roleWord(f.there, f.female)}`;
+    case "same_entry": return `${f.female ? "обе" : "оба"} названы в одной записи: ${roleWord(f.here, f.female)} и ${roleWord(f.there, f.female)}`;
     case "surnames": return `фамилии разные: здесь ${f.here}, там ${f.there}`;
     case "spouses": return `${f.female ? "мужья" : "жёны"} разные: здесь ${f.here}, там ${f.there}`;
     case "years_apart": return `годы рождения не сходятся: здесь ${f.here}, там ${f.there}`;
@@ -483,13 +483,13 @@ export function factLine(f: Fact): string {
 /** Главное одной фразой — в строке «Возможно», пока доводы свёрнуты. */
 export function whyShort(r: Reasons): string {
   const doubt: Record<string, string> = {
-    same_entry: "оба в одной записи",
     two_deaths: "две записи о смерти", two_births: "две записи о рождении", after_death: "есть записи после смерти", after_mark: "есть записи после смерти",
     before_birth: "есть записи до рождения", years_apart: "не сходятся годы", role_age: "проверьте возраст", rank_age: "проверьте возраст",
     surnames: "фамилии разные",
   };
   for (const code of ["same_entry", "two_deaths", "two_births", "after_death", "after_mark", "before_birth", "years_apart", "spouses", "surnames", "role_age", "rank_age"]) {
     const f = r.doubts.find((x) => x.code === code);
+    if (f && code === "same_entry") return `${f.female ? "обе" : "оба"} в одной записи`;
     if (f) return code === "spouses" ? (f.female ? "мужья разные" : "жёны разные") : doubt[code];
   }
   for (const code of ["no_patronymic", "no_surname", "surname_woman", "place", "namesakes", "no_spouse", "no_age"]) {

@@ -1458,8 +1458,9 @@ struct InfantHint {
     /// Фамилия родителя — для отбора по набранной фамилии (п. 7) и для выбора
     /// ребёнка с фамилией матери (`pickedChild` в `src/names.ts`, п. 269).
     parent_surname: Option<String>,
-    /// Имя и фамилия без отчества: второе слово — не отчество.
+    /// Имя и фамилия без отчества: второе слово — не отчество. У ребёнка и у родителя.
     name_surname: bool,
+    parent_name_surname: bool,
 }
 
 /// Дети из записей о рождении этого дела по началу имени — каждый отдельной
@@ -1511,6 +1512,7 @@ fn suggest_infant(app: State<App>, prefix: String, limit: Option<i64>,
                     born: y.map(|y| if d.is_none() && mo.is_none() { y.to_string() }
                                     else { format!("{}.{}.{y}", part(d), part(mo)) }),
                     parent_surname: r.get(9)?, other_name: r.get(10)?, name_surname: r.get(11)?,
+                    parent_name_surname: r.get(12)?,
                 })
             })
             .map_err(|e| e.to_string())?;

@@ -511,6 +511,9 @@ def main() -> int:
         db.execute("UPDATE person_mention SET patronymic = NULL, surname = 'Никитична' WHERE entry_id = ? AND role_code = 'child'", (e2,))
         check("…имя с фамилией без отчества отмечено, с отчеством — нет",
               [k[11] for k in db.execute(sql["infant_suggest"], iq)] == [1, 0])
+        db.execute("UPDATE person_mention SET patronymic = NULL, surname = 'Петрова' WHERE entry_id = ? AND role_code = 'father'", (e2,))
+        check("…родитель именем и фамилией — тоже отмечен (ревьюер)",
+              [(k[3], k[12]) for k in db.execute(sql["infant_suggest"], iq)] == [("Никита Петрова", 1), ("Никита Алексеев", 0)])
         db.execute("ROLLBACK TO lone")
         check("…и дата рождения — различать тёзок", kids[0][6:9] == (1, 2, 1893), str(kids[0]))
         check("взрослой «Татьяны Ивановой» среди младенцев нет",

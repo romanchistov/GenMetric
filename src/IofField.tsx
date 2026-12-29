@@ -66,7 +66,9 @@ export type PersonHint = {
              /** Имя в рождении записано иначе, чем набрано (п. 255). */
              other_name?: boolean;
              /** Фамилия родителя; второе слово имени — фамилия (п. 269). */
-             parent_surname?: string | null; name_surname?: boolean };
+             parent_surname?: string | null; name_surname?: boolean;
+             /** Родитель сохранён именем и фамилией — ему «ИФ». */
+             parent_name_surname?: boolean };
   /** Год смерти: в живых ролях такие — в конце списка с «†» (Роман 16.10.2026:
    *  «это повод остановиться и разобраться»). */
   died?: number | null;
@@ -83,7 +85,7 @@ export type Wife = { iof: string; place: string | null; rank: string | null; nam
 type InfantHint = {
   iof: string; gender: string | null; kin: string | null; parent: string | null;
   place: string | null; rank: string | null; born: string | null;
-  other_name?: boolean; parent_surname?: string | null; name_surname?: boolean;
+  other_name?: boolean; parent_surname?: string | null; name_surname?: boolean; parent_name_surname?: boolean;
 };
 
 /**
@@ -122,6 +124,9 @@ type Props = {
   /** НП умершего, если уже набран: только дети этой деревни (Роман 03.10.2026:
    *  19 «Евдокий» на весь приход). */
   infantPlace?: string | null;
+  /** Встанет ли в форму мать выбранного ребёнка (или уже стоит): тогда его
+   *  фамилию по ней допишет сохранение (п. 269). */
+  motherInForm?: (child: NonNullable<PersonHint["infant"]>) => boolean;
   label: string;
   value: string;
   onChange: (text: string, parsed: Parsed | null) => void;
@@ -199,6 +204,7 @@ export default function IofField({
   infantRows,
   infantYear,
   infantPlace,
+  motherInForm,
   singleWord, enterToEmpty, onLeave, noSurnameMark, keepWifeRank, brideOnly, withWives, nameSurname, nameSurnameMark, onNameSurname,
   surnameFirst,
 }: Props) {
@@ -416,7 +422,8 @@ export default function IofField({
         const kids: PersonHint[] = infants.map((k) => ({
           iof: k.iof, place: null, rank: null, gender: k.gender, uses: 0,
           infant: { kin: k.kin, parent: k.parent, place: k.place, rank: k.rank, born: k.born, other_name: k.other_name,
-                    parent_surname: k.parent_surname, name_surname: !!k.name_surname },
+                    parent_surname: k.parent_surname, name_surname: !!k.name_surname,
+                    parent_name_surname: !!k.parent_name_surname },
         }));
         // «Персона» из одного имени без места и звания — ребёнок из записей о
         // рождении в памяти персон: рядом со словарным «Николай» это лишняя
@@ -798,7 +805,7 @@ export default function IofField({
     const whole = hint.infant?.other_name && typedName
       ? [titleCase(typedName), ...hint.iof.trim().split(/\s+/).slice(1)].join(" ") : hint.iof;
     // Ребёнок без отца: фамилия матери — не отчество (п. 269).
-    const child = hint.infant ? pickedChild(whole, hint.infant) : null;
+    const child = hint.infant ? pickedChild(whole, hint.infant, motherInForm?.(hint.infant) ?? false) : null;
     const iof = child?.iof ?? whole;
     onChange(iof, parsed);
     onPickPersonRef.current?.({ ...hint, iof, ...(child ? { name_surname: child.name_surname } : {}) });

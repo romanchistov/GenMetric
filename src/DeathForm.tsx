@@ -648,6 +648,18 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
   const relPlaceFree = (r: Relative) =>
     !r.place.trim() || (!relPlaceManual.current && r.place === latestDead.current.place);
 
+  /** Родственник пуст или подставлен прошлым выбором — его заменит родитель
+   *  выбранного ребёнка. */
+  const relTaken = () => (rel.iof.trim() === "" && relPlaceFree(rel) && !rel.rank.trim()
+      && (!rel.kinship.trim() || rel.kinship.trim() === KIN_DEFAULT))
+    || (autoRel.current !== null && rel.iof === autoRel.current);
+  /** Мать ребёнка встанет родственником или уже стоит, с той же фамилией. */
+  const motherInForm = (k: NonNullable<PersonHint["infant"]>) => {
+    if (relTaken()) return true;
+    const last = (t: string) => (t.split("(")[0].trim().split(/\s+/).pop() ?? "").toLowerCase();
+    return rel.kinship.trim().toLowerCase().startsWith("мать") && !!k.parent_surname && last(rel.iof) === last(k.parent_surname);
+  };
+
   function pickDeceased(hint: PersonHint) {
     picked.current = hint.infant ? null : {
       // Стояло то же самое — наше, только если его и поставил прошлый выбор.
@@ -682,9 +694,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
       } else if (!rankOurs) {
         autoRank.current = null;
       }
-      const relOurs = (rel.iof.trim() === "" && relPlaceFree(rel) && !rel.rank.trim()
-          && (!rel.kinship.trim() || rel.kinship.trim() === KIN_DEFAULT))
-        || (wasAuto !== null && rel.iof === wasAuto);
+      const relOurs = relTaken();
       if (!relOurs) {
         autoRel.current = null;
         return;
@@ -697,7 +707,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
       }
       setRel({
         ...NEW_RELATIVE, kinship: k.kin ?? KIN_DEFAULT, iof: k.parent, parsed: null,
-        place: k.place ?? "", rank: k.rank ?? "",
+        nameSurname: !!k.parent_name_surname, place: k.place ?? "", rank: k.rank ?? "",
       });
       autoRel.current = k.parent;
       autoRelWas.current = { ...NEW_RELATIVE, kinship: k.kin ?? KIN_DEFAULT, place: k.place ?? "", rank: k.rank ?? "" };
@@ -1389,7 +1399,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
                      onIofLeave={() => void deadLeft()}
                      gender={parsedSex ?? sexManual ?? undefined}
                      genderGuessed={!!parsedSex}
-                     onPickPerson={pickDeceased} preferInfant infantRows infantYear={year}
+                     onPickPerson={pickDeceased} motherInForm={motherInForm} preferInfant infantRows infantYear={year}
                      // НП, который программа сама подставила от родителя прошлого
                      // выбора, список не сужает: выбрали не ту «Евдокию» — нужная
                      // из другой деревни должна остаться в списке (ревьюер 03.10.2026).

@@ -1635,8 +1635,8 @@ def incident_20261015_pamyat_if_i_dovodka():
           and all("ORDER BY (p.name_surname IS NULL)" in block(b)
                   for b in ("person_suggest", "person_suggest_infant", "person_suggest_mask"))
           and "AS name_surname" in block("last_clergy")
-          # Пятый — ребёнок из рождений (29.12.2026, п. 269).
-          and main.count("name_surname: r.get(") == 5
+          # Пятый и шестой — ребёнок из рождений и его родитель (29.12.2026, п. 269).
+          and main.count("name_surname: r.get(") == 6
           and "nameSurname: !!r.name_surname" in read("src/clergy.tsx"))
     check("память, набранная до 15.10, получает «ИФ» по сохранённым упоминаниям — при обновлении",
           "UPDATE person_index SET name_surname = 1" in read("db/migrate.sql")
@@ -4843,9 +4843,11 @@ def incident_20261229_rebenok_bez_otca() -> None:
     имя с фамилией матери, и окно сверки спрашивало фамилию как отчество.
     Правило — test_names.mjs, вид — стенд s193."""
     field = strip_comments(read("src/IofField.tsx"))
-    check("выбор ребёнка идёт через pickedChild", "pickedChild(whole, hint.infant)" in field and "name_surname: child.name_surname" in field)
+    check("выбор ребёнка идёт через pickedChild", "pickedChild(whole, hint.infant, motherInForm" in field and "name_surname: child.name_surname" in field)
     check("Rust отдаёт окну фамилию родителя и отметку", "name_surname: r.get(11)?" in read("src-tauri/src/main.rs")
           and "k.name_surname" in read("db/statements.sql"))
+    check("«ИФ» матери доходит до родственника: иначе её фамилия — отчество, а ребёнок без фамилии (ревьюер)",
+          "nameSurname: !!k.parent_name_surname" in strip_comments(read("src/DeathForm.tsx")))
 
 
 def incident_20261229_schyot_i_kopiya() -> None:

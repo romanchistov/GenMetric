@@ -151,6 +151,7 @@ type Props = {
   infantYear?: number | null;
   /** НП для отбора этих строк по деревне; не задан — НП самой персоны. */
   infantPlace?: string | null;
+  motherInForm?: (child: NonNullable<PersonHint["infant"]>) => boolean;
   /** Без поля ИОФ — умерший, чья личность не установлена (Роман 30.09.2026). */
   noIof?: boolean;
   /** Звание по умолчанию — самое частое в приходе у этой роли и пола (Роман
@@ -268,7 +269,7 @@ export function markDocNotes(iof: string, note: string, docFor: DocFor) {
 export default function PersonBlock({
   title, person, onChange, rankKind, withConfession, withMaiden, onPickPerson,
   inputRef, gender, genderGuessed, compact, placeDefaults, onPlaceRenamed, before, modernOverride, extra, titleExtra, noPlace, titleAfter, noNoteLink, rankAuto,
-  onNoteShown, noteClose, confessionLabel, preferInfant, noIof, infantRows, infantYear, infantPlace,
+  onNoteShown, noteClose, confessionLabel, preferInfant, noIof, infantRows, infantYear, infantPlace, motherInForm,
   defaultRank, enterToEmpty, onIofLeave, onIofResolved, keepWifeRank, brideOnly, withWives, hidden,
 }: Props) {
   const latest = useRef(person);
@@ -505,6 +506,7 @@ export default function PersonBlock({
         infantRows={infantRows}
         infantYear={infantYear}
         infantPlace={infantPlace === undefined ? person.place : infantPlace}
+        motherInForm={motherInForm}
       />
   );
 

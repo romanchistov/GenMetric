@@ -1960,7 +1960,10 @@ parent AS (
     SELECT p.entry_id, p.role_code, p.rank, nullif(trim(p.surname), '') AS surname,
            (SELECT pl.name FROM place pl WHERE pl.id = p.place_id) AS place,
            (SELECT pl.name_norm FROM place pl WHERE pl.id = p.place_id) AS place_norm,
-           trim(coalesce(nullif(trim(p.first_name), ''), '') || coalesce(' ' || nullif(trim(p.patronymic), ''), '') || coalesce(' ' || nullif(trim(p.surname), ''), '')) AS iof
+           trim(coalesce(nullif(trim(p.first_name), ''), '') || coalesce(' ' || nullif(trim(p.patronymic), ''), '') || coalesce(' ' || nullif(trim(p.surname), ''), '')) AS iof,
+           -- Родитель сохранён именем и фамилией — «ИФ», как в birth_father.
+           (nullif(trim(p.first_name), '') IS NOT NULL AND nullif(trim(p.patronymic), '') IS NULL
+            AND nullif(trim(p.surname), '') IS NOT NULL AND instr(trim(p.surname), ' ') = 0) AS name_surname
       FROM person_mention p WHERE p.role_code IN ('father', 'mother')
 )
 SELECT k.iof, k.gender,
@@ -1973,7 +1976,8 @@ SELECT k.iof, k.gender,
        -- нет её в записи — ребёнок не отсеивается.
        CASE WHEN f.iof <> '' THEN f.surname ELSE m.surname END AS parent_surname,
        k.iof NOT IN (SELECT iof FROM person_index WHERE iof_norm LIKE coalesce(:name, :prefix) ESCAPE '\') AS other_name,
-       k.name_surname
+       k.name_surname,
+       coalesce(CASE WHEN f.iof <> '' THEN f.name_surname ELSE m.name_surname END, 0) AS parent_name_surname
   FROM kid k
   LEFT JOIN parent f ON f.entry_id = k.entry_id AND f.role_code = 'father'
   LEFT JOIN parent m ON m.entry_id = k.entry_id AND m.role_code = 'mother'

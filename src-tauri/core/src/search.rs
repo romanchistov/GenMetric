@@ -1945,7 +1945,7 @@ mod tests {
         put(1, 1894, vec![kid("Нил"), who("father", "Павел", "Ипполитов", m, ""), wife("Ольга", petr, m)]);
         // Родился 1885: в 1880 записан поручителем, в 1892 — восприемник в 7 лет.
         put(1, 1885, vec![kid("Прокл"), dad("Пробов", t)]);
-        let witness_1880 = put(2, 1880, vec![who("groom", "Фока", "Орлов", m, ""), who("witness1", "Прокл", "Пробов", m, "")]);
+        let witness_1880 = put(2, 1880, vec![who("groom", "Ждан", "Орлов", m, ""), who("witness1", "Прокл", "Пробов", m, "")]);
         put(1, 1885, vec![kid("Клим"), dad("Пробов", t)]);
         put(1, 1892, vec![kid("Нил"), who("godparent1", "Клим", "Пробов", m, "")]);
         put(1, 1885, vec![kid("Назар"), dad("Пробов", t)]);
@@ -1968,6 +1968,9 @@ mod tests {
         put(3, 1890, vec![aged(who("deceased", "Карп", "Пробов", t, ""), 30)]);
         put(2, 1889, vec![aged(who("groom", "Карп", "Пробов", m, ""), 60)]);
         for sur in ["", "Носов"] { put(1, 1890, vec![kid("Нил"), who("father", "Ерема", sur, "", "")]); }
+        put(1, 1890, vec![kid("Нил"), who("father", "Фока", "", t, ""), who("godparent1", "Фока", "Носов", t, "")]);
+        put(1, 1890, vec![kid("Нил"), who("father", "Кузьма", "Носов", t, ""), wife("Анна", ivan, t)]);
+        put(1, 1892, vec![kid("Нил"), who("father", "Кузьма", "Носов", m, ""), wife("Анна", ("", ""), m)]);
         // Женщина под разными фамилиями; без отчества.
         put(1, 1890, vec![kid("Нил"), person("godparent2", 40, ("Агния", "Иванова", "Носова"), ("Агния", "Ивановна"), t, "", "Ж")]);
         put(1, 1891, vec![kid("Нил"), person("godparent2", 40, ("Агния", "Иванова", "Кротова"), ("Агния", "Ивановна"), m, "", "Ж")]);
@@ -2023,9 +2026,19 @@ mod tests {
         let naum = persons("Наум");
         let first = reasons::reasons(&index, naum[0], zakhar[0]);
         assert_eq!((first.fits[0].code, first.lacks[0].code), ("first_place", "no_patronymic"));
+        // Двое из одной записи — разные люди; родственник бывает назван дважды.
+        let foka = why("Фока");
+        assert_eq!((foka.doubts[0].code, foka.doubts[0].proofs.len()), ("same_entry", 1));
+        // Жена записана по-разному — видны оба вида; у разных жён — годы.
+        assert_eq!(pavel.doubts[0].here.contains("(18"), true);
+        let kuzma = why("Кузьма");
+        let mate = kuzma.fits.iter().find(|f| f.code == "spouse").unwrap();
+        assert!(!mate.there.is_empty() && mate.here != mate.there, "{mate:?}");
+        assert_eq!(semen.doubts[0].proofs.len(), 2, "у разных фамилий — «Открыть»");
         // Пункт не записан у обоих — не «сходится», а «не хватает».
         let nowhere = why("Ерема");
         assert_eq!((nowhere.fits[0].code, nowhere.lacks[0].code, nowhere.lacks[0].here.as_str()), ("name", "place", ""));
+        assert!(!codes(&nowhere.fits).contains(&"only") && !codes(&nowhere.lacks).contains(&"namesakes"), "пункта нет — и тёзок в нём не считаем");
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

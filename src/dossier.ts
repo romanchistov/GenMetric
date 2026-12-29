@@ -433,7 +433,7 @@ function roleWord(role: string, female: boolean): string {
     father: ["отец", "отец"], mother: ["мать", "мать"], groom: ["жених", "жених"], bride: ["невеста", "невеста"],
     list: ["в списке", "в списке"], child: ["ребёнок", "ребёнок"], deceased: ["умерший", "умершая"],
   };
-  return words[r]?.[female ? 1 : 0] ?? "в записи";
+  return words[r]?.[female ? 1 : 0] ?? (female ? "названа в записи" : "назван в записи");
 }
 const quoted = (t: string) => `«${t}»`;
 /** Чего нет и у кого: «здесь не записана, там «Пробов»». */
@@ -443,7 +443,8 @@ const whose = (f: Fact, none: string, show: (t: string) => string = quoted) =>
 /** Факт полной строкой (Роман 25.12.2026: «чтобы человек принимал решения уже по фактам»). */
 export function factLine(f: Fact): string {
   const y = (i: number) => f.proofs[i]?.year ?? "?";
-  const born = f.female ? "родилась" : "родился";
+  // Год из своего рождения — «в 1885», по возрасту — «ок. 1785».
+  const born = `${f.female ? "родилась" : "родился"}${f.here.startsWith("ок.") ? "" : " в"}`;
   const age = ageWords(String(f.n ?? ""));
   const both = f.here && f.there ? `: здесь ${quoted(f.here)}, там ${quoted(f.there)}` : "";
   switch (f.code) {
@@ -453,7 +454,7 @@ export function factLine(f: Fact): string {
     case "first": return `имя${both}`;
     case "surname": return `фамилия: ${f.here}`;
     case "surname_variant": return `фамилия почти та же: ${quoted(f.here)} и ${quoted(f.there)}`;
-    case "spouse": return `${f.female ? "муж" : "жена"}: ${f.here}`;
+    case "spouse": return `${f.female ? "муж" : "жена"}: ${f.there ? `здесь ${quoted(f.here)}, там ${quoted(f.there)}` : f.here}`;
     case "rank": return `звание: ${f.here}`;
     case "only": return "других людей с таким именем и отчеством в пункте нет";
     case "years": return `годы рождения: здесь ${f.here}, там ${f.there}`;
@@ -464,6 +465,7 @@ export function factLine(f: Fact): string {
     case "no_spouse": return `${f.female ? "мужа" : "жены"}: ${whose(f, f.female ? "не назван" : "не названа", (t) => t)}`;
     case "no_age": return `возраста: не записан ${!f.here && !f.there ? "ни здесь, ни там" : f.here ? "там" : "здесь"}`;
     case "namesakes": return `в пункте есть ещё люди с таким именем и отчеством: ${f.n}`;
+    case "same_entry": return `оба названы в одной записи: ${roleWord(f.here, f.female)} и ${roleWord(f.there, f.female)}`;
     case "surnames": return `фамилии разные: здесь ${f.here}, там ${f.there}`;
     case "spouses": return `${f.female ? "мужья" : "жёны"} разные: здесь ${f.here}, там ${f.there}`;
     case "years_apart": return `годы рождения не сходятся: здесь ${f.here}, там ${f.there}`;
@@ -481,18 +483,19 @@ export function factLine(f: Fact): string {
 /** Главное одной фразой — в строке «Возможно», пока доводы свёрнуты. */
 export function whyShort(r: Reasons): string {
   const doubt: Record<string, string> = {
+    same_entry: "оба в одной записи",
     two_deaths: "две записи о смерти", two_births: "две записи о рождении", after_death: "есть записи после смерти", after_mark: "есть записи после смерти",
     before_birth: "есть записи до рождения", years_apart: "не сходятся годы", role_age: "проверьте возраст", rank_age: "проверьте возраст",
     surnames: "фамилии разные",
   };
-  for (const code of ["two_deaths", "two_births", "after_death", "after_mark", "before_birth", "years_apart", "spouses", "surnames", "role_age", "rank_age"]) {
+  for (const code of ["same_entry", "two_deaths", "two_births", "after_death", "after_mark", "before_birth", "years_apart", "spouses", "surnames", "role_age", "rank_age"]) {
     const f = r.doubts.find((x) => x.code === code);
     if (f) return code === "spouses" ? (f.female ? "мужья разные" : "жёны разные") : doubt[code];
   }
   for (const code of ["no_patronymic", "no_surname", "surname_woman", "place", "namesakes", "no_spouse", "no_age"]) {
     const f = r.lacks.find((x) => x.code === code);
     if (f) return ({ namesakes: "есть ещё тёзки", no_patronymic: "не записано отчество", no_surname: "не записана фамилия", surname_woman: "фамилии разные",
-                     place: "пункты разные", no_spouse: f.female ? "не назван муж" : "не названа жена", no_age: "не записан возраст" } as Record<string, string>)[code];
+                     place: f.here && f.there ? "пункты разные" : "не записан пункт", no_spouse: f.female ? "не назван муж" : "не названа жена", no_age: "не записан возраст" } as Record<string, string>)[code];
   }
   return "противоречий нет";
 }

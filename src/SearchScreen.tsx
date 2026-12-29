@@ -478,7 +478,7 @@ export default function SearchScreen({ active, request, onOpenEntry, onBack, bac
             {(dossier.possible ?? []).length > 0 && (
               <div className="dossierpossible" data-possible>
                 <h3>Возможно, тот же человек</h3>
-                <p className="hint">Похожи по имени и отчеству, но однозначно связать нельзя. Программа их не сливает — решайте по доводам.</p>
+                <p className="hint">Похожи по имени и отчеству, но однозначно связать нельзя. Программа их не сливает — проверьте по доводам.</p>
                 <ul>
                   {(dossier.possible ?? []).map((p, i) => (
                     <li key={`${p.key}|${p.place}`}>

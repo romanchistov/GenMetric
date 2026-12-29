@@ -74,9 +74,15 @@ fn birth_year(r: &Row) -> Option<i64> {
 /// Церковное звание самого человека, а не его родных («священника сын»).
 fn church_rank(rank: &str) -> bool {
     let t = normalize(rank);
-    let kin = ["сын", "доч", "жен", "вдов", "брат", "сестр", "внук", "внуч"];
+    let kin = ["сын", "доч", "жен", "вдов", "брат", "сестр", "внук", "внуч", "зят", "племян", "тещ", "тест", "сват", "шурин", "снох"];
     let own = ["священник", "дьякон", "диакон", "дьячек", "дьячок", "пономар", "псаломщик", "церковник", "причетник"];
     own.iter().any(|w| t.starts_with(w)) && !kin.iter().any(|w| t.contains(w))
+}
+
+/// Роль, в которой человек назван в записи один раз: двое таких в одной
+/// записи — разные люди. Родственник и причт бывают названы дважды.
+fn single(role: &str) -> bool {
+    matches!(role_class(role), "child" | "father" | "mother" | "godparent" | "groom" | "bride" | "witness" | "deceased" | "death_witness")
 }
 
 /// Возраст, редкий для роли: только для показа, склейку не меняет.
@@ -165,7 +171,8 @@ pub(super) fn reasons(index: &Index, a: usize, b: usize) -> Reasons {
     } else if woman {
         out.lacks.push(pair("surname_woman", shown(&sa), shown(&sb)));
     } else {
-        out.doubts.push(pair("surnames", shown(&sa), shown(&sb)));
+        let named = |list: &[&Row]| list.iter().find(|r| !r.sur_base.is_empty() || !r.maiden.is_empty()).map(|r| proof(r));
+        out.doubts.push(Fact { proofs: named(&ra).into_iter().chain(named(&rb)).collect(), ..pair("surnames", shown(&sa), shown(&sb)) });
     }
 
     // Супруг: тот же, не назван, разные. У ребёнка его и быть не может.
@@ -173,17 +180,26 @@ pub(super) fn reasons(index: &Index, a: usize, b: usize) -> Reasons {
     let (wa, wb) = (wed(&pa.rows), wed(&pb.rows));
     let grown = |list: &[&Row]| list.iter().any(|r| r.role != "child" && !(r.role == "deceased" && (r.age_small || r.age_years.is_some_and(|y| y <= 10))));
     let spouses = |w: &[usize]| {
-        let mut seen: Vec<String> = Vec::new();
+        // Имя и годы, в которые супруг назван.
+        let mut seen: Vec<(String, Vec<i64>)> = Vec::new();
         for &i in w {
             let name = rows[i].iof_modern();
-            if !name.is_empty() && !seen.contains(&name) && seen.len() < 3 {
-                seen.push(name);
+            if let Some(s) = seen.iter_mut().find(|s| s.0 == name) {
+                s.1.extend(rows[i].year);
+            } else if !name.is_empty() && seen.len() < 3 {
+                seen.push((name, rows[i].year.into_iter().collect()));
             }
         }
-        seen.join(", ")
+        seen.into_iter().map(|(name, years)| match (years.iter().min(), years.iter().max()) {
+            (Some(&lo), Some(&hi)) => format!("{name} ({})", span((lo, hi))),
+            _ => name,
+        }).collect::<Vec<_>>().join(", ")
     };
-    if let Some(&x) = wa.iter().find(|&&x| wb.iter().any(|&y| same_spouse(&rows[x], &rows[y]))) {
-        out.fits.push(pair("spouse", rows[x].iof_modern(), String::new()));
+    // Та же жена бывает записана по-разному — тогда видны оба написания.
+    let mates: Vec<(String, String)> = wa.iter().flat_map(|&x| wb.iter().map(move |&y| (x, y)))
+        .filter(|&(x, y)| same_spouse(&rows[x], &rows[y])).map(|(x, y)| (rows[x].iof_modern(), rows[y].iof_modern())).collect();
+    if let Some((x, y)) = mates.iter().find(|(x, y)| x == y).or(mates.first()) {
+        out.fits.push(pair("spouse", x.clone(), if x == y { String::new() } else { y.clone() }));
     } else if !wa.is_empty() && !wb.is_empty() {
         out.doubts.push(Fact { proofs: vec![proof(&rows[wa[0]]), proof(&rows[wb[0]])], ..pair("spouses", spouses(&wa), spouses(&wb)) });
     } else if grown(&ra) && grown(&rb) {
@@ -200,16 +216,17 @@ pub(super) fn reasons(index: &Index, a: usize, b: usize) -> Reasons {
         out.fits.push(pair("rank", common.join(", "), String::new()));
     }
 
-    // Тёзки в пункте, кроме этих двоих. Имя у двоих бывает в разных
+    // Тёзки в пункте досье, кроме этих двоих. Имя у двоих бывает в разных
     // написаниях — считаются тёзки обоих, с какой стороны ни открой.
-    let heads = [ra[0], rb[0]];
-    let others = index.persons.iter().enumerate().filter(|(n, p)| {
-        *n != a && *n != b && p.merged_into.is_none() && !p.rows.is_empty() && {
-            let r = &rows[p.rows[0]];
-            heads.iter().any(|h| r.first_n == h.first_n && r.patr_n == h.patr_n && r.place_norm == h.place_norm)
-        }
-    }).count();
-    if patr(&ra) && patr(&rb) && same_place {
+    if patr(&ra) && patr(&rb) && placed {
+        let names: BTreeSet<(&str, &str)> = ra.iter().chain(&rb).filter(|r| !r.patr_n.is_empty()).map(|r| (r.first_n.as_str(), r.patr_n.as_str())).collect();
+        let home = normalize(&pa.place);
+        // Пункт — последним: `normalize` дорогой.
+        let others = index.persons.iter().enumerate().filter(|(n, p)| {
+            *n != a && *n != b && p.merged_into.is_none()
+                && p.rows.iter().any(|&i| names.contains(&(rows[i].first_n.as_str(), rows[i].patr_n.as_str())))
+                && normalize(&p.place) == home
+        }).count();
         if others == 0 { out.fits.push(fact("only")) } else { out.lacks.push(Fact { n: Some(others as i64), ..fact("namesakes") }) }
     }
 
@@ -244,6 +261,8 @@ pub(super) fn reasons(index: &Index, a: usize, b: usize) -> Reasons {
     // Годы рождения: свои диапазоны досье, как у склейки.
     let years = |p: &[usize]| loose_range(rows, p);
     let known = |list: &[&Row]| list.iter().any(|r| birth_year(r).is_some());
+    // Возраст записан и там, где у записи нет года.
+    let aged = |list: &[&Row]| known(list) || list.iter().any(|r| r.age_years.is_some_and(|a| a > 0));
     match (years(&pa.rows), years(&pb.rows)) {
         (Some(x), Some(y)) if meet(Some(x), Some(y)).is_ok() => {
             // Только по ролям годы широкие — это не довод «сходится».
@@ -258,10 +277,16 @@ pub(super) fn reasons(index: &Index, a: usize, b: usize) -> Reasons {
         }
         _ => {}
     }
-    if !known(&ra) || !known(&rb) {
-        out.lacks.push(pair("no_age", if known(&ra) { "есть".into() } else { String::new() }, if known(&rb) { "есть".into() } else { String::new() }));
+    if !aged(&ra) || !aged(&rb) {
+        out.lacks.push(pair("no_age", if aged(&ra) { "есть".into() } else { String::new() }, if aged(&rb) { "есть".into() } else { String::new() }));
     }
     out.doubts.extend(odd);
+
+    // Оба названы в одной записи — самое сильное против.
+    if let Some((x, y)) = ra.iter().flat_map(|x| rb.iter().map(move |y| (x, y)))
+        .find(|(x, y)| x.entry_id == y.entry_id && single(&x.role) && single(&y.role)) {
+        out.doubts.insert(0, Fact { proofs: vec![proof(x)], ..pair("same_entry", x.role.clone(), y.role.clone()) });
+    }
 
     // Смерть и события после неё; две смерти, два рождения.
     let dead = |list: &[&'_ Row]| list.iter().position(|r| r.role == "deceased");

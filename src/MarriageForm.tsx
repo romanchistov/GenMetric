@@ -895,7 +895,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
         <section>
           <h2 className="savedhead"><span>Набрано браков: {saved.length}{year !== null && <span className="ofyear"> — за {year} год</span>}</span>
             <EntryOrderToggle byBook={byBook} onChange={setByBook} /></h2>
-          <CountGaps saved={saved} onOpen={(id) => { notFromReview(); void openEntry(id); }} />
+          <CountGaps saved={saved} onOpen={(id) => { if (id === editingId) return; notFromReview(); void openEntry(id); }} />
           <p className="hint">Нажмите «Открыть», чтобы поправить запись. Форма при этом должна быть пустой.</p>
           <table className="facts saved" ref={savedList}>
             <tbody>

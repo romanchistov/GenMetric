@@ -1988,9 +1988,11 @@ def auto_copy(driver, wait):
 
 def copy_on_exit(app):
     """Окно закрывают, как человек, — программа кладёт копию и выходит."""
-    if COPY_DIR is None or app.poll() is not None:
-        return
     print("\n18б. Закрытие программы кладёт копию")
+    ready = COPY_DIR is not None and app.poll() is None
+    check("папка для копий выбрана, программа ещё работает", ready)
+    if not ready:
+        return
     for f in COPY_DIR.glob("*.sqlite"):
         f.unlink()
     subprocess.run(["taskkill", "/PID", str(app.pid)], capture_output=True)
@@ -2744,7 +2746,6 @@ def main() -> int:
         check("сценарий дошёл до конца", False, f"{type(e).__name__}: {e}")
     finally:
         snapshot()
-        copy_on_exit(app)
         stop(app, driver)
 
     if not fail_count:
@@ -2759,6 +2760,7 @@ def main() -> int:
                 check("сценарий перезапуска дошёл до конца", False, f"{type(e).__name__}: {e}")
             finally:
                 snapshot()
+                copy_on_exit(app)
                 stop(app, driver)
 
     if fail_count:

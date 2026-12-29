@@ -1482,7 +1482,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
         <section>
           <h2 className="savedhead"><span>Набрано смертей: {saved.length}{year !== null && <span className="ofyear"> — за {year} год</span>}</span>
             <EntryOrderToggle byBook={byBook} onChange={setByBook} /></h2>
-          <CountGaps saved={saved} who={{ М: "Мужчины", Ж: "Женщины" }} onOpen={(id) => { notFromReview(); void openEntry(id); }} />
+          <CountGaps saved={saved} who={{ М: "Мужчины", Ж: "Женщины" }} onOpen={(id) => { if (id === editingId) return; notFromReview(); void openEntry(id); }} />
           <p className="hint">Нажмите «Открыть», чтобы поправить запись. Форма при этом должна быть пустой.</p>
           <table className="facts saved" ref={savedList}>
             <tbody>

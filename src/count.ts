@@ -231,7 +231,7 @@ export function countGaps(saved: Numbered[], oneRow = false): CountGapRow[] {
   const wrong = (rows: { id: number; no: number }[]) => gapsOf(rows).length + repeats(rows).length;
   const one = list((e) => e.m ?? e.f), men = list((e) => e.m), women = list((e) => e.f);
   const apart = wrong(men) + wrong(women), joined = wrong(one);
-  const single = oneRow || (men.length > 1 && women.length > 1 && (joined < apart || (joined === apart && isThrough(saved))));
+  const single = oneRow || (men.length > 0 && women.length > 0 && (joined < apart || (joined === apart && isThrough(saved))));
   const rows: [Sex | null, { id: number; no: number }[]][] = single ? [[null, one]] : [["М", men], ["Ж", women]];
   return rows.flatMap(([who, nums]) => {
     const holes = gapsOf(nums);

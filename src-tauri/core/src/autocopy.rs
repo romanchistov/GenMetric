@@ -17,6 +17,9 @@ use crate::parish;
 /// Сколько последних копий прихода держим в папке.
 pub const KEEP: usize = 5;
 const DIR_KEY: &str = "copy_dir";
+/// Стоит, пока идёт копирование: программа закрылась, не дождавшись, — строка
+/// на «Делах» об этом скажет.
+const BUSY_KEY: &str = "copy_busy";
 
 fn s(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -24,7 +27,11 @@ fn s(e: impl std::fmt::Display) -> String {
 
 /// Что помним о копиях прихода.
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(default)]
 struct State {
+    /// Чьи это копии: файл и метка прихода. Номер удалённого прихода достаётся
+    /// новому, и тот удалял бы копии прежнего (ревьюер 29.12.2026).
+    who: String,
     /// Когда сделана последняя копия: «29.12.2026 18:40».
     at: String,
     /// Копии, сделанные программой, от старой к новой. Чужих файлов не удаляем
@@ -35,6 +42,9 @@ struct State {
     /// Размер и время файла прихода, при которых отпечаток считали: файл не
     /// менялся — читать его незачем.
     stamp: String,
+    /// Копия, которую начали писать: оборванный временный файл рядом с ней
+    /// уберёт следующая.
+    begun: String,
     /// Почему последняя попытка не удалась; пусто — удалась.
     error: String,
 }
@@ -44,6 +54,8 @@ struct State {
 pub struct Shown {
     pub folder: Option<String>,
     pub at: Option<String>,
+    /// Папка последней копии: новую выбрали, а копия ещё в прежней.
+    pub place: Option<String>,
     /// Файл последней копии; None — копии нет или файла на месте нет.
     pub path: Option<String>,
     pub error: Option<String>,
@@ -63,8 +75,17 @@ fn folder(common: &Connection) -> Result<Option<String>, String> {
     Ok(get(common, DIR_KEY)?.filter(|d| !d.trim().is_empty()))
 }
 
-fn state(common: &Connection, id: i64) -> Result<State, String> {
-    Ok(get(common, &format!("copy_state_{id}"))?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+fn state(common: &Connection, id: i64, source: &Path) -> Result<State, String> {
+    let uid: Option<String> = open(source)?.query_row("SELECT value FROM setting WHERE key = 'parish_uid'", [], |r| r.get(0)).optional().map_err(s)?;
+    let who = format!("{}|{}", source.file_name().unwrap_or_default().to_string_lossy(), uid.unwrap_or_default());
+    let st: State = get(common, &format!("copy_state_{id}"))?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    Ok(if st.who == who { st } else { State { who, ..State::default() } })
+}
+
+fn open(path: &Path) -> Result<Connection, String> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(s)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(s)?;
+    Ok(conn)
 }
 
 fn remember(common: &Connection, id: i64, st: &State) -> Result<(), String> {
@@ -75,13 +96,25 @@ fn remember(common: &Connection, id: i64, st: &State) -> Result<(), String> {
 pub fn shown(dir: &Path) -> Result<Shown, String> {
     let common = parish::open_common(dir)?;
     let id = parish::current_id(&common);
-    let st = state(&common, id)?;
+    let file: Option<String> = common.query_row("SELECT file FROM parish WHERE id = ?1", [id], |r| r.get(0)).optional().map_err(s)?;
+    let source = parish::file_path(dir, &file.unwrap_or_default());
+    let st = if source.is_file() { state(&common, id, &source)? } else { State::default() };
     let some = |v: String| Some(v).filter(|v| !v.is_empty());
+    let last = st.files.last().map(PathBuf::from);
+    let place = last.as_deref().and_then(Path::parent);
+    let path = last.as_deref().filter(|f| f.is_file());
+    // Папка на месте, а файла в ней нет: копию убрали руками.
+    let gone = path.is_none() && place.is_some_and(Path::is_dir);
+    let folder = folder(&common)?;
+    let error = if folder.is_some() && get(&common, BUSY_KEY)?.is_some_and(|v| !v.is_empty()) {
+        Some("папка не ответила за полминуты, пока программа закрывалась".to_string())
+    } else { some(st.error) };
     Ok(Shown {
-        folder: folder(&common)?,
-        path: st.files.last().filter(|f| Path::new(f).is_file()).cloned(),
-        at: some(st.at),
-        error: some(st.error),
+        folder,
+        path: path.map(|f| f.to_string_lossy().to_string()),
+        place: place.filter(|_| !gone).map(|p| p.to_string_lossy().to_string()),
+        at: some(st.at).filter(|_| !gone),
+        error,
     })
 }
 
@@ -105,8 +138,7 @@ pub fn set_folder(dir: &Path, to: Option<&str>) -> Result<(), String> {
 /// Отпечаток набранного: всё содержимое прихода, кроме настроек окна (они
 /// меняются при каждом открытии). None — набирать ещё не начинали.
 fn mark(path: &Path) -> Result<Option<String>, String> {
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(s)?;
-    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(s)?;
+    let conn = open(path)?;
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'setting' ORDER BY name").map_err(s)?
         .query_map([], |r| r.get(0)).map_err(s)?.collect::<Result<_, _>>().map_err(s)?;
@@ -132,10 +164,12 @@ fn mark(path: &Path) -> Result<Option<String>, String> {
     Ok(typed.then(|| format!("{:016x}", hash.finish())))
 }
 
+/// Вместе с «-wal»: у открытого прихода набранное ещё там (ревьюер).
 fn stamp(path: &Path) -> String {
-    std::fs::metadata(path).ok()
+    let one = |p: &Path| std::fs::metadata(p).ok().filter(|m| m.len() > 0)
         .map(|m| format!("{}/{:?}", m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    format!("{} {}", one(path), one(Path::new(&format!("{}-wal", path.display()))))
 }
 
 /// Имя новой копии: сегодняшняя наша заменяется, чужая с тем же именем (другой
@@ -147,7 +181,7 @@ fn target(to: &Path, name: &str, ours: &[String]) -> PathBuf {
 }
 
 fn copy_one(dir: &Path, common: &Connection, to: &Path, id: i64, source: &Path) -> Result<Option<PathBuf>, String> {
-    let mut st = state(common, id)?;
+    let mut st = state(common, id, source)?;
     // Копия на месте — или флешку вынули, а набрать с тех пор ничего не успели:
     // тогда и жаловаться не на что.
     let safe = st.files.last().map(Path::new).is_some_and(|f| f.parent() == Some(to) && (f.is_file() || !to.is_dir()));
@@ -168,7 +202,14 @@ fn copy_one(dir: &Path, common: &Connection, to: &Path, id: i64, source: &Path) 
     let (date, at): (String, String) = common
         .query_row("SELECT strftime('%d.%m.%Y', 'now', 'localtime'), strftime('%d.%m.%Y %H:%M', 'now', 'localtime')", [], |r| Ok((r.get(0)?, r.get(1)?)))
         .map_err(s)?;
-    let file = parish::export_copy(dir, id, &target(to, &parish::export_default_name(dir, id, &date), &st.files))?;
+    if !st.begun.is_empty() {
+        let _ = std::fs::remove_file(format!("{}.genmetric-tmp", st.begun));
+    }
+    let goal = target(to, &parish::export_default_name(dir, id, &date), &st.files);
+    st.begun = goal.to_string_lossy().to_string();
+    remember(common, id, &st)?;
+    let file = parish::export_copy(dir, id, &goal)?;
+    st.begun.clear();
     let name = file.to_string_lossy().to_string();
     st.files.retain(|f| *f != name);
     st.files.push(name);
@@ -190,6 +231,7 @@ pub fn run(dir: &Path) -> Result<Vec<String>, String> {
     let all: Vec<(i64, String)> = common.prepare("SELECT id, file FROM parish ORDER BY id").map_err(s)?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(s)?.collect::<Result<_, _>>().map_err(s)?;
     let mut log = Vec::new();
+    put(&common, BUSY_KEY, "1")?;
     for (id, file) in all {
         let source = parish::file_path(dir, &file);
         if !source.is_file() {
@@ -200,11 +242,14 @@ pub fn run(dir: &Path) -> Result<Vec<String>, String> {
             Ok(Some(p)) => log.push(format!("Копия прихода {id}: {}", p.display())),
             Err(e) => {
                 log.push(format!("Копия прихода {id} не сделана: {e}"));
-                let st = state(&common, id)?;
-                remember(&common, id, &State { error: e, ..st })?;
+                // Файл прихода не читается — помнить не у кого, хватит журнала.
+                if let Ok(st) = state(&common, id, &source) {
+                    remember(&common, id, &State { error: e, ..st })?;
+                }
             }
         }
     }
+    put(&common, BUSY_KEY, "")?;
     Ok(log)
 }
 
@@ -267,7 +312,8 @@ mod tests {
 
         // Чужой файл с нашим именем (другой компьютер, та же метка) не заменяется.
         let common = parish::open_common(&dir).unwrap();
-        let mine = state(&common, 1).unwrap().files[0].clone();
+        let known = |id| state(&common, id, &one).unwrap();
+        let mine = known(1).files[0].clone();
         remember(&common, 1, &State::default()).unwrap();
         run(&dir).unwrap();
         assert_eq!(files().len(), 2, "{:?}", files());
@@ -276,10 +322,48 @@ mod tests {
         // Копий — не больше KEEP, удаляются только свои.
         let old: Vec<String> = (0..KEEP).map(|n| { let p = out.join(format!("старая {n}.sqlite")); std::fs::write(&p, "x").unwrap(); p.to_string_lossy().to_string() }).collect();
         std::fs::write(out.join("чужое.txt"), "x").unwrap();
-        remember(&common, 1, &State { files: old.clone(), ..State::default() }).unwrap();
+        remember(&common, 1, &State { files: old.clone(), who: known(1).who, ..State::default() }).unwrap();
         run(&dir).unwrap();
         assert!(!Path::new(&old[0]).exists() && Path::new(&old[1]).exists() && out.join("чужое.txt").exists() && Path::new(&mine).is_file());
-        assert_eq!(state(&common, 1).unwrap().files.len(), KEEP);
+        assert_eq!(known(1).files.len(), KEEP);
+
+        // Файл копии убрали — даты нет; оборванный временный файл убирается.
+        std::fs::remove_file(shown(&dir).unwrap().path.unwrap()).unwrap();
+        assert!(shown(&dir).unwrap().at.is_none() && shown(&dir).unwrap().folder.is_some());
+        let torn = out.join("вчерашняя.sqlite");
+        std::fs::write(out.join("вчерашняя.sqlite.genmetric-tmp"), "x").unwrap();
+        remember(&common, 1, &State { begun: torn.to_string_lossy().to_string(), ..known(1) }).unwrap();
+        run(&dir).unwrap();
+        assert!(!out.join("вчерашняя.sqlite.genmetric-tmp").exists() && known(1).begun.is_empty() && shown(&dir).unwrap().at.is_some());
+
+        // Закрылись, не дождавшись, — видно; следующая копия снимает.
+        put(&common, BUSY_KEY, "1").unwrap();
+        assert!(shown(&dir).unwrap().error.unwrap().contains("не ответила"));
+        run(&dir).unwrap();
+        assert!(shown(&dir).unwrap().error.is_none());
+
+        // Новую папку выбрали, а копия в неё не легла: место — прежнее.
+        put(&common, DIR_KEY, &out.join("нет").to_string_lossy()).unwrap();
+        run(&dir).unwrap();
+        let moved = shown(&dir).unwrap();
+        assert!(moved.error.is_some() && moved.place.as_deref() == Some(&*out.to_string_lossy()), "{moved:?}");
+        put(&common, DIR_KEY, &out.to_string_lossy()).unwrap();
+
+        // Открытый приход: набранное ещё в «-wal» — копия делается.
+        let live = Connection::open(&one).unwrap();
+        live.execute_batch("PRAGMA journal_mode = WAL; UPDATE entry SET page = '7'").unwrap();
+        run(&dir).unwrap();
+        live.execute_batch("UPDATE entry SET page = '8'").unwrap();
+        run(&dir).unwrap();
+        assert_eq!(pages(shown(&dir).unwrap().path.as_ref().unwrap()), "8");
+        drop(live);
+
+        // Номер удалённого прихода достался новому — копии прежнего не его.
+        let kept = known(1).files.clone();
+        sql(&one, "UPDATE setting SET value = 'метка-2' WHERE key = 'parish_uid'; UPDATE entry SET page = 'новый'");
+        assert!(shown(&dir).unwrap().at.is_none(), "у нового прихода копии ещё нет");
+        run(&dir).unwrap();
+        assert!(kept.iter().filter(|f| Path::new(f).exists()).count() == kept.len() && known(1).files.len() == 1);
 
         set_folder(&dir, None).unwrap();
         sql(&one, "UPDATE entry SET page = '9'");

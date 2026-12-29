@@ -4850,8 +4850,11 @@ def incident_20261229_schyot_i_kopiya() -> None:
     check("строка о копии на «Делах» видна всегда", "<CopyLine />" in strip_comments(read("src/CaseHeader.tsx")))
     core = strip_comments(read("src-tauri/core/src/autocopy.rs"))
     check("чужие файлы в папке копий не заменяются и не удаляются",
-          "target(to, &parish::export_default_name(dir, id, &date), &st.files)" in core and core.split("mod tests")[0].count("remove_file(") == 1
-          and "remove_file(st.files.remove(0))" in core)
+          "target(to, &parish::export_default_name(dir, id, &date), &st.files)" in core and core.split("mod tests")[0].count("remove_file(") == 2
+          and "remove_file(st.files.remove(0))" in core and "if st.who == who { st }" in core)
+    e2e = read("scripts/e2e/windows.py")
+    check("закрытие программы проверяется в том запуске, где выбрали папку (ревьюер 29.12.2026)",
+          e2e.count("copy_on_exit(app)") == 2 and e2e.index("resumed(driver, wait)\n            except") < e2e.rindex("copy_on_exit(app)"))
 
 
 def incident_20261229_soobshcheniya() -> None:

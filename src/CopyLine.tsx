@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { report, warn } from "./errors";
 
-type Shown = { folder: string | null; at: string | null; path: string | null; error: string | null };
+type Shown = { folder: string | null; at: string | null; place: string | null; path: string | null; error: string | null };
 
 export default function CopyLine() {
   const [copy, setCopy] = useState<Shown | null>(null);
@@ -38,8 +38,8 @@ export default function CopyLine() {
   if (!copy.folder) {
     return (
       <p className="copyline" data-copy-line>
-        <span>Копии прихода нет.</span>
-        {link(busy ? "Копирую…" : "Выбрать папку для копий…", "pick", () => void pick())}
+        <span>Копии прихода нет. Выберите папку — программа будет класть туда копию каждый раз, когда вы её закрываете.</span>
+        {link(busy ? "Копирую…" : "Выбрать папку…", "pick", () => void pick())}
       </p>
     );
   }
@@ -47,8 +47,8 @@ export default function CopyLine() {
     <p className={copy.error ? "copyline bad" : "copyline"} data-copy-line>
       <span>
         {copy.error && <>Копия не сделана: {copy.error}. </>}
-        {copy.at ? <>{copy.error ? "Последняя" : "Копия"}: <b>{copy.at}</b>, {copy.folder}</>
-                 : !copy.error && <>Копия будет при закрытии программы, {copy.folder}</>}
+        {copy.at ? <>{copy.error ? "Последняя" : "Копия прихода — при каждом закрытии программы. Последняя"}: <b>{copy.at}</b>, {copy.place}</>
+                 : !copy.error && <>Копия прихода будет при закрытии программы: {copy.folder}</>}
       </span>
       {copy.path && link("Показать в папке", "show", () => {
         invoke("reveal_path", { path: copy.path }).catch((e) => report("Не удалось показать копию", e));

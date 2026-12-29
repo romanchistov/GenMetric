@@ -34,14 +34,14 @@
     python3 db/test_archive.py                                  # → «Итог: успешно 27, ошибок 0»
     python3 db/test_export.py                                   # → «Итог: успешно 175, ошибок 0» (выгрузка Familio и Excel, порядок «по книге»)
     python3 db/test_parish.py                                   # → «Итог: успешно 52, ошибок 0» (приходы, общие справочники, объединение пунктов)
-    node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 76, ошибок 0» (пропуски и повторы счёта, свой год события, счёт по полу, сквозной счёт, номер при смене пола, цвет строк «Набрано», группы «Дел прихода»)
+    node --experimental-strip-types scripts/test_count.mjs      # → «Итог: успешно 77, ошибок 0» (пропуски и повторы счёта, свой год события, счёт по полу, сквозной счёт, номер при смене пола, цвет строк «Набрано», группы «Дел прихода»)
     node --experimental-strip-types scripts/test_page.mjs       # → «Итог: успешно 83, ошибок 0» (шаг страницы, листание скана, шаг Alt+стрелок и масштаба Alt+плюс/минус, предохранитель, имя листа PDF)
     node --experimental-strip-types scripts/test_month.mjs      # → «Итог: успешно 75, ошибок 0» (месяц сам: по дню обряда, первая цифра дня, смена года)
     node --experimental-strip-types scripts/test_dossier.mjs    # → «Итог: успешно 79, ошибок 0» (слова досье персоны, блок «Семья» — и дети по смерти, своё рождение, доводы к «Возможно»)
     node --experimental-strip-types scripts/test_age.mjs        # → «Итог: успешно 25, ошибок 0» (возраст умершего)
     node --experimental-strip-types scripts/test_names.mjs      # → «Итог: успешно 284, ошибок 0» (невеста, известная женой, заглавные буквы в ИОФ и НП, слово «имени нет», женская форма фамилии, звание по роли, название пункта с комментарием, потерянное имя nameLost, звёздочки в ФИО списка, форма пола значения списка, подсказка колонки списка по полу, отличие в имени жены)
     node --experimental-strip-types scripts/test_scanrow.mjs    # → «Итог: успешно 60, ошибок 0» (рамка «Фокусирования»: место, подгонка, мышь внутри, сдвиг, подстройка шага, память листов, Ctrl+стрелки)
-    python3 scripts/test_incidents.py                           # → «Итог: успешно 961, ошибок 0»
+    python3 scripts/test_incidents.py                           # → «Итог: успешно 962, ошибок 0»
     python3 -m pyflakes scripts db                              # → молчит (нужен pip install pyflakes; сценарий e2e — без запуска на Windows)
     python3 scripts/check_styles.py                             # → «Итог: успешно 5, ошибок 0»
     npm run build                                               # → «✓ built in …», ошибок типов нет

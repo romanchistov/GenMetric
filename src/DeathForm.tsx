@@ -1060,6 +1060,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     try {
       const e = await invoke<EntryFull>("entry_load", { id });
       nextTurn();
+      childPicked.current = null;
       pickSeq.current++;
       autoRel.current = null;
       autoPlace.current = null;
@@ -1154,6 +1155,7 @@ export default function DeathForm({ mkCase, visible, onSaved, workYear, openReq,
     deadGone.arm(latestDead.current.iof);
     confGone.arm(conf.iof);
     nextTurn();
+    childPicked.current = null;
     setDeadNoteClose((n) => n + 1);
     pickSeq.current++;
     autoRel.current = null;

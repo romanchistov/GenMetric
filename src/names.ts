@@ -71,7 +71,7 @@ export function wifeWithHusbandSurname(
   wife: string, husband: string, flags: { wifeIF?: boolean; husbandIF?: boolean } = {},
 ): { iof: string; nameSurname: boolean } {
   const h = husband.trim().split(/\s+/).filter(Boolean), w = wife.trim().split(/\s+/).filter(Boolean);
-  const wifeIF = !!flags.wifeIF && w.length === 2;
+  const wifeIF = !!flags.wifeIF && wordsBeforeBracket(wife).length === 2;
   const same = { iof: wife, nameSurname: !!flags.wifeIF };
   if (w.length === 0 || w.length > 3) return same;
   const hs = h.length >= 3 ? h[h.length - 1] : h.length === 2 && flags.husbandIF ? h[1] : "";

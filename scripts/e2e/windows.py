@@ -457,8 +457,10 @@ def run(driver, wait, archive):
     net = driver.execute_async_script(
         "const done = arguments[arguments.length - 1];"
         "const go = (u) => fetch(u, {credentials: 'omit'}).then((r) => r.status, (e) => String(e));"
+        # Сеть раннера моргнула — ещё одна попытка (ревьюер): правила окна отказали бы и во второй.
+        "const twice = (u) => go(u).then((r) => typeof r === 'number' ? r : new Promise((ok) => setTimeout(() => ok(go(u)), 5000)));"
         "const open = (tag) => window.__TAURI_INTERNALS__.invoke('open_release', {tag, file: true}).then(() => 'да', (e) => String(e));"
-        "Promise.all([go('https://api.github.com/repos/romanchistov/GenMetric/releases/latest'),"
+        "Promise.all([twice('https://api.github.com/repos/romanchistov/GenMetric/releases/latest'),"
         " go('https://example.com/'), open('v1.2.1'), open('v1/../x')]).then(done);")
     check("окно спрашивает номер версии только у GitHub",
           isinstance(net[0], int) and not isinstance(net[1], int), str(net))

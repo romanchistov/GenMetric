@@ -1455,9 +1455,11 @@ struct InfantHint {
     /// Имя в рождении записано иначе, чем набрано («Иоанн» на «Иван», п. 255):
     /// в поле остаётся набранное.
     other_name: bool,
-    /// Фамилия родителя — только для отбора по набранной фамилии (п. 7).
-    #[serde(skip)]
+    /// Фамилия родителя — для отбора по набранной фамилии (п. 7) и для выбора
+    /// ребёнка с фамилией матери (`pickedChild` в `src/names.ts`, п. 269).
     parent_surname: Option<String>,
+    /// Имя и фамилия без отчества: второе слово — не отчество.
+    name_surname: bool,
 }
 
 /// Дети из записей о рождении этого дела по началу имени — каждый отдельной
@@ -1508,7 +1510,7 @@ fn suggest_infant(app: State<App>, prefix: String, limit: Option<i64>,
                     // Только год — без «??.??.»: так бывает у записей без даты.
                     born: y.map(|y| if d.is_none() && mo.is_none() { y.to_string() }
                                     else { format!("{}.{}.{y}", part(d), part(mo)) }),
-                    parent_surname: r.get(9)?, other_name: r.get(10)?,
+                    parent_surname: r.get(9)?, other_name: r.get(10)?, name_surname: r.get(11)?,
                 })
             })
             .map_err(|e| e.to_string())?;

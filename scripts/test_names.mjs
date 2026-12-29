@@ -1,6 +1,6 @@
 // Заглавные буквы в ИОФ и слово «имени нет» — src/names.ts. Запуск:
 //   node --experimental-strip-types scripts/test_names.mjs
-import { brideFromWife, feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints, nameDiff, notPlace } from "../src/names.ts";
+import { pickedChild, brideFromWife, feminineSurname, husbandSurnameUsable, marriageOrderWord, masculineSurname, wifeWithHusbandSurname, maskFragment, onlyFeminineOf, rankForRole, noNameWord, showNoName, showNoNameFio, genderForm, sexWord, titleCase, capFirst, placeCase, NP_TYPES, placeLabel, splitPlaceLabel, stripPlaceType, placeTypeOf, dayMonth, nameLost, appendNote, rankListHints, nameDiff, notPlace } from "../src/names.ts";
 import { staleGuard } from "../src/staleguard.ts";
 
 let ok = 0, fail = 0;
@@ -314,6 +314,23 @@ same("жена «Ольга» одним словом — фамилия муж�
   t("лишнее слово — только в длинной строке", d("Анна Ильина", "Анна Ильина Сомова") + " / " + d("Анна Ильина Сомова", "Анна Ильина"),
     "Анна Ильина / Анна Ильина [Сомова]");
   t("три жены — всё, что не у всех", d("Анна Ильина Сомова", "Анна Петрова Сомова", "Мария Ильина Сомова"), "[Анна] [Ильина] Сомова");
+}
+
+{
+  // Ребёнок без отца выбран умершим (Олег 29.12.2026, п. 269). Имена выдуманы.
+  const t = (name, iof, child, want) => {
+    const g = pickedChild(iof, child), got = g.iof + (g.name_surname ? " [ИФ]" : "");
+    if (got === want) { ok++; console.log(`  [ок]     ${name}`); } else { fail++; console.log(`  [ОШИБКА] ${name}: ${got}, ждали ${want}`); }
+  };
+  const m = (parent_surname) => ({ kin: "мать", parent_surname, name_surname: true });
+  t("сын с фамилией матери — одно имя", "Михаил Пробов", m("Пробова"), "Михаил");
+  t("дочь с фамилией матери — одно имя", "Анна Пробова", m("Пробова (Тестова)"), "Анна");
+  t("фамилия на -ская", "Петр Тестовский", m("Тестовская"), "Петр");
+  t("фамилия не материнская — остаётся с «ИФ»", "Михаил Иной", m("Пробова"), "Михаил Иной [ИФ]");
+  t("у матери фамилии нет — остаётся с «ИФ»", "Михаил Пробов", m(null), "Михаил Пробов [ИФ]");
+  t("отец записан — фамилия остаётся с «ИФ»", "Михаил Пробов", { kin: "отец", parent_surname: "Пробов", name_surname: true }, "Михаил Пробов [ИФ]");
+  t("второе слово — отчество: не трогаем", "Михаил Петров", { kin: "мать", parent_surname: "Петрова", name_surname: false }, "Михаил Петров");
+  t("одно имя — как есть", "Михаил", { kin: "отец", parent_surname: "Пробов", name_surname: false }, "Михаил");
 }
 
 console.log(`\nИтог: успешно ${ok}, ошибок ${fail}`);

@@ -150,6 +150,23 @@ export function masculineSurname(surname: string): string {
 }
 
 /**
+ * Ребёнок без отца записан в рождениях с фамилией матери («Михаил Вяткин»):
+ * выбрали его умершим — в поле одно имя, фамилию по матери допишет сохранение
+ * (Олег 29.12.2026, п. 269: окно сверки спрашивало фамилию как отчество).
+ * Фамилия другая — остаётся, с отметкой «ИФ».
+ */
+export function pickedChild(iof: string, child: { kin: string | null; parent_surname?: string | null; name_surname?: boolean }):
+  { iof: string; name_surname: boolean } {
+  const words = iof.trim().split(/\s+/);
+  if (!child.name_surname || words.length < 2) return { iof, name_surname: false };
+  const bare = (t: string) => t.trim().toLowerCase().replace(/ё/g, "е").replace(/ъ$/, "");
+  const mother = child.kin === "мать" ? (child.parent_surname ?? "").split("(")[0].trim() : "";
+  const last = bare(words[words.length - 1]);
+  const same = mother !== "" && (last === bare(mother) || last === bare(masculineSurname(mother)));
+  return same ? { iof: words.slice(0, -1).join(" "), name_surname: false } : { iof, name_surname: words.length === 2 };
+}
+
+/**
  * Строка словаря фамилий отличается от набранного слова только женским
  * окончанием: набрано «Курынин», в словаре «Курынина». Мужчине такую строку
  * не показываем — она стояла в списке первой, и Enter подставлял её вместо

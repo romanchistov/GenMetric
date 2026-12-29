@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { brideFromWife, feminineSurname, masculineSurname, maskFragment, nameDiff, noNameWord, onlyFeminineOf, showNoName, showNoNameFio, titleCase, typedCase } from "./names";
+import { pickedChild, brideFromWife, feminineSurname, masculineSurname, maskFragment, nameDiff, noNameWord, onlyFeminineOf, showNoName, showNoNameFio, titleCase, typedCase } from "./names";
 import { focusNextField, focusNextEmptyField, scrollInList, toScanNo } from "./focus";
 import type { Item } from "./Suggest";
 import { report } from "./errors";
@@ -64,7 +64,9 @@ export type PersonHint = {
   infant?: { kin: string | null; parent: string | null; place: string | null;
              rank: string | null; born: string | null;
              /** Имя в рождении записано иначе, чем набрано (п. 255). */
-             other_name?: boolean };
+             other_name?: boolean;
+             /** Фамилия родителя; второе слово имени — фамилия (п. 269). */
+             parent_surname?: string | null; name_surname?: boolean };
   /** Год смерти: в живых ролях такие — в конце списка с «†» (Роман 16.10.2026:
    *  «это повод остановиться и разобраться»). */
   died?: number | null;
@@ -81,7 +83,7 @@ export type Wife = { iof: string; place: string | null; rank: string | null; nam
 type InfantHint = {
   iof: string; gender: string | null; kin: string | null; parent: string | null;
   place: string | null; rank: string | null; born: string | null;
-  other_name?: boolean;
+  other_name?: boolean; parent_surname?: string | null; name_surname?: boolean;
 };
 
 /**
@@ -413,7 +415,8 @@ export default function IofField({
         // имя убирается: «Мария» одной строкой на всех Марий ни к чему.
         const kids: PersonHint[] = infants.map((k) => ({
           iof: k.iof, place: null, rank: null, gender: k.gender, uses: 0,
-          infant: { kin: k.kin, parent: k.parent, place: k.place, rank: k.rank, born: k.born, other_name: k.other_name },
+          infant: { kin: k.kin, parent: k.parent, place: k.place, rank: k.rank, born: k.born, other_name: k.other_name,
+                    parent_surname: k.parent_surname, name_surname: !!k.name_surname },
         }));
         // «Персона» из одного имени без места и звания — ребёнок из записей о
         // рождении в памяти персон: рядом со словарным «Николай» это лишняя
@@ -792,10 +795,13 @@ export default function IofField({
     // Ребёнок записан в рождении иначе («Иоанн»), а набрано «Иван» — имя
     // остаётся набранным, как в книге о смерти; отец — из рождения (п. 255).
     const [typedName] = value.trim().split(/\s+/);
-    const iof = hint.infant?.other_name && typedName
+    const whole = hint.infant?.other_name && typedName
       ? [titleCase(typedName), ...hint.iof.trim().split(/\s+/).slice(1)].join(" ") : hint.iof;
+    // Ребёнок без отца: фамилия матери — не отчество (п. 269).
+    const child = hint.infant ? pickedChild(whole, hint.infant) : null;
+    const iof = child?.iof ?? whole;
     onChange(iof, parsed);
-    onPickPersonRef.current?.({ ...hint, iof });
+    onPickPersonRef.current?.({ ...hint, iof, ...(child ? { name_surname: child.name_surname } : {}) });
     // Поля заполнятся после того, как React применит состояние, — поэтому
     // к первому пустому идём следующим тиком, а не сразу.
     const el = inputEl.current;

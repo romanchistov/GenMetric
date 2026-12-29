@@ -506,6 +506,12 @@ def main() -> int:
         check("…у каждой свой отец; у первой записи — с НП и званием",
               [k[2:4] for k in kids] == [("отец", "Никита Петров"), ("отец", "Никита Алексеев")]
               and kids[1][4:6] == (place_name, "крестьянин"), str(kids))
+        # Второе слово — фамилия матери, а не отчество (Олег 29.12.2026, п. 269).
+        db.execute("SAVEPOINT lone")
+        db.execute("UPDATE person_mention SET patronymic = NULL, surname = 'Никитична' WHERE entry_id = ? AND role_code = 'child'", (e2,))
+        check("…имя с фамилией без отчества отмечено, с отчеством — нет",
+              [k[11] for k in db.execute(sql["infant_suggest"], iq)] == [1, 0])
+        db.execute("ROLLBACK TO lone")
         check("…и дата рождения — различать тёзок", kids[0][6:9] == (1, 2, 1893), str(kids[0]))
         check("взрослой «Татьяны Ивановой» среди младенцев нет",
               all(k[0] != "Татьяна Иванова" for k in kids))

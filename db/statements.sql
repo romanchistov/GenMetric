@@ -1949,7 +1949,9 @@ WITH variant AS (
 ),
 kid AS (
     SELECT c.entry_id, c.gender, e.id AS eid, e.event_day, e.event_month, e.event_year,
-           trim(coalesce(nullif(trim(c.first_name), ''), '') || coalesce(' ' || nullif(trim(c.patronymic), ''), '') || coalesce(' ' || nullif(trim(c.surname), ''), '')) AS iof
+           trim(coalesce(nullif(trim(c.first_name), ''), '') || coalesce(' ' || nullif(trim(c.patronymic), ''), '') || coalesce(' ' || nullif(trim(c.surname), ''), '')) AS iof,
+           -- Второе слово — фамилия, а не отчество (Олег 29.12.2026, п. 269).
+           (nullif(trim(c.patronymic), '') IS NULL AND nullif(trim(c.surname), '') IS NOT NULL) AS name_surname
       FROM person_mention c
       JOIN entry e ON e.id = c.entry_id AND e.section = 1
      WHERE c.role_code = 'child'
@@ -1970,7 +1972,8 @@ SELECT k.iof, k.gender,
        -- Фамилия родителя — для отбора по набранной фамилии (infant_fits, п. 7):
        -- нет её в записи — ребёнок не отсеивается.
        CASE WHEN f.iof <> '' THEN f.surname ELSE m.surname END AS parent_surname,
-       k.iof NOT IN (SELECT iof FROM person_index WHERE iof_norm LIKE coalesce(:name, :prefix) ESCAPE '\') AS other_name
+       k.iof NOT IN (SELECT iof FROM person_index WHERE iof_norm LIKE coalesce(:name, :prefix) ESCAPE '\') AS other_name,
+       k.name_surname
   FROM kid k
   LEFT JOIN parent f ON f.entry_id = k.entry_id AND f.role_code = 'father'
   LEFT JOIN parent m ON m.entry_id = k.entry_id AND m.role_code = 'mother'

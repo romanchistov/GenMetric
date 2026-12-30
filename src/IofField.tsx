@@ -1,5 +1,6 @@
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { FormTurn } from "./formturn";
+import { FormYear } from "./formyear";
 import { isLate } from "./staleguard";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
@@ -59,6 +60,8 @@ export type PersonHint = {
   doc_note?: string | null;
   /** Невестой выбрана чья-то жена (п. 259): НП и звание прежней персоны уходят. */
   from_wife?: boolean;
+  /** Звание по роли поля: жених, невеста (п. 275). */
+  role_rank?: string | null;
   /** Найдена по написанию книги — пометки к заменённым словам (п. 115). */
   book_note?: string | null;
   /** Ребёнок из записи о рождении (подсказка умершего): его родитель, место
@@ -167,6 +170,8 @@ type Props = {
   /** Поле невесты в новой записи: выбрана чья-то жена — без фамилии мужа,
    *  звания и НП, курсор остаётся дописать девичью (п. 259). */
   brideOnly?: boolean;
+  /** Жених или невеста новой записи: звание выбранного — по обычаю прихода (п. 275). */
+  rankRole?: "groom" | "bride";
   /** Поле «Отец»: тёзки с разными жёнами — строкой на жену (задача 5). */
   withWives?: boolean;
   /** Отметка «ИФ»: второе слово — фамилия (Роман 14.10.2026). Флажок
@@ -207,7 +212,7 @@ export default function IofField({
   infantYear,
   infantPlace,
   motherInForm,
-  singleWord, enterToEmpty, onLeave, noSurnameMark, keepWifeRank, brideOnly, withWives, nameSurname, nameSurnameMark, onNameSurname,
+  singleWord, enterToEmpty, onLeave, noSurnameMark, keepWifeRank, brideOnly, rankRole, withWives, nameSurname, nameSurnameMark, onNameSurname,
   surnameFirst,
 }: Props) {
   const nameSurnameRef = useRef(!!nameSurname);
@@ -274,6 +279,7 @@ export default function IofField({
   // на снимке в поле осталось «Мари». Тот же приём, что у подсказок: счётчик.
   const parseSeq = useRef(0);
   const turn = useContext(FormTurn);
+  const formYear = useContext(FormYear);
   const turnRef = useRef(turn);
   turnRef.current = turn;
   useEffect(() => {
@@ -389,6 +395,8 @@ export default function IofField({
             // Умерших — в конец списка, кроме поля «Умерший».
             living: !(preferInfant ?? false),
             surnameFirst: surnameFirst ?? false,
+            // Чаще набранные в книгах этих лет — выше (п. 273).
+            year: formYear, role: rankRole ?? null,
           })
         : Promise.resolve([] as PersonHint[]),
       wantPersons && infantRows

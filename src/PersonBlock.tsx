@@ -388,6 +388,13 @@ export default function PersonBlock({
   const autoRank = useRef<{ rank: string; sex: string; year: number | null } | null>(null);
   const rankTouched = useRef(false);
   const hasIof = person.iof.trim() !== "";
+  // Выбрали человека и стёрли ИОФ — его звание следующему не достаётся (п. 274).
+  const rankPicked = useRef(false);
+  useEffect(() => {
+    if (hasIof || !rankPicked.current) return;
+    rankPicked.current = false;
+    if (latest.current.rank) push({ ...latest.current, rank: "" });
+  }, [hasIof]);
   useEffect(() => {
     if (!defaultRank) {
       autoRank.current = null;
@@ -483,9 +490,10 @@ export default function PersonBlock({
           if (book) markDocNotes(hint.iof, book, docFor.current);
           set({ note: book ? appendNote(latest.current.note, book) : latest.current.note, docPicked: book || undefined });
           pickedFromHint.current = true;
+          rankPicked.current = isNewEntry && !hint.from_wife && !!hint.rank;
           // Перевыбрали с другой женщины — её НП и звание не остаются; звание,
           // поставленное программой по роли, — на месте (п. 259).
-          onPickPerson?.(hint.from_wife ? { ...hint, rank: autoRank.current?.rank ?? "" } : hint);
+          onPickPerson?.(hint.from_wife ? { ...hint, rank: autoRank.current?.rank ?? "", role_rank: null } : hint);
         }}
         nameSurname={nameSurnameNow(person)}
         nameSurnameMark={!!person.nameSurname && wordsBeforeBracket(person.iof).length <= 2}
@@ -506,6 +514,7 @@ export default function PersonBlock({
         noSurnameMark={compact}
         keepWifeRank={keepWifeRank}
         brideOnly={brideOnly}
+        rankRole={defaultRank === "groom" || defaultRank === "bride" ? defaultRank : undefined}
         withWives={withWives}
         infantRows={infantRows}
         infantYear={infantYear}
@@ -557,7 +566,7 @@ export default function PersonBlock({
         year={formYear}
         onChange={(rank) => {
           // Звание тронуто руками — подстановка по умолчанию больше не вмешивается.
-          if (rank !== latest.current.rank) rankTouched.current = true;
+          if (rank !== latest.current.rank) { rankTouched.current = true; rankPicked.current = false; }
           set({ rank });
         }}
       />

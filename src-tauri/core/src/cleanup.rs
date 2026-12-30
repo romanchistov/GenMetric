@@ -609,7 +609,14 @@ pub fn remove(conn: &Connection, keys: &[String], others: Option<&[PathBuf]>) ->
                 }
             }
             Part::Person(id) => { tx.execute("DELETE FROM person_index WHERE id = ?1", [id]).map_err(s)?; }
-            Part::Clergy(id) => { tx.execute("DELETE FROM clergy_index WHERE id = ?1", [id]).map_err(s)?; }
+            Part::Clergy(id) => {
+                // Причт лежит и в памяти людей (без НП), а из подсказки
+                // вычитается по этой строке (п. 238): уходит она — уходит и её
+                // доля там, иначе священник встал бы среди частых (п. 240).
+                tx.execute("UPDATE person_index SET uses = max(person_index.uses - c.uses, 0)
+                              FROM (SELECT iof, rank, uses FROM clergy_index WHERE id = ?1) c
+                             WHERE person_index.place = '' AND person_index.iof = c.iof AND person_index.rank = c.rank", [id]).map_err(s)?;
+                tx.execute("DELETE FROM clergy_index WHERE id = ?1", [id]).map_err(s)?; }
             Part::Spouse(id) => { tx.execute("DELETE FROM spouse_index WHERE id = ?1", [id]).map_err(s)?; }
         }
         n += 1;
@@ -854,6 +861,25 @@ mod tests {
         assert_eq!(num(&conn, "SELECT count(*) FROM clergy_index"), 1);
         assert_eq!(num(&conn, "SELECT count(*) FROM spouse_index"), 1);
         assert!(find(&conn, Some(&[])).unwrap().is_empty());
+    }
+
+    /// П. 240: убрали причт, а людей оставили — его частота в подсказку людей
+    /// не возвращается; своя доля человека остаётся.
+    #[test]
+    fn clergy_goes_with_its_share() {
+        let conn = base();
+        conn.execute_batch(
+            "INSERT INTO person_index (iof, iof_norm, place, rank, uses, last_used_at) VALUES
+               ('Владимир Ремов', 'владимир ремов', '', 'священник', 43, '2026-10-01'),
+               ('Владимир Ремов', 'владимир ремов', 'Малово', 'священник', 2, '2026-10-01');
+             INSERT INTO clergy_index (iof, iof_norm, rank, uses, last_used_at) VALUES
+               ('Владимир Ремов', 'владимир ремов', 'священник', 40, '2026-10-01');").unwrap();
+        let keys: Vec<String> = find(&conn, Some(&[])).unwrap().into_iter().filter(|u| u.group == "Причт").map(|u| u.key).collect();
+        assert_eq!(keys.len(), 1);
+        remove(&conn, &keys, Some(&[])).unwrap();
+        assert_eq!(num(&conn, "SELECT count(*) FROM clergy_index"), 0);
+        assert_eq!(num(&conn, "SELECT uses FROM person_index WHERE place = ''"), 3);
+        assert_eq!(num(&conn, "SELECT uses FROM person_index WHERE place = 'Малово'"), 2);
     }
 
     /// Роман 12.11.2026: звания и причины смерти из поставки, не стоящие ни в

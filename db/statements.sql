@@ -1286,6 +1286,16 @@ SELECT l.value_norm, l.sort_order FROM lookup l
   JOIN lookup_kind k ON k.kind = l.kind AND k.autoextend = 0
  WHERE l.kind = :kind;
 
+-- @rank_role_counts
+-- Сколько раз у роли стоят звания: дела ± 1 год от :year, без года — весь
+-- приход. Для выбранного жениха: «крестьянин» или «крестьянский сын» —
+-- как чаще пишут в этом приходе (Надежда, Роман 30.12.2026, п. 275).
+SELECT trim(m.rank), count(*) FROM person_mention m
+ WHERE m.role_code = :role AND trim(coalesce(m.rank, '')) <> ''
+   AND (:year IS NULL OR m.entry_id IN (SELECT e.id FROM mk_case k JOIN entry e ON e.case_id = k.id
+                                         WHERE k.year BETWEEN :year - 1 AND :year + 1))
+ GROUP BY trim(m.rank);
+
 -- @rank_years
 -- Звания пола в записях дел ± 1 год — в подсказке званий они идут первыми,
 -- по частоте в эти годы (задача 12). Причт — свой перечень, не здесь.
@@ -1732,6 +1742,8 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
        own + CASE WHEN row_number() OVER (PARTITION BY iof ORDER BY own DESC, place) = 1 THEN extra ELSE 0 END AS uses,
        coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
+               -- При равной частоте — кого набирали последним, а не по алфавиту (п. 273).
+               max(coalesce(p.last_used_at, '')) OVER (PARTITION BY p.iof, p.place) AS last_used,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                -- «ИФ» — как сохранили последний раз, при любом звании; строка
                -- из архива Excel (отметки нет, NULL) — после известных (e2e 15.10.2026).
@@ -1760,8 +1772,23 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
  WHERE rn = 1 AND (place <> '' OR has_place = 0)
  -- Пункт, уже стоящий в поле НП, — первым (Роман 30.11.2026, Бэклог р. 3
  -- п. 60: человек из того же пункта не попадал в шестёрку самых частых).
- ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, iof
+ ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, last_used DESC, iof
  LIMIT :limit;
+
+-- @person_near_years
+-- Кого сколько раз набирали в делах ± 3 года от года формы (Роман
+-- 29.12.2026, п. 273): в старых книгах люди без фамилий, и общая частота
+-- ставила их выше людей набираемых лет. Причт — не в счёт, как и в общей
+-- частоте. Через индексы дел и записей, как rank_default_years. Ответ держит
+-- Rust (records::near_people) — на каждую букву не считается.
+SELECT trim(coalesce(nullif(trim(m.first_name), ''), '') || coalesce(' ' || nullif(trim(m.patronymic), ''), '')
+            || coalesce(' ' || nullif(trim(m.surname), ''), '')) AS iof,
+       coalesce(p.name, '') AS place, count(*) AS uses
+  FROM person_mention m LEFT JOIN place p ON p.id = m.place_id
+ WHERE m.entry_id IN (SELECT e.id FROM mk_case k JOIN entry e ON e.case_id = k.id
+                       WHERE k.year BETWEEN :year - 3 AND :year + 3)
+   AND m.role_code NOT LIKE 'clergy%' AND m.role_code <> 'confessor'
+ GROUP BY 1, 2;
 
 -- @person_suggest_fio
 -- Подсказка поля ФИО списка — фамилией вперёд (Роман 16.12.2026: «Всех людей
@@ -1779,6 +1806,8 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
        own + CASE WHEN row_number() OVER (PARTITION BY iof ORDER BY own DESC, place) = 1 THEN extra ELSE 0 END AS uses,
        coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
+               -- При равной частоте — кого набирали последним, а не по алфавиту (п. 273).
+               max(coalesce(p.last_used_at, '')) OVER (PARTITION BY p.iof, p.place) AS last_used,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                -- «ИФ» — как сохранили последний раз, при любом звании; строка
                -- из архива Excel (отметки нет, NULL) — после известных (e2e 15.10.2026).
@@ -1810,7 +1839,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
  WHERE rn = 1 AND (place <> '' OR has_place = 0)
  -- Пункт, уже стоящий в поле НП, — первым (Роман 30.11.2026, Бэклог р. 3
  -- п. 60: человек из того же пункта не попадал в шестёрку самых частых).
- ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, iof
+ ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, last_used DESC, iof
  LIMIT :limit;
 
 -- @person_suggest_mask
@@ -1828,6 +1857,8 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
        own + CASE WHEN row_number() OVER (PARTITION BY iof ORDER BY own DESC, place) = 1 THEN extra ELSE 0 END AS uses,
        coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
+               -- При равной частоте — кого набирали последним, а не по алфавиту (п. 273).
+               max(coalesce(p.last_used_at, '')) OVER (PARTITION BY p.iof, p.place) AS last_used,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                first_value(p.name_surname) OVER (PARTITION BY p.iof, p.place
                                                  ORDER BY (p.name_surname IS NULL), coalesce(p.last_used_at, '') DESC, p.id DESC) AS name_surname,
@@ -1857,7 +1888,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
  WHERE rn = 1 AND (place <> '' OR has_place = 0)
  -- Пункт, уже стоящий в поле НП, — первым (Роман 30.11.2026, Бэклог р. 3
  -- п. 60: человек из того же пункта не попадал в шестёрку самых частых).
- ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, iof
+ ORDER BY (:place IS NOT NULL AND place = :place) DESC, uses DESC, last_used DESC, iof
  LIMIT :limit;
 
 -- @person_suggest_infant
@@ -1884,6 +1915,8 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
        own + CASE WHEN row_number() OVER (PARTITION BY iof ORDER BY own DESC, place) = 1 THEN extra ELSE 0 END AS uses,
        coalesce(name_surname, 0) AS name_surname, confession, doc_note
   FROM (SELECT p.iof, p.place, p.rank,
+               -- При равной частоте — кого набирали последним, а не по алфавиту (п. 273).
+               max(coalesce(p.last_used_at, '')) OVER (PARTITION BY p.iof, p.place) AS last_used,
                max(p.gender) OVER (PARTITION BY p.iof, p.place) AS gender,
                -- «ИФ» — как сохранили последний раз, при любом звании; строка
                -- из архива Excel (отметки нет, NULL) — после известных (e2e 15.10.2026).
@@ -1912,7 +1945,7 @@ SELECT iof, nullif(place, '') AS place, nullif(rank, '') AS rank, gender,
  WHERE rn = 1 AND (place <> '' OR has_place = 0)
  ORDER BY iof IN (SELECT trim(coalesce(nullif(trim(m.first_name), ''), '') || coalesce(' ' || nullif(trim(m.patronymic), ''), '') || coalesce(' ' || nullif(trim(m.surname), ''), '')) FROM person_mention m
                    WHERE m.role_code = 'child') DESC,
-          (:place IS NOT NULL AND place = :place) DESC, uses DESC, iof
+          (:place IS NOT NULL AND place = :place) DESC, uses DESC, last_used DESC, iof
  LIMIT :limit;
 
 -- @infant_suggest

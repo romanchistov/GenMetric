@@ -341,6 +341,16 @@ def main() -> int:
             check(f"{block}: причт — не в счёт, прочее без НП — одному пункту (п. 238)",
                   got == [w for w in want if block != "person_suggest_fio" or w[0] == "Промов"], str(got))
         db.execute("DELETE FROM clergy_index WHERE iof LIKE 'Вавила %'")
+        # П. 273 (Роман 29.12.2026): поровну — кого набирали последним, а не по алфавиту.
+        db.executemany("INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses, last_used_at) VALUES (?,?,?,?,?,?,?)",
+                       [("Гурий Петров", "гурий петров", "Малово", "", "М", 2, "2026-10-01"),
+                        ("Гурий Петров Тестов", "гурий петров тестов", "Малово", "", "М", 2, "2026-12-01"),
+                        ("Гурий Яковлев", "гурий яковлев", "Малово", "", "М", 3, "2026-09-01")])
+        for block, params in (("person_suggest", {"prefix": "гурий%"}), ("person_suggest_infant", {"prefix": "гурий%"}),
+                              ("person_suggest_mask", {"name": "гурий", "rest": "%"})):
+            got = [r[0] for r in db.execute(sql[block], {**params, "limit": 6, "gender": "М", "place": None})]
+            check(f"{block}: чаще — выше, поровну — последний набранный (п. 273)",
+                  got == ["Гурий Яковлев", "Гурий Петров Тестов", "Гурий Петров"], str(got))
         check("память персон не переписана: обе строки на месте",
               db.execute("SELECT count(*) FROM person_index WHERE iof LIKE 'Александр Флегонтов%'").fetchone()[0] == 2)
         db.executemany("INSERT INTO person_index (iof, iof_norm, place, rank, gender, uses) VALUES (?,?,?,?,?,?)",

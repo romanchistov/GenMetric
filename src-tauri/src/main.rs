@@ -57,6 +57,8 @@ struct App {
     /// Годы смерти для «†» в подсказке — отдельно от памяти поиска: она
     /// держится только пока открыт экран «Поиск» (долг п. 68).
     died: Mutex<Option<(i64, Arc<genmetric_core::search::Deaths>)>>,
+    /// Кого набирали в книгах ± 3 года (п. 273): счётчик изменений, год, люди.
+    near: Mutex<Option<(i64, i64, Arc<genmetric_core::records::NearPeople>)>>,
     /// Память поиска перестраивается в фоне для подсказки (`refresh_search_soon`).
     search_busy: std::sync::atomic::AtomicBool,
     /// Экран «Поиск» открыт: только тогда память поиска хранится (долг п. 84 —
@@ -188,6 +190,7 @@ fn lock_conn<'a>(app: &'a App) -> MutexGuard<'a, Option<Connection>> {
 fn drop_search(app: &App) {
     *app.search.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *app.died.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *app.near.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Экран «Поиск» закрыт — его память больше не нужна (долг п. 68): подсказке
@@ -850,6 +853,9 @@ struct PersonHint {
     /// искал по первому, и мать оставалась пустой).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     lone_wife: bool,
+    /// Звание по роли поля — жених, невеста (п. 275); показ строки прежний.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role_rank: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1198,7 +1204,8 @@ fn case_reqs_save(app: State<App>, reqs: Case) -> Result<(), String> {
 #[tauri::command]
 fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, limit: Option<i64>, gender: Option<String>,
                   prefer_infant: Option<bool>, keep_wife_rank: Option<bool>, living: Option<bool>,
-                  wives: Option<bool>, place: Option<String>, surname_first: Option<bool>)
+                  wives: Option<bool>, place: Option<String>, surname_first: Option<bool>,
+                  year: Option<i64>, role: Option<String>)
     -> Result<Vec<PersonHint>, String>
 {
     // Поле ФИО списка (спека 2026-12-16-fio-v-spiske): фамилия первой, люди
@@ -1233,13 +1240,37 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
     let place = place.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
     // С запасом: одинаковые на вид строки ниже сворачиваются.
     let fetch = if surname_first { 400 } else { (limit * 2).min(100) };
+    // Год формы известен — порядок по книгам ± 3 года (п. 273): отбирать надо из
+    // всех подходящих, а не из самых частых за все годы. В поле ФИО списка и
+    // там, где первыми идут дети, порядок прежний.
+    let by_years = year.filter(|_| !surname_first && !prefer_infant.unwrap_or(false));
+    let keep = fetch as usize;
+    let fetch = if by_years.is_some() { -1 } else { fetch };
     let found = with_conn(&app, &format!("Поиск персоны «{prefix}»"), |conn| {
+        let near = match by_years {
+            Some(y) => {
+                let now = genmetric_core::search::changes(conn)?;
+                let mut held = app.near.lock().unwrap_or_else(|e| e.into_inner());
+                match held.as_ref() {
+                    Some((at, of, people)) if *at == now && *of == y => Some(people.clone()),
+                    _ => {
+                        let people = Arc::new(genmetric_core::records::near_people(conn, y)?);
+                        *held = Some((now, y, people.clone()));
+                        Some(people)
+                    }
+                }
+            }
+            None => None,
+        };
+        let nearest = |rows: &mut Vec<PersonHint>| if let Some(near) = &near {
+            genmetric_core::records::nearest_first(rows, near, place.as_deref(), keep, |h| (h.iof.as_str(), h.place.as_deref()));
+        };
         let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
         let hint = |r: &rusqlite::Row| -> rusqlite::Result<PersonHint> {
             Ok(PersonHint {
                 iof: r.get(0)?, place: r.get(1)?, rank: r.get(2)?,
                 gender: r.get(3)?, uses: r.get(4)?, name_surname: r.get(5)?, confession: r.get(6)?, doc_note: r.get(7)?,
-                book_note: None, died: None, wife: None, lone_wife: false,
+                book_note: None, died: None, wife: None, lone_wife: false, role_rank: None,
             })
         };
         let rows = match &mask {
@@ -1258,6 +1289,7 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
         for row in rows {
             out.push(row.map_err(|e| e.to_string())?);
         }
+        nearest(&mut out);
         if fio_plain {
             // Два слова без «ИФ» — имя и отчество, фамилии нет: первым словом
             // ФИО не станут.
@@ -1283,8 +1315,9 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
                     }, hint)
                 }.map_err(|e| e.to_string())?;
                 let alt_norm = normalize(&alt);
-                for row in rows {
-                    let h = row.map_err(|e| e.to_string())?;
+                let mut found = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+                nearest(&mut found);
+                for h in found {
                     if surname_first && !(genmetric_core::records::fio_prefix_matches(&h.iof, &alt_norm)
                                           && (h.iof.split_whitespace().count() > 2 || h.name_surname)) {
                         continue;
@@ -1301,7 +1334,7 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
                     continue;
                 }
                 out.push(PersonHint { iof, place, rank: None, gender: sex, uses, name_surname, confession: None,
-                                      doc_note: None, book_note: None, died: None, wife: None, lone_wife: false });
+                                      doc_note: None, book_note: None, died: None, wife: None, lone_wife: false, role_rank: None });
             }
             // НП из поля — первым, потом частые (как `person_suggest`).
             out.sort_by_key(|h| (!(place.is_some() && h.place == place), -h.uses));
@@ -1339,6 +1372,21 @@ fn suggest_person(handle: tauri::AppHandle, app: State<App>, prefix: String, lim
             }
         }
         kept.truncate(limit as usize);
+        // Жених и невеста: звание по обычаю прихода (п. 275).
+        if let Some(role) = role.as_deref() {
+            let mut known: std::collections::HashMap<String, Option<String>> = Default::default();
+            for h in kept.iter_mut() {
+                let Some(rank) = h.rank.clone().filter(|r| !r.trim().is_empty()) else { continue };
+                h.role_rank = match known.get(&rank) {
+                    Some(v) => v.clone(),
+                    None => {
+                        let v = genmetric_core::records::role_rank(conn, role, &rank, year)?;
+                        known.insert(rank, v.clone());
+                        v
+                    }
+                };
+            }
+        }
         // Поле «Отец»: тёзки одного пункта с разными жёнами — строка на
         // каждую жену (задача 5, Роман 25.11.2026: «Пользователь не видит,
         // какого именно тезку он выбирает»). Одна жена — строка как была.
@@ -3731,6 +3779,7 @@ fn main() {
                 familio_files: Mutex::new(Vec::new()),
                 search: Mutex::new(None),
                 died: Mutex::new(None),
+                near: Mutex::new(None),
                 search_busy: std::sync::atomic::AtomicBool::new(false),
                 search_live: std::sync::atomic::AtomicBool::new(false),
                 data_dir,

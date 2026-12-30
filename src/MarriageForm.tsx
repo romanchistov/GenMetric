@@ -688,7 +688,9 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
   const pageGuard = fresh ? pageOverflow(saved.map((e) => e.page), page) : null;
   /** Родственник выбран из подсказки: НП у него нет, заполняется звание. */
   const pickRelative = (set: (fn: (r: Relative) => Relative) => void) => (hint: PersonHint) =>
-    set((r) => ({ ...r, rank: hint.rank ?? r.rank }));
+    set((r) => ({ ...r, rank: (editingId === null && r.kinship.trim().toLowerCase() === "отец"
+      // Отец жениха или невесты — уже не «крестьянский сын» (п. 274), как у поручителя.
+      ? rankForRole(hint.rank, "father") : hint.rank) ?? r.rank }));
 
   // Сворачиваемые блоки (Роман 03.10.2026): помнятся в приходе.
   const [groomFolded, foldGroom] = useFold("marriage_groom", "Жених");
@@ -754,8 +756,9 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
                        defaultRank={fresh ? "groom" : undefined}
                        onPickPerson={(hint) => pickInto(setGroom)(
                          // Звание — по роли: «крестьянин» из рождений женихом —
-                         // «крестьянский сын» (Роман 14.10.2026). Только в новой записи.
-                         editingId === null ? { ...hint, rank: rankForRole(hint.rank, "groom") } : hint)} {...common}
+                         // «крестьянский сын» (Роман 14.10.2026), если в приходе
+                         // так пишут чаще (п. 275). Только в новой записи.
+                         editingId === null ? { ...hint, rank: hint.role_rank ?? rankForRole(hint.rank, "groom") } : hint)} {...common}
                        titleAfter={<FoldLink block="marriage_groom" onFold={() => foldGroom(true)} />}
                        extra={spouseExtra(groom, setGroom)} />
           {groomRelFolded && (
@@ -779,7 +782,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
                        // Как у жениха (Роман 27.11.2026: «Да, добавь невесте звание само»).
                        defaultRank={fresh ? "bride" : undefined}
                        brideOnly={editingId === null}
-                       onPickPerson={pickInto(setBride)} {...common}
+                       onPickPerson={(hint) => pickInto(setBride)({ ...hint, rank: hint.role_rank ?? hint.rank })} {...common}
                        titleAfter={<FoldLink block="marriage_bride" onFold={() => foldBride(true)} />}
                        extra={spouseExtra(bride, setBride)} />
           {brideRelFolded && (

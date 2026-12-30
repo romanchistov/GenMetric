@@ -463,6 +463,72 @@ pub fn default_rank(conn: &Connection, role: &str, gender: Option<&str>, year: O
         .map_err(|e| e.to_string())
 }
 
+/// Ключ звания для сравнения: регистр, «ъ» на конце слова, «і» и «ѣ» не
+/// различаются — как `rankForRole` в `src/names.ts`.
+fn rank_key(rank: &str) -> String {
+    rank.to_lowercase().replace('і', "и").replace('ѣ', "е").split_whitespace()
+        .map(|w| w.strip_suffix('ъ').unwrap_or(w)).collect::<Vec<_>>().join(" ")
+}
+
+/// Звание выбранного из подсказки жениха или невесты — по обычаю прихода
+/// (Надежда, Роман 30.12.2026, п. 275; спека 2026-12-30-zvaniya-i-podskazka).
+/// Жених: из пары «крестьянин» / «крестьянский сын» (и мещане) — что чаще у
+/// женихов ± 1 год, поровну — по приходу, и там поровну — «сын», как раньше.
+/// Невеста: крестьянское звание живой незамужней — самое частое у невест.
+/// None — звание остаётся как есть: солдат, вдова, псаломщик, чья-то жена.
+pub fn role_rank(conn: &Connection, role: &str, rank: &str, year: Option<i64>) -> Result<Option<String>, String> {
+    let key = rank_key(rank);
+    if role == "bride" {
+        let plain = key.contains("крестьян")
+            && !["вдов", "умерш", "солдат", "мещан", "жена"].iter().any(|w| key.contains(w));
+        return if plain { default_rank(conn, "bride", Some("Ж"), year) } else { Ok(None) };
+    }
+    if role != "groom" {
+        return Ok(None);
+    }
+    const PAIRS: [(&str, &str); 2] = [("крестьянин", "крестьянский сын"), ("мещанин", "мещанский сын")];
+    let Some((own, son)) = PAIRS.into_iter().find(|(a, b)| key == *a || key == *b) else { return Ok(None) };
+    let sql = statement("rank_role_counts")?;
+    for scope in [year, None] {
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt.query_map(rusqlite::named_params! { ":role": role, ":year": scope },
+                                  |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).map_err(|e| e.to_string())?;
+        let (mut a, mut b) = (0, 0);
+        for row in rows {
+            let (value, n) = row.map_err(|e| e.to_string())?;
+            let k = rank_key(&value);
+            if k == own { a += n } else if k == son { b += n }
+        }
+        if a != b {
+            return Ok(Some(if a > b { own } else { son }.to_string()));
+        }
+    }
+    Ok(Some(son.to_string()))
+}
+
+/// Сколько раз человека (ИОФ, НП) набирали в делах ± 3 года (п. 273).
+pub type NearPeople = std::collections::HashMap<(String, String), i64>;
+
+pub fn near_people(conn: &Connection, year: i64) -> Result<NearPeople, String> {
+    let mut stmt = conn.prepare(&statement("person_near_years")?).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(rusqlite::named_params! { ":year": year }, |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Порядок людей в подсказке (Роман 29.12.2026, п. 273): НП поля, потом
+/// частота в книгах ± 3 года, потом порядок запроса — общая частота и кого
+/// набирали последним. Строк больше `keep` не нужно.
+pub fn nearest_first<T>(rows: &mut Vec<T>, near: &NearPeople, place: Option<&str>, keep: usize,
+                        who: impl Fn(&T) -> (&str, Option<&str>)) {
+    rows.sort_by_cached_key(|r| {
+        let (iof, at) = who(r);
+        (!(place.is_some() && at == place),
+         -near.get(&(iof.to_string(), at.unwrap_or("").to_string())).copied().unwrap_or(0))
+    });
+    rows.truncate(keep);
+}
+
 /// «Где погребён» для новой записи — самое частое в деле за год формы ± 1
 /// (п. 113); записей с местом нет — пусто.
 pub fn default_burial(conn: &Connection, arch: i64, year: i64) -> Result<Option<String>, String> {
@@ -3685,5 +3751,102 @@ mod tests {
         ] {
             assert_eq!(wife_rank(husband), wife, "муж: {husband:?}");
         }
+    }
+
+    /// П. 273 (Роман 29.12.2026): НП поля — книги ± 3 года — общая частота —
+    /// последний набранный; причт и записи дальних лет — не в счёт.
+    #[test]
+    fn people_by_near_years() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../../../db/schema.sql")).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        conn.execute_batch("INSERT INTO place (id, name, name_norm) VALUES (901, 'Малово', 'малово'), (902, 'Дальнее', 'дальнее');
+            INSERT INTO mk_case (id, year) VALUES (901, 1890), (902, 1908);
+            INSERT INTO entry (id, case_id, section) VALUES (901, 901, 1), (902, 901, 1), (903, 902, 1), (904, 902, 1);
+            INSERT INTO person_mention (entry_id, role_code, sort_order, first_name, patronymic, surname, place_id) VALUES
+              (901, 'father', 20, 'Федор', 'Иванов', NULL, 902), (902, 'father', 20, 'Федор', 'Иванов', NULL, 902),
+              (903, 'father', 20, ' Федор ', 'Иванов', 'Зайцев', 901), (904, 'clergy1', 100, 'Федор', 'Иванов', 'Попов', 901);").unwrap();
+        let near = near_people(&conn, 1905).unwrap();
+        assert_eq!(near.get(&("Федор Иванов Зайцев".into(), "Малово".into())), Some(&1), "{near:?}");
+        assert_eq!(near.len(), 1, "дальние годы и причт — не в счёт: {near:?}");
+        let order = |year: i64, place: Option<&str>, keep: usize| {
+            // Порядок запроса: частые за все годы — первыми.
+            let mut rows = vec![("Федор Иванов", Some("Дальнее")), ("Федор Иванов Зайцев", Some("Малово")), ("Федор Ильин", None)];
+            nearest_first(&mut rows, &near_people(&conn, year).unwrap(), place, keep, |r| (r.0, r.1));
+            rows.into_iter().map(|r| r.0).collect::<Vec<_>>()
+        };
+        assert_eq!(order(1908, None, 9), ["Федор Иванов Зайцев", "Федор Иванов", "Федор Ильин"]);
+        assert_eq!(order(1890, None, 9), ["Федор Иванов", "Федор Иванов Зайцев", "Федор Ильин"]);
+        assert_eq!(order(1908, Some("Дальнее"), 2), ["Федор Иванов", "Федор Иванов Зайцев"], "НП поля — главнее");
+        assert_eq!(order(1950, None, 9)[0], "Федор Иванов", "рядом записей нет — порядок запроса");
+    }
+
+    /// П. 275 (Надежда, Роман 30.12.2026): звание выбранного жениха и невесты —
+    /// как пишут в приходе; солдат, вдов и прочих не трогать.
+    #[test]
+    fn role_rank_by_parish() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../../../db/schema.sql")).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        let rank = |role: &str, r: &str, y: Option<i64>| role_rank(&conn, role, r, y).unwrap();
+        assert_eq!(rank("groom", "крестьянин", Some(1880)).as_deref(), Some("крестьянский сын"), "женихов ещё нет — как раньше");
+        assert_eq!(rank("bride", "крестьянская девица", Some(1880)), None);
+        conn.execute_batch("INSERT INTO mk_case (id, year) VALUES (901, 1880), (902, 1905);").unwrap();
+        let mut id = 900;
+        let mut add = |case: i64, role: &str, sex: &str, r: &str, n: i64| for _ in 0..n {
+            id += 1;
+            conn.execute("INSERT INTO entry (id, case_id, section) VALUES (?1, ?2, 2)", [id, case]).unwrap();
+            conn.execute("INSERT INTO person_mention (entry_id, role_code, sort_order, first_name, gender, rank) VALUES (?1, ?2, 10, 'А', ?3, ?4)",
+                         rusqlite::params![id, role, sex, r]).unwrap();
+        };
+        add(901, "groom", "М", "крестьянинъ", 2);
+        add(901, "groom", "М", "отрок", 5);
+        add(902, "groom", "М", "крестьянский сын", 3);
+        add(902, "bride", "Ж", "крестьянская дочь-девица", 2);
+        assert_eq!(rank("groom", "крестьянский сын", Some(1881)).as_deref(), Some("крестьянин"));
+        assert_eq!(rank("groom", "Крестьянин", Some(1905)).as_deref(), Some("крестьянский сын"));
+        assert_eq!(rank("groom", "крестьянин", Some(1893)).as_deref(), Some("крестьянский сын"), "рядом нет — по приходу");
+        assert_eq!(rank("groom", "мещанин", Some(1880)).as_deref(), Some("мещанский сын"), "мещан не было — как раньше");
+        for r in ["отставной рядовой", "псаломщик", "умершего крестьянина сын"] {
+            assert_eq!(rank("groom", r, Some(1880)), None, "{r}");
+        }
+        assert_eq!(rank("bride", "крестьянская девица", Some(1905)).as_deref(), Some("крестьянская дочь-девица"));
+        for r in ["крестьянская вдова", "крестьянская жена", "умершего крестьянина дочь-девица", "солдатская дочь", "мещанская дочь", "дочь псаломщика"] {
+            assert_eq!(rank("bride", r, Some(1905)), None, "{r}");
+        }
+        assert_eq!(rank("witness1", "крестьянский сын", Some(1880)), None);
+    }
+
+    /// Порядок подсказки на копии прихода: время и верность. GENMETRIC_NEAR_DB=/копия
+    /// cargo test -p genmetric-core --release near_real -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn near_real() {
+        let conn = Connection::open(std::env::var("GENMETRIC_NEAR_DB").unwrap()).unwrap();
+        let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let t = std::time::Instant::now();
+        let near = near_people(&conn, 1902).unwrap();
+        println!("память лет: {} человек, {:.1} мс (раз после сохранения)", near.len(), ms(t));
+        for prefix in ["и", "ив", "иван ", "федор иванов", "м"] {
+            let mut took = [0.0, 0.0];
+            let mut n = 0;
+            for (slot, limit) in [(0, 20i64), (1, -1)] {
+                for _ in 0..10 {
+                    let t = std::time::Instant::now();
+                    let mut stmt = conn.prepare(&statement("person_suggest").unwrap()).unwrap();
+                    let mut rows = stmt.query_map(rusqlite::named_params! { ":prefix": format!("{prefix}%"), ":limit": limit, ":gender": Option::<String>::None, ":place": Option::<String>::None },
+                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(4)?))).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+                    if slot == 1 {
+                        n = rows.len();
+                        nearest_first(&mut rows, &near, None, 20, |r| (r.0.as_str(), r.1.as_deref()));
+                    }
+                    took[slot] += ms(t) / 10.0;
+                }
+            }
+            println!("«{prefix}»: было {:.1} мс, стало {:.1} мс, строк {n}", took[0], took[1]);
+        }
+        let t = std::time::Instant::now();
+        for r in ["крестьянин", "крестьянский сын"] { println!("жених «{r}» 1902 — {:?}", role_rank(&conn, "groom", r, Some(1902)).unwrap()); }
+        println!("звание роли: {:.1} мс", ms(t) / 2.0);
     }
 }

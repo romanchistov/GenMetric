@@ -1596,7 +1596,7 @@ def incident_20261014_stranica_i_dovodka():
           and all("nameSurname: nameSurnameOf(m)," in f and "nameSurname: nameSurnameNow(p)" in f for f in forms))
     check("звание по роли при выборе персоны — отцом в рождениях и женихом в браках, только в новой записи",
           'editingId === null ? rankForRole(hint.rank, "father") : hint.rank' in forms[0]
-          and 'editingId === null ? { ...hint, rank: rankForRole(hint.rank, "groom") } : hint' in forms[1]
+          and 'editingId === null ? { ...hint, rank: hint.role_rank ?? rankForRole(hint.rank, "groom") } : hint' in forms[1]
           and "rankForRole(" in read("scripts/test_names.mjs"))
     block, clergy = read("src/PersonBlock.tsx"), read("src/ClergyBlock.tsx")
     # С 15.10.2026 выбор из подсказки и причт из списка ставят отметку
@@ -4896,6 +4896,27 @@ def incident_20261229_novaya_versiya() -> None:
     check("запрос — без данных прихода", "fetch(LATEST_URL, { signal: stop.signal, credentials: \"omit\"" in read("src/NewVersionLine.tsx"))
 
 
+def incident_20261230_zvaniya_po_prihodu() -> None:
+    """30.12.2026 (Надежда, пп. 275, 274, 273, 240). «У меня в селе у всех написано
+    Крестьянин», а выбранному жениху всегда ставился «крестьянский сын». Люди старых
+    книг стояли в подсказке выше людей набираемых лет. Правила — тесты
+    `role_rank_by_parish`, `people_by_near_years`, `clergy_goes_with_its_share`."""
+    form = strip_comments(read("src/MarriageForm.tsx"))
+    check("звание выбранного жениха и невесты — сначала по обычаю прихода",
+          'hint.role_rank ?? rankForRole(hint.rank, "groom")' in form and "rank: hint.role_rank ?? hint.rank" in form)
+    check("отец жениха или невесты — не «крестьянский сын»",
+          re.search(r'=== "отец"\s*\? rankForRole\(hint\.rank, "father"\)', form) is not None)
+    block, field = strip_comments(read("src/PersonBlock.tsx")), strip_comments(read("src/IofField.tsx"))
+    check("звание выбранного уходит вместе со стёртым ИОФ", "if (hasIof || !rankPicked.current) return;" in block)
+    check("подсказка знает год формы и роль", "year: formYear, role: rankRole ?? null" in field)
+    main = read("src-tauri/src/main.rs")
+    check("память лет сбрасывается вместе с приходом",
+          "*app.near.lock()" in main.split("fn drop_search", 1)[1].split("\n}", 1)[0])
+    core = read("src-tauri/core/src/records.rs")
+    check("тесты правил на месте", all(f"fn {t}()" in core for t in ("role_rank_by_parish", "people_by_near_years"))
+          and "fn clergy_goes_with_its_share()" in read("src-tauri/core/src/cleanup.rs"))
+
+
 def incident_20261229_schyot_i_kopiya() -> None:
     """29.12.2026. Пропущенный номер искали руками (Данила, п. 258); копию
     прихода забывали сделать и забывали, где она (Алекс, Александр, п. 261).
@@ -5117,6 +5138,7 @@ def incident_20261229_soobshcheniya() -> None:
     incident_20261229_schyot_i_kopiya,
     incident_20261229_rebenok_bez_otca,
     incident_20261229_prezhnij_chelovek,
+    incident_20261230_zvaniya_po_prihodu,
     incident_20261229_schyot_s_serediny,
     incident_20261229_novaya_versiya,
 ]

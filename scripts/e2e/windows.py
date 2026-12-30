@@ -1313,8 +1313,11 @@ def pdf_tiff_scans(driver, root, scan_attr):
         "    keepWifeRank: false, wives: true});"
         "  const one = await call('suggest_person', {prefix: 'Савва Ильин Тестов', limit: 6, gender: 'М', preferInfant: false,"
         "    keepWifeRank: false, wives: true});"
+        # Год и роль (пп. 273, 275): память лет и звание жениха считает настоящий Rust.
+        "  const groom = await call('suggest_person', {prefix: 'Савва Ильин Тестов', limit: 6, gender: 'М', preferInfant: false,"
+        "    keepWifeRank: false, year: 1897, role: 'groom'});"
         "  const list = await call('entry_list', {section: 1, year: 1897, last: false});"
-        "  got = {two, one, list: list.filter((e) => e.page === '77').map((e) => [e.no_male, e.book])};"
+        "  got = {two, one, groom, list: list.filter((e) => e.page === '77').map((e) => [e.no_male, e.book])};"
         "  } catch (e) { failed = String(e); }"
         # Свои записи — убрать и при ошибке посреди шага: следующие шаги
         # (продолжить с места после перезапуска, «Набрано», скан последней
@@ -1327,6 +1330,10 @@ def pdf_tiff_scans(driver, root, scan_attr):
         "})().then(done, (e) => done({error: String(e)}));")
     check("подсказка отца: команды отвечают без ошибки", "error" not in fathers, str(fathers)[:400])
     if "error" not in fathers:
+        savva = [h.get("role_rank") for h in fathers["groom"] if h.get("iof") == "Савва Ильин Тестов"]
+        check("подсказка жениху: год и роль — человек найден, звание по обычаю прихода",
+              len(savva) == 1 and savva[0] in ("крестьянин", "крестьянский сын")
+              and all(not h.get("role_rank") for h in fathers["one"]), str(fathers["groom"])[:300])
         akim = [h for h in fathers["two"] if (h.get("iof") or "").startswith("Аким")]
         got = sorted(((h.get("wife") or {}).get("iof") or "") for h in akim)
         check("тёзка с двумя жёнами — строка на жену, с подписью (не lone_wife)",

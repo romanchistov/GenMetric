@@ -2425,7 +2425,7 @@ def incident_20261103_otvet_romana_na_sborku_03_11():
           and "void fillFromVillage(saved, true)" in ch)
     dirty = read("src/dirty.ts")
     check("«Очистить» в отказе окна «Приходы» очищает формы (п. 119)",
-          "export function clearDirtyForms()" in dirty and "data-parish-clear-forms" in pd
+          "export function clearDirtyForms(next = false)" in dirty and "data-parish-clear-forms" in pd
           and all('setClearer("' + f + '"' in read(f"src/{n}.tsx")
                   for f, n in [("Рождения", "BirthForm"), ("Браки", "MarriageForm"), ("Смерти", "DeathForm")]))
     pdf = read("src-tauri/core/src/pdf.rs")
@@ -2748,7 +2748,7 @@ def incident_20261120_otkryt_molcha():
     check("«Найти и заменить»: отказ «Открыть» не уходит в строку внизу блока",
           "setNote(`Чтобы открыть запись" not in fr)
     check("«Очистить и открыть» очищает формы тем же, что окно «Приходы»",
-          "clearDirtyForms()" in strip_comments(read("src/OpenRefused.tsx")))
+          "clearDirtyForms(true)" in strip_comments(read("src/OpenRefused.tsx")))
 
 
 def incident_20261120_mladenec_bez_familii():
@@ -4752,7 +4752,7 @@ def incident_20261224_slijanie_spiskov():
           "data-merge-lists" in view and "seen.lists.length > 0" in view and '"Записей в файле помощника"' in view)
     form = read("src/lists.tsx")
     check("строка, открытая со сверки, возвращает на сверку",
-          "editEnded(editing, true);" in form and "notFromReview(); open(r);" in form
+          "editEnded(editing, true);" in form and "notFromReview(); openLatest.current(r);" in form
           and '"Смерти", "Список"][section]' in read("src/CaseHeader.tsx"))
     for name in ("BirthForm", "MarriageForm", "DeathForm"):
         check(f"{name}: второе Ctrl+Enter, пока первое сохраняет, запись не удваивает (п. 223)",
@@ -4894,6 +4894,26 @@ def incident_20261229_novaya_versiya() -> None:
     used = [p.name for p in (REPO / "src").rglob("*.ts*") if re.search(r"\bfetch\(", strip_comments(p.read_text(encoding="utf-8")))]
     check("в сеть ходит только строка о новой версии", used == ["NewVersionLine.tsx"], ", ".join(used))
     check("запрос — без данных прихода", "fetch(LATEST_URL, { signal: stop.signal, credentials: \"omit\"" in read("src/NewVersionLine.tsx"))
+
+
+def incident_20261230_ochistka_i_skorost() -> None:
+    """30.12.2026 (Олег, пп. 278, 279). «Очистить и открыть» в «Поиске» стирало у списка
+    и повторяемые поля, и поля под замком. Набор на старом компьютере отставал тем
+    больше, чем больше набрано: «Набрано» рисовалось заново на каждую букву.
+    Вид — стенд s197, замер — skorost_spiska.mjs."""
+    check("«Очистить и открыть» чистит как «следующая», смена прихода — всё",
+          "clearDirtyForms(true)" in strip_comments(read("src/OpenRefused.tsx"))
+          and "clearers.get(form)?.(next);" in read("src/dirty.ts")
+          and "clearDirtyForms();" in strip_comments(read("src/ParishDialog.tsx")))
+    for name, deps in (("BirthForm", "[shown, editingId]"), ("MarriageForm", "[shown, editingId]"),
+                       ("DeathForm", "[shown, editingId]"), ("lists", "[sorted, cols, editing]")):
+        src = strip_comments(read(f"src/{name}.tsx"))
+        table = src.split('<table className="facts saved"', 1)[1].split("</table>", 1)[0]
+        check(f"{name}: строки «Набрано» не рисуются заново на каждую букву",
+              "{savedRows}" in table and ".map(" not in table and f")), {deps});" in src
+              and "openLatest.current(" in src)
+    check("«Набрано» — отдельно от формы и для браузера",
+          ".facts.saved { contain: layout paint style; }" in read("src/styles.css"))
 
 
 def incident_20261230_zvaniya_po_prihodu() -> None:
@@ -5141,6 +5161,7 @@ def incident_20261229_soobshcheniya() -> None:
     incident_20261229_schyot_i_kopiya,
     incident_20261229_rebenok_bez_otca,
     incident_20261229_prezhnij_chelovek,
+    incident_20261230_ochistka_i_skorost,
     incident_20261230_zvaniya_po_prihodu,
     incident_20261229_schyot_s_serediny,
     incident_20261229_novaya_versiya,

@@ -196,7 +196,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
   const knownSheets = useMemo(() => knownPages(saved), [saved]);
   // «Набрано» по вводу или по книге (задача 19): saved — всегда по вводу.
   const [byBook, setByBook] = useEntryOrder();
-  const shown = shownOrder(saved, byBook);
+  const shown = useMemo(() => shownOrder(saved, byBook), [saved, byBook]);
   useFillDown(savedList, [saved.length]);
   const yearHand = useNewYear(year, editingId !== null, onNewYear, scanCtx.askDir);
   const [busy, setBusy] = useState(false);
@@ -706,6 +706,28 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
     ...Object.fromEntries(witnesses.map((w, i) => [`поручителя №${i + 1}`, w.place])),
   };
 
+  // Строки «Набрано» перерисовываются, только когда изменились они сами, а не
+  // на каждую букву в форме: на старом компьютере набор отставал тем больше,
+  // чем больше набрано (Олег 30.12.2026, п. 279).
+  const openLatest = useRef(openEntry);
+  openLatest.current = openEntry;
+  const savedRows = useMemo(() => shown.map((e) => (
+      <tr key={e.id} className={e.id === editingId ? "editing" : ""}>
+        <td>
+          {/* Номер (счёт) перед датой — Роман 27.09.2026. */}
+          {e.no_male !== null ? `№ ${e.no_male}` : "без №"} · {dayMonth(e.event_day, e.event_month)} · {e.groom || "жених не указан"}
+          <span className="sub"> и {e.bride || "невеста не указана"}</span>
+        </td>
+        <td>стр. {e.page ?? "—"}</td>
+        <td>
+          <button type="button" className="linkish" onClick={() => { notFromReview(); void openLatest.current(e.id); }}>
+            {e.clergy_noname ? "Открыть — причт без имени" : "Открыть"}
+          </button>
+          <ScanLink file={e.scan_file} year={e.event_year ?? null} />
+        </td>
+      </tr>
+  )), [shown, editingId]);
+
   return (
     <FormYear.Provider value={year}>
     <FormNew.Provider value={editingId === null}>
@@ -907,22 +929,7 @@ export default function MarriageForm({ mkCase, onSaved, workYear, openReq, onOpe
           <p className="hint">Нажмите «Открыть», чтобы поправить запись. Форма при этом должна быть пустой.</p>
           <table className="facts saved" ref={savedList}>
             <tbody>
-              {shown.map((e) => (
-                <tr key={e.id} className={e.id === editingId ? "editing" : ""}>
-                  <td>
-                    {/* Номер (счёт) перед датой — Роман 27.09.2026. */}
-                    {e.no_male !== null ? `№ ${e.no_male}` : "без №"} · {dayMonth(e.event_day, e.event_month)} · {e.groom || "жених не указан"}
-                    <span className="sub"> и {e.bride || "невеста не указана"}</span>
-                  </td>
-                  <td>стр. {e.page ?? "—"}</td>
-                  <td>
-                    <button type="button" className="linkish" onClick={() => { notFromReview(); void openEntry(e.id); }}>
-                      {e.clergy_noname ? "Открыть — причт без имени" : "Открыть"}
-                    </button>
-                    <ScanLink file={e.scan_file} year={e.event_year ?? null} />
-                  </td>
-                </tr>
-              ))}
+              {savedRows}
             </tbody>
           </table>
         </section>

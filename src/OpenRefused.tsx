@@ -13,7 +13,7 @@ export default function OpenRefused({ forms, onOpen }: { forms: string[]; onOpen
     <span className="openrefused" data-open-refused role="alert">
       Сначала сохраните или очистите набранное: {forms.join(", ")}.{" "}
       <button type="button" className="toggle small" data-open-refused-clear
-              onClick={() => { clearDirtyForms(); onOpen(); }}>
+              onClick={() => { clearDirtyForms(true); onOpen(); }}>
         Очистить и открыть
       </button>
     </span>

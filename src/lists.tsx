@@ -730,13 +730,29 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
 
   // По вводу — последняя набранная сверху; по книге — по странице, первые
   // внизу (как «Набрано» метрик, Роман 16.12.2026).
-  const sorted = byBook ? bookSorted(rows).reverse() : [...rows].sort((a, b) => b.id - a.id);
+  const sorted = useMemo(() => (byBook ? bookSorted(rows).reverse() : [...rows].sort((a, b) => b.id - a.id)), [rows, byBook]);
   useFillDown(savedList, [rows.length]);
   const who = (r: Row) => {
     const fio = cols.find((c) => c.kind === "fio");
     const first = fio ? r.vals[fio.id] : cols.map((c) => r.vals[c.id]).find((x) => x);
     return first || "—";
   };
+  // Строки «Набрано» перерисовываются, только когда изменились они сами, а не
+  // на каждую букву в форме: на старом компьютере набор отставал тем больше,
+  // чем больше набрано (Олег 30.12.2026, п. 279).
+  const openLatest = useRef(open);
+  openLatest.current = open;
+  const savedRows = useMemo(() => sorted.map((r) => (
+      // Цвет по полу, как в метрических книгах (Роман 14.12.2026,
+      // п. 173: «нет окраски по полу»).
+      <tr key={r.id} className={[rowSexClass(NO_COUNT, r.gender), r.id === editing ? "editing" : ""].filter(Boolean).join(" ")}
+          data-list-row={r.id}>
+        <td>№ {r.no ?? "—"} · {who(r)}{r.age_years !== null && <span className="sub"> · {r.age_years}</span>}
+          {(r.place || r.block) && <span className="sub"> · {[r.place, r.block].filter(Boolean).join(", ")}</span>}</td>
+        <td>стр. {r.page || "—"}</td>
+        <td><button type="button" className="linkish" onClick={() => { notFromReview(); openLatest.current(r); }}>Открыть</button></td>
+      </tr>
+  )), [sorted, cols, editing]);
   return (
     <div className="formroot listform" ref={root} data-list-form data-form-name={FORM}
          data-start-at={START_AT}
@@ -788,17 +804,7 @@ export function ListForm({ arch, visible, onSaved, openRow, onRowOpened }: {
             <EntryOrderToggle byBook={byBook} onChange={setByBook} /></h2>
           <table className="facts saved" ref={savedList}>
             <tbody>
-              {sorted.map((r) => (
-                // Цвет по полу, как в метрических книгах (Роман 14.12.2026,
-                // п. 173: «нет окраски по полу»).
-                <tr key={r.id} className={[rowSexClass(NO_COUNT, r.gender), r.id === editing ? "editing" : ""].filter(Boolean).join(" ")}
-                    data-list-row={r.id}>
-                  <td>№ {r.no ?? "—"} · {who(r)}{r.age_years !== null && <span className="sub"> · {r.age_years}</span>}
-                    {(r.place || r.block) && <span className="sub"> · {[r.place, r.block].filter(Boolean).join(", ")}</span>}</td>
-                  <td>стр. {r.page || "—"}</td>
-                  <td><button type="button" className="linkish" onClick={() => { notFromReview(); open(r); }}>Открыть</button></td>
-                </tr>
-              ))}
+              {savedRows}
             </tbody>
           </table>
         </section>

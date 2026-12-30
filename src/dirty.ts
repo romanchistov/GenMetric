@@ -38,7 +38,9 @@ export function clearForm(form: string): void {
   clearers.get(form)?.(true);
 }
 
-/** Очищает формы с несохранённым. */
-export function clearDirtyForms(): void {
-  for (const form of dirtyForms()) clearers.get(form)?.();
+/** Очищает формы с несохранённым. `next` — как «следующая»: повторяемые поля
+ *  и поля под замком остаются (Олег 30.12.2026, п. 278); без него — всё, для
+ *  смены прихода. */
+export function clearDirtyForms(next = false): void {
+  for (const form of dirtyForms()) clearers.get(form)?.(next);
 }

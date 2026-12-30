@@ -365,7 +365,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
   const knownSheets = useMemo(() => knownPages(saved), [saved]);
   // «Набрано» по вводу или по книге (задача 19): saved — всегда по вводу.
   const [byBook, setByBook] = useEntryOrder();
-  const shown = shownOrder(saved, byBook);
+  const shown = useMemo(() => shownOrder(saved, byBook), [saved, byBook]);
   useFillDown(savedList, [saved.length]);
   const yearHand = useNewYear(year, editingId !== null, onNewYear, scanCtx.askDir);
   const savedRef = useRef(saved);
@@ -1452,6 +1452,32 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
     }
   }
 
+  // Строки «Набрано» перерисовываются, только когда изменились они сами, а не
+  // на каждую букву в форме: на старом компьютере набор отставал тем больше,
+  // чем больше набрано (Олег 30.12.2026, п. 279).
+  const openLatest = useRef(openEntry);
+  openLatest.current = openEntry;
+  const savedRows = useMemo(() => shown.map((e) => (
+      <tr key={e.id} className={[rowSexClass(e), e.id === editingId ? "editing" : ""].filter(Boolean).join(" ")}>
+        <td>
+          {/* Номер первым, как в браках и смертях (Роман 28.09.2026);
+              с колонкой — единственное место, где видно, что счёт лёг
+              по полу ребёнка (инцидент 13.09.2026). */}
+          {e.no_male !== null ? `№ м. ${e.no_male}` : e.no_female !== null ? `№ ж. ${e.no_female}` : "без №"}
+          {" · "}{dayMonth(e.event_day, e.event_month)}{ownYearOf(e) !== undefined && `.${ownYearOf(e)}`} · {e.child || "без имени"}
+          {/* Отец в строке: правка отца иначе в списке не видна (Роман 23.09.2026). */}
+          {e.father && <span className="sub"> · отец {e.father}</span>}
+        </td>
+        <td>стр. {e.page ?? "—"}</td>
+        <td>
+          <button type="button" className="linkish" onClick={() => { notFromReview(); void openLatest.current(e.id); }}>
+            {e.clergy_noname ? "Открыть — причт без имени" : "Открыть"}
+          </button>
+          <ScanLink file={e.scan_file} year={e.rite_year ?? e.event_year ?? null} />
+        </td>
+      </tr>
+  )), [shown, editingId]);
+
   return (
     <FormYear.Provider value={year}>
     <FormNew.Provider value={editingId === null}>
@@ -1776,26 +1802,7 @@ export default function BirthForm({ mkCase, onSaved, workYear, openReq, onOpened
           <p className="hint">Нажмите «Открыть», чтобы поправить запись. Форма при этом должна быть пустой.</p>
           <table className="facts saved" ref={savedList}>
             <tbody>
-              {shown.map((e) => (
-                <tr key={e.id} className={[rowSexClass(e), e.id === editingId ? "editing" : ""].filter(Boolean).join(" ")}>
-                  <td>
-                    {/* Номер первым, как в браках и смертях (Роман 28.09.2026);
-                        с колонкой — единственное место, где видно, что счёт лёг
-                        по полу ребёнка (инцидент 13.09.2026). */}
-                    {e.no_male !== null ? `№ м. ${e.no_male}` : e.no_female !== null ? `№ ж. ${e.no_female}` : "без №"}
-                    {" · "}{dayMonth(e.event_day, e.event_month)}{ownYearOf(e) !== undefined && `.${ownYearOf(e)}`} · {e.child || "без имени"}
-                    {/* Отец в строке: правка отца иначе в списке не видна (Роман 23.09.2026). */}
-                    {e.father && <span className="sub"> · отец {e.father}</span>}
-                  </td>
-                  <td>стр. {e.page ?? "—"}</td>
-                  <td>
-                    <button type="button" className="linkish" onClick={() => { notFromReview(); void openEntry(e.id); }}>
-                      {e.clergy_noname ? "Открыть — причт без имени" : "Открыть"}
-                    </button>
-                    <ScanLink file={e.scan_file} year={e.rite_year ?? e.event_year ?? null} />
-                  </td>
-                </tr>
-              ))}
+              {savedRows}
             </tbody>
           </table>
         </section>

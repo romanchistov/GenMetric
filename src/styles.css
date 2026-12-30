@@ -525,6 +525,9 @@ button.linkish {
 }
 .editbar .toggle { margin-left: auto; }
 .facts.saved { display: block; max-height: 14em; overflow-y: auto; }
+/* Длинный список браузер не обходит на каждую букву в форме: 5000 строк,
+   медленный компьютер — 136 → 31 мс (Олег 30.12.2026, п. 279). */
+.facts.saved { contain: layout paint style; }
 /* Цвет строки по полу (задача 4, Роман 21.10.2026): мужчины — голубые,
    женщины — розовые; класс ставит rowSexClass (src/count.ts). Правило
    «editing» — ниже: строка на правке остаётся жёлтой поверх цвета пола. */

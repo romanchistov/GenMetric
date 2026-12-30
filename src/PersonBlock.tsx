@@ -389,12 +389,10 @@ export default function PersonBlock({
   const rankTouched = useRef(false);
   const hasIof = person.iof.trim() !== "";
   // Выбрали человека и стёрли ИОФ — его звание следующему не достаётся (п. 274).
+  // Стирает только человек, в onChange поля: пустое ИОФ открытой записи — не
+  // стирание («причт без имени» терял звание, ревьюер 30.12.2026).
   const rankPicked = useRef(false);
-  useEffect(() => {
-    if (hasIof || !rankPicked.current) return;
-    rankPicked.current = false;
-    if (latest.current.rank) push({ ...latest.current, rank: "" });
-  }, [hasIof]);
+  useEffect(() => { if (!hasIof) rankPicked.current = false; }, [hasIof]);
   useEffect(() => {
     if (!defaultRank) {
       autoRank.current = null;
@@ -462,7 +460,8 @@ export default function PersonBlock({
     <IofField
         label="ИОФ"
         value={person.iof}
-        onChange={(iof, parsed) => { if (!iof.trim() || !sameHuman(latest.current.iof, iof)) pickedFromHint.current = false; set({ iof, parsed, note: staleDocNotes(person.note, iof, docFor.current),
+        onChange={(iof, parsed) => { if (!iof.trim() || !sameHuman(latest.current.iof, iof)) pickedFromHint.current = false; set({ iof, parsed, ...(!iof.trim() && isNewEntry && rankPicked.current ? { rank: "" } : {}),
+                                         note: staleDocNotes(person.note, iof, docFor.current),
                                          nameSurname: sameHuman(latest.current.iof, iof) && latest.current.nameSurname,
                                          docPicked: sameHuman(latest.current.iof, iof) ? latest.current.docPicked : undefined }); }}
         onResolved={(iof, note) => {
@@ -490,7 +489,8 @@ export default function PersonBlock({
           if (book) markDocNotes(hint.iof, book, docFor.current);
           set({ note: book ? appendNote(latest.current.note, book) : latest.current.note, docPicked: book || undefined });
           pickedFromHint.current = true;
-          rankPicked.current = isNewEntry && !hint.from_wife && !!hint.rank;
+          // Звание ставит форма: нет onPickPerson (причт) — в поле осталось своё.
+          rankPicked.current = isNewEntry && !!onPickPerson && !hint.from_wife && (!!hint.rank || rankPicked.current);
           // Перевыбрали с другой женщины — её НП и звание не остаются; звание,
           // поставленное программой по роли, — на месте (п. 259).
           onPickPerson?.(hint.from_wife ? { ...hint, rank: autoRank.current?.rank ?? "", role_rank: null } : hint);

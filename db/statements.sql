@@ -1294,7 +1294,8 @@ SELECT trim(m.rank), count(*) FROM person_mention m
  WHERE m.role_code = :role AND trim(coalesce(m.rank, '')) <> ''
    AND (:year IS NULL OR m.entry_id IN (SELECT e.id FROM mk_case k JOIN entry e ON e.case_id = k.id
                                          WHERE k.year BETWEEN :year - 1 AND :year + 1))
- GROUP BY trim(m.rank);
+ GROUP BY trim(m.rank)
+ ORDER BY count(*) DESC, max(m.id) DESC;
 
 -- @rank_years
 -- Звания пола в записях дел ± 1 год — в подсказке званий они идут первыми,

@@ -479,9 +479,24 @@ fn rank_key(rank: &str) -> String {
 pub fn role_rank(conn: &Connection, role: &str, rank: &str, year: Option<i64>) -> Result<Option<String>, String> {
     let key = rank_key(rank);
     if role == "bride" {
-        let plain = key.contains("крестьян")
-            && !["вдов", "умерш", "солдат", "мещан", "жена"].iter().any(|w| key.contains(w));
-        return if plain { default_rank(conn, "bride", Some("Ж"), year) } else { Ok(None) };
+        // Своё звание у вдовы, солдатской дочери и прочих: им чужого не ставим
+        // и девице их не отдаём (одна вдова в начале года, ревьюер 30.12.2026).
+        let own = |k: &str| ["вдов", "умерш", "солдат", "мещан", "жена"].iter().any(|w| k.contains(w));
+        if !key.contains("крестьян") || own(&key) {
+            return Ok(None);
+        }
+        let mut stmt = conn.prepare(&statement("rank_role_counts")?).map_err(|e| e.to_string())?;
+        for scope in if year.is_some() { vec![year, None] } else { vec![None] } {
+            let rows = stmt.query_map(rusqlite::named_params! { ":role": role, ":year": scope }, |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let value = row.map_err(|e| e.to_string())?;
+                if !own(&rank_key(&value)) {
+                    return Ok(Some(value));
+                }
+            }
+        }
+        return Ok(None);
     }
     if role != "groom" {
         return Ok(None);
@@ -3815,6 +3830,11 @@ mod tests {
             assert_eq!(rank("bride", r, Some(1905)), None, "{r}");
         }
         assert_eq!(rank("witness1", "крестьянский сын", Some(1880)), None);
+        // Рядом одни вдовы — девице звание по приходу, а не «вдова».
+        conn.execute_batch("INSERT INTO mk_case (id, year) VALUES (903, 1915);
+            INSERT INTO entry (id, case_id, section) VALUES (990, 903, 2);
+            INSERT INTO person_mention (entry_id, role_code, sort_order, first_name, gender, rank) VALUES (990, 'bride', 10, 'А', 'Ж', 'крестьянская вдова');").unwrap();
+        assert_eq!(rank("bride", "крестьянская девица", Some(1915)).as_deref(), Some("крестьянская дочь-девица"));
     }
 
     /// Порядок подсказки на копии прихода: время и верность. GENMETRIC_NEAR_DB=/копия

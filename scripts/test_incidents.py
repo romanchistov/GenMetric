@@ -4907,7 +4907,10 @@ def incident_20261230_zvaniya_po_prihodu() -> None:
     check("отец жениха или невесты — не «крестьянский сын»",
           re.search(r'=== "отец"\s*\? rankForRole\(hint\.rank, "father"\)', form) is not None)
     block, field = strip_comments(read("src/PersonBlock.tsx")), strip_comments(read("src/IofField.tsx"))
-    check("звание выбранного уходит вместе со стёртым ИОФ", "if (hasIof || !rankPicked.current) return;" in block)
+    check("звание выбранного уходит, только когда ИОФ стёр человек",
+          'set({ iof, parsed, ...(!iof.trim() && isNewEntry && rankPicked.current ? { rank: "" } : {})' in block
+          and "useEffect(() => { if (!hasIof) rankPicked.current = false; }, [hasIof]);" in block)
+    check("причт: набранное руками звание выбор человека не помечает", "isNewEntry && !!onPickPerson && !hint.from_wife" in block)
     check("подсказка знает год формы и роль", "year: formYear, role: rankRole ?? null" in field)
     main = read("src-tauri/src/main.rs")
     check("память лет сбрасывается вместе с приходом",
